@@ -144,3 +144,6 @@ Makefile
 /windows/*.msi
 /windows/*.wixobj
 /windows/*.wixpdb
+
+/workstation-test-*/
+/build/

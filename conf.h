@@ -1291,3 +1291,15 @@ CONF_OPTION(winclass,
     DEFAULT_STR(""),
     SAVE_KEYWORD("WindowClass"),
 )
+
+/* Append to keep the original serialised Conf indices stable. */
+CONF_OPTION(workstation_paste,
+    VALUE_TYPE(INT),
+    DEFAULT_INT(1),
+    SAVE_KEYWORD("WorkstationPaste"),
+)
+CONF_OPTION(workstation_launch,
+    VALUE_TYPE(INT),
+    DEFAULT_INT(0),
+    SAVE_KEYWORD("WorkstationLaunch"),
+)

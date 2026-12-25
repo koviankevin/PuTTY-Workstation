@@ -290,12 +290,20 @@ static void start_backend(WinGuiSeat *wgs)
     vt = backend_vt_from_conf(wgs->conf);
 
     seat_set_trust_status(&wgs->seat, true);
-    error = backend_init(vt, &wgs->seat, &wgs->backend, wgs->logctx, wgs->conf,
+    Conf *launch = wgs->conf;
+#ifdef PUTTY_WORKSTATION
+    wgs->image_trusted = wgs->image_busy = wgs->image_complete = false;
+    launch = workstation_launch_conf(wgs->conf);
+#endif
+    error = backend_init(vt, &wgs->seat, &wgs->backend, wgs->logctx, launch,
                          conf_get_str(wgs->conf, CONF_host),
                          conf_get_int(wgs->conf, CONF_port),
                          &realhost,
                          conf_get_bool(wgs->conf, CONF_tcp_nodelay),
                          conf_get_bool(wgs->conf, CONF_tcp_keepalives));
+#ifdef PUTTY_WORKSTATION
+    conf_free(launch);
+#endif
     if (error) {
         char *str = dupprintf("%s Error", appname);
         char *msg;
@@ -346,6 +354,7 @@ static void close_session(void *vctx)
     int i;
 
     wgs->session_closed = true;
+    wgs->image_busy = wgs->image_complete = wgs->image_trusted = false;
     newtitle = dupprintf("%s (inactive)", appname);
     win_set_icon_title(&wgs->termwin, newtitle, DEFAULT_CODEPAGE);
     win_set_title(&wgs->termwin, newtitle, DEFAULT_CODEPAGE);
@@ -2114,6 +2123,7 @@ static void exit_callback(void *vctx)
         } else {
             queue_toplevel_callback(close_session, wgs);
             wgs->session_closed = true;
+            wgs->image_busy = wgs->image_complete = wgs->image_trusted = false;
             /* exitcode == INT_MAX indicates that the connection was closed
              * by a fatal error, so an error box will be coming our way and
              * we should not generate this informational one. */
@@ -3386,6 +3396,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             term_invalidate(wgs->term);
         }
         break;
+#ifdef PUTTY_WORKSTATION
+      case WM_IMAGE_READY:
+        workstation_paste_result(wgs);
+        return 0;
+#endif
       case WM_GOT_CLIPDATA:
         process_clipdata(wgs, (HGLOBAL)lParam, wParam);
         return 0;
@@ -4416,6 +4431,11 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             }
             return 0;
         }
+#ifdef PUTTY_WORKSTATION
+        if (wParam == 'V' && shift_state == 2 && !left_alt &&
+            workstation_paste(wgs, (HIWORD(lParam) & KF_REPEAT) != 0))
+            return 0;
+#endif
         if (wParam == 'C' && shift_state == 3) {
             switch (conf_get_int(wgs->conf, CONF_ctrlshiftcv)) {
               case CLIPUI_IMPLICIT:

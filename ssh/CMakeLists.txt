@@ -30,6 +30,7 @@ add_library(sshclient STATIC
   connection2-client.c
   kex2-client.c
   mainchan.c
+  image-channel.c
   sharing.c
   ssh.c
   userauth2-client.c

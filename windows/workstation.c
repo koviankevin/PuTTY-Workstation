@@ -1,0 +1,192 @@
+/* Image capture is only entered on an explicit Ctrl+V in the terminal.
+ * The clipboard is closed before any network operation or user prompt. */
+#define COBJMACROS
+#include "putty.h"
+#include "ssh.h"
+#include "terminal.h"
+#include "win-gui-seat.h"
+#include "workstation.h"
+#include <wincodec.h>
+
+static strbuf *read_png(HGLOBAL mem)
+{
+    static const unsigned char signature[] = {137,80,78,71,13,10,26,10};
+    SIZE_T n = GlobalSize(mem);
+    if (n < 33 || n > WS_IMAGE_LIMIT)
+        return NULL;
+    const unsigned char *data = GlobalLock(mem);
+    if (!data)
+        return NULL;
+    strbuf *out = NULL;
+    if (!memcmp(data, signature, sizeof(signature)) &&
+        !memcmp(data + 12, "IHDR", 4)) {
+        /* GlobalSize may exceed the requested size. Stop at IEND to avoid
+         * uploading unrelated padding bytes from a clipboard allocation. */
+        size_t pos = 8;
+        while (n - pos >= 12) {
+            size_t chunk = GET_32BIT_MSB_FIRST(data + pos);
+            if (chunk > n - pos - 12)
+                break;
+            if (chunk == 0 && !memcmp(data + pos + 4, "IEND", 4)) {
+                out = strbuf_new_nm();
+                put_data(out, data, pos + 12);
+                break;
+            }
+            pos += 12 + chunk;
+        }
+    }
+    GlobalUnlock(mem);
+    return out;
+}
+
+/* Win+Shift+S also provides a bitmap. WIC encodes it in memory, without
+ * writing screenshots to a local temporary directory. */
+static strbuf *bitmap_png(HBITMAP bitmap)
+{
+    BITMAP info;
+    if (!GetObject(bitmap, sizeof(info), &info) ||
+        info.bmWidth <= 0 || info.bmHeight <= 0 ||
+        (uint64_t)info.bmWidth * info.bmHeight > 16777216)
+        return NULL;
+    IWICImagingFactory *factory = NULL;
+    IWICBitmap *source = NULL;
+    IWICBitmapEncoder *encoder = NULL;
+    IWICBitmapFrameEncode *frame = NULL;
+    IStream *stream = NULL;
+    HGLOBAL mem;
+    strbuf *out = NULL;
+    WICPixelFormatGUID fmt = GUID_WICPixelFormat24bppBGR;
+    if (SUCCEEDED(CoCreateInstance(&CLSID_WICImagingFactory, NULL,
+                                   CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory,
+                                   (void **)&factory)) &&
+        SUCCEEDED(IWICImagingFactory_CreateBitmapFromHBITMAP(
+                      factory, bitmap, NULL, WICBitmapIgnoreAlpha, &source)) &&
+        SUCCEEDED(CreateStreamOnHGlobal(NULL, TRUE, &stream)) &&
+        SUCCEEDED(IWICImagingFactory_CreateEncoder(
+                      factory, &GUID_ContainerFormatPng, NULL, &encoder)) &&
+        SUCCEEDED(IWICBitmapEncoder_Initialize(encoder, stream, WICBitmapEncoderNoCache)) &&
+        SUCCEEDED(IWICBitmapEncoder_CreateNewFrame(encoder, &frame, NULL)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_Initialize(frame, NULL)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_SetSize(frame, info.bmWidth, info.bmHeight)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_SetPixelFormat(frame, &fmt)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_WriteSource(frame, (IWICBitmapSource *)source, NULL)) &&
+        SUCCEEDED(IWICBitmapFrameEncode_Commit(frame)) &&
+        SUCCEEDED(IWICBitmapEncoder_Commit(encoder)) &&
+        SUCCEEDED(GetHGlobalFromStream(stream, &mem)))
+        out = read_png(mem);
+    if (frame) IWICBitmapFrameEncode_Release(frame);
+    if (encoder) IWICBitmapEncoder_Release(encoder);
+    if (stream) IStream_Release(stream);
+    if (source) IWICBitmap_Release(source);
+    if (factory) IWICImagingFactory_Release(factory);
+    return out;
+}
+
+static void image_done(void *ctx, const char *path, const char *error)
+{
+    WinGuiSeat *wgs = ctx;
+    wgs->image_error = error;
+    if (path)
+        strcpy(wgs->image_path, path);
+    wgs->image_complete = true;
+    PostMessage(wgs->term_hwnd, WM_IMAGE_READY, 0, 0);
+}
+
+void workstation_paste_result(WinGuiSeat *wgs)
+{
+    if (!wgs->image_complete)
+        return;
+    wgs->image_complete = wgs->image_busy = false;
+    if (!wgs->backend || wgs->session_closed)
+        return;
+    if (wgs->image_error) {
+        MessageBox(wgs->term_hwnd, wgs->image_error, "PuTTY | Image upload",
+                   MB_ICONWARNING | MB_OK);
+        return;
+    }
+    wchar_t path[WS_PATH_SIZE];
+    size_t n = strlen(wgs->image_path);
+    for (size_t i = 0; i <= n; i++)
+        path[i] = (unsigned char)wgs->image_path[i];
+    term_do_paste(wgs->term, path, n);
+}
+
+bool workstation_paste(WinGuiSeat *wgs, bool repeat)
+{
+    int mode = conf_get_int(wgs->conf, CONF_workstation_paste);
+    if ((mode != WS_PASTE_AUTO && mode != WS_PASTE_ASK) ||
+        conf_get_int(wgs->conf, CONF_protocol) != PROT_SSH)
+        return false;
+    UINT png_format = RegisterClipboardFormatW(L"PNG");
+    if (!IsClipboardFormatAvailable(CF_BITMAP) &&
+        !(png_format && IsClipboardFormatAvailable(png_format)))
+        return false;             /* keep original Ctrl+V for other data */
+    if (repeat || wgs->image_busy)
+        return true;
+    if (!wgs->backend || !backend_sendok(wgs->backend)) {
+        MessageBeep(MB_ICONWARNING);
+        return true;
+    }
+
+    wgs->image_busy = true;
+    strbuf *png = NULL;
+    if (OpenClipboard(wgs->term_hwnd)) {
+        HANDLE mem = png_format ? GetClipboardData(png_format) : NULL;
+        if (mem) png = read_png(mem);
+        if (!png) {
+            HBITMAP bitmap = GetClipboardData(CF_BITMAP);
+            if (bitmap) png = bitmap_png(bitmap);
+        }
+        CloseClipboard();
+    }
+    if (!png) {
+        image_done(wgs, NULL, "Cannot read the clipboard image. Try a smaller screenshot (16 MiB PNG maximum).");
+        return true;
+    }
+    if (mode == WS_PASTE_ASK && !wgs->image_trusted) {
+        char *prompt = dupprintf(
+            "Upload the clipboard image to %s (port %d)?\n\n"
+            "Ctrl+V will upload images to /tmp on this SSH connection "
+            "until you disconnect. Images stay on the workstation.",
+            conf_get_str(wgs->conf, CONF_host), conf_get_int(wgs->conf, CONF_port));
+        int answer = MessageBox(wgs->term_hwnd, prompt, "PuTTY | Image upload",
+                                MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2);
+        sfree(prompt);
+        if (answer != IDYES || !wgs->image_busy || !wgs->backend) {
+            strbuf_free(png);
+            wgs->image_busy = false;
+            return true;
+        }
+        wgs->image_trusted = true;
+    }
+    if (!ssh_image_upload(wgs->backend, png, image_done, wgs)) {
+        strbuf_free(png);
+        image_done(wgs, NULL, "Image paste needs an active SSH-2 terminal with SFTP.");
+    }
+    return true;
+}
+
+/* User-defined remote commands always take precedence. Do not persist
+ * generated commands into the PuTTY session or affect PSCP/Plink. */
+Conf *workstation_launch_conf(Conf *conf)
+{
+    Conf *out = conf_copy(conf);
+    if (conf_get_int(conf, CONF_protocol) != PROT_SSH ||
+        *conf_get_str_ambi(conf, CONF_remote_cmd, NULL) ||
+        conf_get_bool(conf, CONF_ssh_subsys) ||
+        conf_get_bool(conf, CONF_ssh_no_shell) || conf_get_bool(conf, CONF_nopty))
+        return out;
+    const char *cmd;
+    switch (conf_get_int(conf, CONF_workstation_launch)) {
+      case WS_TMUX: cmd = "tmux new-session -A -s workstation"; break;
+      case WS_HERDR: cmd = "herdr"; break;
+      case WS_CODEX: cmd = "codex"; break;
+      case WS_TMUX_HERDR: cmd = "tmux new-session -A -s herdr herdr"; break;
+      case WS_TMUX_CODEX: cmd = "tmux new-session -A -s codex codex"; break;
+      default: return out;
+    }
+    char *remote = dupprintf("%s; exec \"${SHELL:-/bin/sh}\" -l", cmd);
+    conf_set_str(out, CONF_remote_cmd, remote);
+    sfree(remote);
+    return out;
+}

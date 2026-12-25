@@ -100,12 +100,18 @@ add_dependencies(psftp generated_licence_h)
 add_sources_from_current_dir(psocks nohelp.c)
 
 add_executable(putty
+  workstation.c
   window.c
   putty.c
   help.c
   ${CMAKE_SOURCE_DIR}/stubs/no-console.c
   putty.rc)
 be_list(putty PuTTY SSH SERIAL OTHERBACKENDS)
+target_compile_definitions(putty PRIVATE PUTTY_WORKSTATION)
+target_link_libraries(putty ole32 windowscodecs uuid)
+if(MINGW)
+  set_property(TARGET putty APPEND_STRING PROPERTY LINK_FLAGS " -static")
+endif()
 add_dependencies(putty generated_licence_h)
 target_link_libraries(putty
   guiterminal guimisc eventloop sshclient otherbackends settings network crypto

@@ -19,6 +19,7 @@
 #include "bpp.h"
 #include "ppl.h"
 #include "channel.h"
+#include "workstation.h"
 #ifndef NO_GSSAPI
 #include "gssc.h"
 #include "gss.h"
@@ -1333,3 +1334,20 @@ const BackendVtable sshconn_backend = {
     .protocol = PROT_SSHCONN,
     .flags = BACKEND_SUPPORTS_NC_HOST | BACKEND_NOTIFIES_SESSION_START,
 };
+
+/* Only a live, interactive SSH-2 client can open the extra SFTP channel. */
+bool ssh_image_upload(Backend *be, strbuf *png, ImageResult done, void *ctx)
+{
+    if (!be || be->vt != &ssh_backend || !ssh_sendok(be) ||
+        !png->len || png->len > WS_IMAGE_LIMIT)
+        return false;
+    Ssh *ssh = container_of(be, Ssh, backend);
+    if (ssh->version != 2 || ssh->pending_close || !ssh->s ||
+        conf_get_bool(ssh->conf, CONF_ssh_simple) ||
+        conf_get_bool(ssh->conf, CONF_ssh_no_shell) ||
+        conf_get_bool(ssh->conf, CONF_ssh_subsys) ||
+        *conf_get_str(ssh->conf, CONF_ssh_nc_host))
+        return false;
+    image_channel_start(ssh->cl, png, done, ctx);
+    return true;
+}

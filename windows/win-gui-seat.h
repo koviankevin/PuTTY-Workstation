@@ -4,6 +4,8 @@
  * resources like the window handle.
  */
 
+#include "workstation.h"
+
 typedef struct WinGuiSeat WinGuiSeat;
 
 struct PopupMenu {
@@ -58,6 +60,9 @@ struct WinGuiSeat {
     LogPolicy logpolicy;
 
     HWND term_hwnd;
+    bool image_busy, image_trusted, image_complete;
+    const char *image_error;
+    char image_path[WS_PATH_SIZE];
 
     int extra_width, extra_height;
     int font_width, font_height;
@@ -163,3 +168,10 @@ static inline void wgs_unlink(WinGuiSeat *wgs)
     wgs->wgslistnode.prev->next = wgs->wgslistnode.next;
     wgs->wgslistnode.next->prev = wgs->wgslistnode.prev;
 }
+
+#ifdef PUTTY_WORKSTATION
+#define WM_IMAGE_READY (WM_APP + 18)
+bool workstation_paste(WinGuiSeat *, bool repeat);
+void workstation_paste_result(WinGuiSeat *);
+Conf *workstation_launch_conf(Conf *);
+#endif

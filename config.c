@@ -10,6 +10,7 @@
 #include "dialog.h"
 #include "storage.h"
 #include "tree234.h"
+#include "workstation.h"
 
 #define PRINTER_DISABLED_STRING "None (printing disabled)"
 
@@ -783,6 +784,8 @@ struct sessionsaver_data {
     dlgcontrol *editbox, *listbox, *loadbutton, *savebutton, *delbutton;
     dlgcontrol *okbutton, *cancelbutton;
     struct sesslist sesslist;
+    dlgcontrol *searchbox;
+    char *filter;
     bool midsession;
     char *savedsession;     /* the current contents of ssd->editbox */
 };
@@ -791,8 +794,31 @@ static void sessionsaver_data_free(void *ssdv)
 {
     struct sessionsaver_data *ssd = (struct sessionsaver_data *)ssdv;
     get_sesslist(&ssd->sesslist, false);
+    sfree(ssd->filter);
     sfree(ssd->savedsession);
     sfree(ssd);
+}
+
+/* The filtered list stores original session indices, never visible row
+ * numbers, so that Load, Save and Delete always refer to the right site. */
+static int selected_site(struct sessionsaver_data *ssd, dlgparam *dlg)
+{
+    int row = dlg_listbox_index(ssd->listbox, dlg);
+    if (row < 0)
+        return -1;
+    int id = dlg_listbox_getid(ssd->listbox, dlg, row);
+    return id >= 0 && id < ssd->sesslist.nsessions ? id : -1;
+}
+
+static bool site_matches(const char *name, const char *filter)
+{
+    if (!filter || !*filter)
+        return true;
+    size_t n = strlen(filter);
+    for (; *name; name++)
+        if (!strnicmp(name, filter, n))
+            return true;
+    return false;
 }
 
 /*
@@ -804,12 +830,13 @@ static bool load_selected_session(
     struct sessionsaver_data *ssd,
     dlgparam *dlg, Conf *conf, bool *maybe_launch)
 {
-    int i = dlg_listbox_index(ssd->listbox, dlg);
+    int i = selected_site(ssd, dlg);
     bool isdef;
     if (i < 0) {
         dlg_beep(dlg);
         return false;
     }
+    int row = dlg_listbox_index(ssd->listbox, dlg);
     isdef = !strcmp(ssd->sesslist.sessions[i], "Default Settings");
     load_settings(ssd->sesslist.sessions[i], conf);
     sfree(ssd->savedsession);
@@ -819,7 +846,7 @@ static bool load_selected_session(
     dlg_refresh(NULL, dlg);
     /* Restore the selection, which might have been clobbered by
      * changing the value of the edit box. */
-    dlg_listbox_select(ssd->listbox, dlg, i);
+    dlg_listbox_select(ssd->listbox, dlg, row);
     return true;
 }
 
@@ -833,19 +860,28 @@ static void sessionsaver_handler(dlgcontrol *ctrl, dlgparam *dlg,
     if (event == EVENT_REFRESH) {
         if (ctrl == ssd->editbox) {
             dlg_editbox_set(ctrl, dlg, ssd->savedsession);
+        } else if (ctrl == ssd->searchbox) {
+            dlg_editbox_set(ctrl, dlg, ssd->filter);
         } else if (ctrl == ssd->listbox) {
             int i;
             dlg_update_start(ctrl, dlg);
             dlg_listbox_clear(ctrl, dlg);
             for (i = 0; i < ssd->sesslist.nsessions; i++)
-                dlg_listbox_add(ctrl, dlg, ssd->sesslist.sessions[i]);
+                if (site_matches(ssd->sesslist.sessions[i], ssd->filter))
+                    dlg_listbox_addwithid(ctrl, dlg, ssd->sesslist.sessions[i], i);
             dlg_update_done(ctrl, dlg);
         }
     } else if (event == EVENT_VALCHANGE) {
         int top, bottom, halfway, i;
-        if (ctrl == ssd->editbox) {
+        if (ctrl == ssd->searchbox) {
+            sfree(ssd->filter);
+            ssd->filter = dlg_editbox_get(ctrl, dlg);
+            dlg_refresh(ssd->listbox, dlg);
+        } else if (ctrl == ssd->editbox) {
             sfree(ssd->savedsession);
             ssd->savedsession = dlg_editbox_get(ctrl, dlg);
+            if (ssd->filter && *ssd->filter)
+                return;
             top = ssd->sesslist.nsessions;
             bottom = -1;
             while (top-bottom > 1) {
@@ -881,7 +917,7 @@ static void sessionsaver_handler(dlgcontrol *ctrl, dlgparam *dlg,
         } else if (ctrl == ssd->savebutton) {
             bool isdef = !strcmp(ssd->savedsession, "Default Settings");
             if (!ssd->savedsession[0]) {
-                int i = dlg_listbox_index(ssd->listbox, dlg);
+                int i = selected_site(ssd, dlg);
                 if (i < 0) {
                     dlg_beep(dlg);
                     return;
@@ -904,7 +940,7 @@ static void sessionsaver_handler(dlgcontrol *ctrl, dlgparam *dlg,
             dlg_refresh(ssd->listbox, dlg);
         } else if (!ssd->midsession &&
                    ssd->delbutton && ctrl == ssd->delbutton) {
-            int i = dlg_listbox_index(ssd->listbox, dlg);
+            int i = selected_site(ssd, dlg);
             if (i <= 0) {
                 dlg_beep(dlg);
             } else {
@@ -1826,7 +1862,12 @@ void setup_config_box(struct controlbox *b, bool midsession,
     /*
      * The Session panel.
      */
-    str = dupprintf("Basic options for your %s session", appname);
+    bool workstation = false;
+#ifdef _WIN32
+    workstation = !strcmp(appname, "PuTTY");
+#endif
+    str = workstation ? dupstr("PuTTY Workstation  |  Site manager") :
+        dupprintf("Basic options for your %s session", appname);
     ctrl_settitle(b, "Session", str);
     sfree(str);
 
@@ -1903,13 +1944,24 @@ void setup_config_box(struct controlbox *b, bool midsession,
      */
     s = ctrl_getset(b, "Session", "savedsessions",
                     midsession ? "Save the current session settings" :
+                    workstation ? "Saved sites  /  Double-click to connect" :
                     "Load, save or delete a stored session");
-    ctrl_columns(s, 2, 75, 25);
+    if (workstation)
+        ctrl_columns(s, 2, 55, 45);
+    else
+        ctrl_columns(s, 2, 75, 25);
     get_sesslist(&ssd->sesslist, true);
-    ssd->editbox = ctrl_editbox(s, "Saved Sessions", 'e', 100,
+    ssd->editbox = ctrl_editbox(s, workstation ? "Site name" : "Saved Sessions", 'e', 100,
                                 HELPCTX(session_saved),
                                 sessionsaver_handler, P(ssd), P(NULL));
     ssd->editbox->column = 0;
+    if (workstation) {
+        ssd->filter = dupstr("");
+        ssd->searchbox = ctrl_editbox(s, "Filter sites", 'f', 100,
+                                     HELPCTX(session_saved),
+                                     sessionsaver_handler, P(ssd), P(NULL));
+        ssd->searchbox->column = 1;
+    }
     /* Reset columns so that the buttons are alongside the list, rather
      * than alongside that edit box. */
     ctrl_columns(s, 1, 100);
@@ -1955,6 +2007,34 @@ void setup_config_box(struct controlbox *b, bool midsession,
                       "Always", I(FORCE_ON),
                       "Never", I(FORCE_OFF),
                       "Only on clean exit", I(AUTO));
+
+    if (workstation) {
+        const char *panel = "Session/Workstation";
+        ctrl_settitle(b, panel, "Workstation  |  SSH preferences");
+        s = ctrl_getset(b, panel, "paste", "Clipboard images");
+        ctrl_radiobuttons(s, "Ctrl+V in this SSH session", 'i', 1,
+                          HELPCTX(no_help), conf_radiobutton_handler,
+                          I(CONF_workstation_paste),
+                          "Confirm once per connection", I(WS_PASTE_ASK),
+                          "Upload automatically", I(WS_PASTE_AUTO),
+                          "Off (standard PuTTY keys)", I(WS_PASTE_OFF));
+        ctrl_text(s, "Win+Shift+S to capture. Ctrl+V uploads a PNG to /tmp "
+                  "via SFTP and inserts the path without pressing Enter.",
+                  HELPCTX(no_help));
+        if (!midsession) {
+            s = ctrl_getset(b, panel, "launch", "After SSH login");
+            ctrl_radiobuttons(s, "Open on the workstation", 'u', 2,
+                              HELPCTX(no_help), conf_radiobutton_handler,
+                              I(CONF_workstation_launch),
+                              "Login shell", I(WS_SHELL), "tmux", I(WS_TMUX),
+                              "Herdr", I(WS_HERDR), "Codex", I(WS_CODEX),
+                              "tmux + Herdr", I(WS_TMUX_HERDR),
+                              "tmux + Codex", I(WS_TMUX_CODEX));
+            ctrl_text(s, "Requires tools on the remote PATH. A custom SSH "
+                      "command takes priority. Save the site in Session.",
+                      HELPCTX(no_help));
+        }
+    }
 
     /*
      * The Session/Logging panel.

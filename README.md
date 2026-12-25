@@ -1,0 +1,72 @@
+# PuTTY Workstation 0.1.0
+
+Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼上截圖路徑。介面沿用 PuTTY 的英文選單。保留原版軟體，兩者可以並存。
+
+## 第一次使用
+
+1. 解壓縮，執行 `PuTTY-Workstation.exe`。本版未經程式碼簽章，請依照公司軟體政策使用。
+2. 在 **Session** 輸入主機，或從 **Filter sites** 輸入站台名稱的一部分，選取後按 **Load**。
+3. 按 **Open**，依照原有的主機金鑰驗證與公司登入流程連線。
+4. 在 Windows 按 **Win + Shift + S** 擷取一張測試圖。在工作站的 Codex CLI 輸入區按 **Ctrl + V**。第一次會顯示目的地主機和連接埠，核對後選 **Yes**。
+5. 等候路徑出現在原視窗，例如 `/tmp/putty-0123456789abcdef0123456789abcdef.png`。程式不會替你按 Enter。可以接著輸入「請讀取這張圖，解釋錯誤原因」再送出。
+
+請確認工作站上的應用程式有權讀取圖片路徑。圖片留在工作站，使用完畢請依公司規定清理。不要上傳密碼、私鑰或其他未獲准外傳的內容。
+
+## 站台管理
+
+![站台名稱和搜尋欄](screenshots/sites.png)
+
+在 **Site name** 輸入名稱再按 **Save**。可以載入舊站台、修改目的地並另取名稱儲存。**Filter sites** 會依照站台名稱篩選，清空即可顯示全部。連按兩下站台即可連線。此版共用原版 PuTTY 的 Windows 使用者登錄設定，覆寫或刪除站台也會影響原版。建議初次測試另存新名稱。
+
+## 每個站台的偏好設定
+
+![Workstation 偏好設定](screenshots/workstation.png)
+
+選 **Session → Workstation**，修改後回到 **Session → Save**。
+
+| Clipboard images | 行為 |
+|---|---|
+| Confirm once per connection | 預設。每次登入後第一次貼圖會詢問，拒絕則不會傳送 |
+| Upload automatically | 僅適合受信任的站台。按 Ctrl+V 就傳送圖片 |
+| Off | 停用圖片上傳，沿用原版快捷鍵 |
+
+剪貼簿有圖片時優先處理圖片。只有文字時 Ctrl+V 仍是終端原有的控制鍵，貼文字可用 **Shift + Insert**。不需要常駐工具、PSFTP 或另外設定連線共用。
+
+| After SSH login | 遠端行為 |
+|---|---|
+| Login shell | 保留正常 SSH 登入 |
+| tmux | 建立或接回名為 `workstation` 的工作階段 |
+| Herdr 或 Codex | 直接啟動對應的遠端程式 |
+| tmux + Herdr | 建立或接回 `herdr` 工作階段，新建時執行 `herdr` |
+| tmux + Codex | 建立或接回 `codex` 工作階段，新建時執行 `codex` |
+
+這些選項會呼叫 Linux 工作站上的程式。請先確認所需的 `tmux`、`herdr` 或 `codex` 已安裝，且可在 SSH 遠端指令環境的 PATH 中找到。程式結束後會回到登入 shell。自訂 SSH Remote command 優先，停用 PTY 時不套用啟動選項。tmux 預設可按 Ctrl+B 再按 D 離開並保留工作階段。Herdr 本身也能管理終端工作區，可以單獨啟動。
+
+## 上傳限制與故障排除
+
+- 只在 PuTTY 視窗收到 Ctrl+V 時讀取剪貼簿，透過目前 SSH-2 連線的獨立 SFTP v3 通道上傳。主機需允許第二個 session 通道、SFTP，以及在 `/tmp` 建立檔案。無須儲存新密碼。
+- 支援剪貼簿 PNG 和 Windows 點陣圖。PNG 上限 16 MiB，點陣圖轉換上限 16,777,216 像素。一次傳一張。等待期間請勿切換遠端程式或 tmux 窗格。
+- 檔名由本機隨機產生，要求以 0600 和排他建立模式寫入。SFTP 確認所有區塊寫入並關閉檔案後才貼上路徑。逾時或中斷時可能留下部分檔案。此版不自動清理遠端圖片。
+- 路徑指向 PuTTY 登入的 SSH 主機。如果在 shell 中又 ssh 到另一台機器，或進入不同檔案系統的容器，該環境可能看不到此圖。SFTP 被隔離在不同根目錄時也可能發生。
+- 有啟用 SSH 封包或原始資料記錄時，請留意日誌可能包含敏感資料。
+
+## 從原始碼建置
+
+本版以 [PuTTY 0.85 官方發行原始碼](https://www.chiark.greenend.org.uk/~sgtatham/putty/releases/0.85.html) 為基礎。原始封存檔 SHA-256 為 `13fd4db2936d03b73812a7bcc2a658e4dd29cc776a56c3670a7fc6f1a0ee8af8`。上游著作權及授權見 LICENCE。
+
+在 Linux 安裝 CMake、Ninja、Perl 和 x86_64 MinGW-w64 後，於原始碼根目錄執行下列指令。
+
+```sh
+cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchain-mingw.cmake"
+cmake --build build --target putty
+x86_64-w64-mingw32-strip -o PuTTY-Workstation.exe build/putty.exe
+```
+
+Windows 剪貼簿和登入選項位於 windows/workstation.c，快捷鍵在 windows/window.c，SFTP 通道在 ssh/image-channel.c，設定和篩選在 config.c 及 conf.h。
+
+## 測試範圍
+
+以 Wine 10、獨立 Xvfb 畫面和只監聽本機的 Paramiko 測試主機驗證。合成圖經 Windows 剪貼簿傳入，測試主機在記憶體內解碼收到的 PNG，記錄終端輸入，不執行傳入的 shell 指令。已測試站台篩選及載入、登入後送出 tmux + Herdr 指令、首次確認、取消、自動上傳、純文字 Ctrl+V、SFTP 停用、建立遭拒和寫入失敗。尚未在原生 Windows 或使用者的工作站測試。遠端工具需在實機上驗證。
+
+在 Linux 原始碼根目錄執行 `sh test/workstation/run.sh` 可對 build/putty.exe 進行回環測試。需要 Wine、Xvfb、xauth、xdotool、MinGW-w64、Python 3、Pillow 和 Paramiko。測試會建立獨立 Wine 目錄，測試後可以清理程式印出的 workstation-test-* 目錄。
