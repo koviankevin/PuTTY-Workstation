@@ -1,5 +1,5 @@
-/* A bounded SFTP v3 upload on an extra channel of the interactive transport.
- * There is no shell command, server-provided path, or second authentication. */
+/* Bounded SFTP v3 operations on the live SSH transport. Image paste always
+ * generates its own random path. File browsing never invokes a shell. */
 #include "putty.h"
 #include "ssh.h"
 #include "channel.h"
@@ -7,12 +7,15 @@
 #include "workstation.h"
 
 enum { IMG_BLOCK = 32768, IMG_WINDOW = 8, IMG_MAX_REPLY = 65536 };
-typedef struct ImageUpload {
+typedef struct WorkspaceTransfer {
     Channel chan;
     SshChannel *sc;
     ImageResult done;
+    FileResult file_done;
+    unsigned op, error, entries, reads;
+    char *remote;
     void *ctx;
-    strbuf *png, *rx;
+    strbuf *payload, *rx;
     char path[WS_PATH_SIZE];
     unsigned char handle[256];
     size_t handle_len, offset;
@@ -20,27 +23,35 @@ typedef struct ImageUpload {
     unsigned outstanding;
     enum {
         IMG_OPENING, IMG_SUBSYSTEM, IMG_VERSION, IMG_HANDLE,
-        IMG_WRITING, IMG_CLOSING, IMG_FINISHED
+        IMG_WRITING, IMG_READING, IMG_CLOSING, IMG_FINISHED
     } state;
-} ImageUpload;
+} WorkspaceTransfer;
 
-static ImageUpload *upload(Channel *chan)
+static WorkspaceTransfer *upload(Channel *chan)
 {
-    return container_of(chan, ImageUpload, chan);
+    return container_of(chan, WorkspaceTransfer, chan);
 }
 
-static void finish(ImageUpload *u, const char *error)
+static void finish(WorkspaceTransfer *u, const char *error)
 {
     if (u->state == IMG_FINISHED)
         return;
     u->state = IMG_FINISHED;
     expire_timer_context(u);
-    strbuf_free(u->png);
-    u->png = NULL;
-    u->done(u->ctx, error ? NULL : u->path, error);
+    if (u->file_done) {
+        ptrlen data = make_ptrlen(u->payload->s, error || u->op == WS_PUT ?
+                                   0 : u->payload->len);
+        u->file_done(u->ctx, error ? u->error : WS_OK, data);
+    } else {
+        u->done(u->ctx, error ? NULL : u->path, error);
+    }
+    strbuf_free(u->payload);
+    u->payload = NULL;
+    sfree(u->remote);
+    u->remote = NULL;
 }
 
-static void stop_upload(ImageUpload *u, const char *error)
+static void stop_upload(WorkspaceTransfer *u, const char *error)
 {
     if (u->state == IMG_FINISHED)
         return;
@@ -50,19 +61,20 @@ static void stop_upload(ImageUpload *u, const char *error)
 
 static void timed_out(void *ctx, unsigned long now)
 {
-    ImageUpload *u = ctx;
+    WorkspaceTransfer *u = ctx;
     /* An SSH OPEN or subsystem request may still be outstanding. Keep
      * the channel alive to consume the reply, without starting a transfer. */
+    u->error = WS_TIMEOUT;
     stop_upload(u, "SFTP timed out. No path was pasted.");
 }
 
-static void refresh_timeout(ImageUpload *u)
+static void refresh_timeout(WorkspaceTransfer *u)
 {
     expire_timer_context(u);
     schedule_timer(90 * TICKSPERSEC, timed_out, u);
 }
 
-static strbuf *packet(ImageUpload *u, unsigned code)
+static strbuf *packet(WorkspaceTransfer *u, unsigned code)
 {
     strbuf *p = strbuf_new();
     put_uint32(p, 0);
@@ -71,26 +83,26 @@ static strbuf *packet(ImageUpload *u, unsigned code)
     return p;
 }
 
-static void transmit(ImageUpload *u, strbuf *p)
+static void transmit(WorkspaceTransfer *u, strbuf *p)
 {
     PUT_32BIT_MSB_FIRST(p->u, p->len - 4);
     sshfwd_write(u->sc, p->s, p->len);
     strbuf_free(p);
 }
 
-static void write_more(ImageUpload *u)
+static void write_more(WorkspaceTransfer *u)
 {
     u->state = IMG_WRITING;
-    for (int i = 0; i < IMG_WINDOW && u->offset < u->png->len; i++) {
+    for (int i = 0; i < IMG_WINDOW && u->offset < u->payload->len; i++) {
         if (u->pending[i])
             continue;
-        size_t n = u->png->len - u->offset;
+        size_t n = u->payload->len - u->offset;
         if (n > IMG_BLOCK)
             n = IMG_BLOCK;
         strbuf *p = packet(u, SSH_FXP_WRITE);
         put_string(p, u->handle, u->handle_len);
         put_uint64(p, u->offset);
-        put_string(p, u->png->u + u->offset, n);
+        put_string(p, u->payload->u + u->offset, n);
         u->offset += n;
         u->pending[i] = u->serial;
         u->outstanding++;
@@ -104,7 +116,61 @@ static void write_more(ImageUpload *u)
     }
 }
 
-static void reply(ImageUpload *u)
+static void read_more(WorkspaceTransfer *u, bool close)
+{
+    u->state = close ? IMG_CLOSING : IMG_READING;
+    strbuf *p = packet(u, close ? SSH_FXP_CLOSE :
+                       u->op == WS_LIST ? SSH_FXP_READDIR : SSH_FXP_READ);
+    put_string(p, u->handle, u->handle_len);
+    if (!close && u->op == WS_GET) {
+        put_uint64(p, u->payload->len);
+        put_uint32(p, IMG_BLOCK);
+    }
+    transmit(u, p);
+}
+
+/* Forward only name, mode and size. Do not use the server's longname. */
+static bool names(WorkspaceTransfer *u, BinarySource *src)
+{
+    uint32_t count = get_uint32(src);
+    if (!count || count > 4096 - u->entries) {
+        u->error = WS_LIMIT;
+        return false;
+    }
+    u->entries += count;
+    while (count--) {
+        ptrlen name = get_string(src);
+        get_string(src);
+        uint32_t flags = get_uint32(src);
+        if (get_err(src) || flags & ~0x8000000fu || name.len > 4096)
+            return false;
+        uint64_t size = flags & SSH_FILEXFER_ATTR_SIZE ?
+            get_uint64(src) : UINT64_MAX;
+        if (flags & SSH_FILEXFER_ATTR_UIDGID)
+            get_uint64(src);
+        uint32_t mode = flags & SSH_FILEXFER_ATTR_PERMISSIONS ?
+            get_uint32(src) : 0;
+        if (flags & SSH_FILEXFER_ATTR_ACMODTIME)
+            get_uint64(src);
+        if (flags & SSH_FILEXFER_ATTR_EXTENDED) {
+            uint32_t n = get_uint32(src);
+            if (n > 1024)
+                return false;
+            while (n--) {
+                get_string(src);
+                get_string(src);
+            }
+        }
+        if (get_err(src) || u->payload->len + name.len + 16 > WS_FILE_LIMIT)
+            return false;
+        put_stringpl(u->payload, name);
+        put_uint32(u->payload, mode);
+        put_uint64(u->payload, size);
+    }
+    return !get_avail(src);
+}
+
+static void reply(WorkspaceTransfer *u)
 {
     BinarySource src[1];
     BinarySource_BARE_INIT(src, u->rx->u + 4, u->rx->len - 4);
@@ -118,17 +184,23 @@ static void reply(ImageUpload *u)
             stop_upload(u, "The workstation does not support SFTP v3.");
             return;
         }
-        strbuf *p = packet(u, SSH_FXP_OPEN);
-        put_stringz(p, u->path);
-        put_uint32(p, SSH_FXF_WRITE | SSH_FXF_CREAT | SSH_FXF_EXCL);
-        put_uint32(p, SSH_FILEXFER_ATTR_PERMISSIONS);
-        put_uint32(p, 0600);
+        strbuf *p = packet(u, u->op == WS_LIST ? SSH_FXP_OPENDIR : SSH_FXP_OPEN);
+        put_stringz(p, u->remote ? u->remote : u->path);
+        if (u->op == WS_GET) {
+            put_uint32(p, SSH_FXF_READ);
+            put_uint32(p, 0);
+        } else if (u->op != WS_LIST) {
+            put_uint32(p, SSH_FXF_WRITE | SSH_FXF_CREAT | SSH_FXF_EXCL);
+            put_uint32(p, SSH_FILEXFER_ATTR_PERMISSIONS);
+            put_uint32(p, 0600);
+        }
         u->state = IMG_HANDLE;
         transmit(u, p);
         return;
     }
     if (u->state == IMG_HANDLE && id == u->serial) {
         if (type == SSH_FXP_STATUS) {
+            u->error = WS_DENIED;
             stop_upload(u, "Cannot create a private image in /tmp. Check permissions and quota.");
             return;
         }
@@ -139,7 +211,35 @@ static void reply(ImageUpload *u)
             goto invalid;
         memcpy(u->handle, handle.ptr, handle.len);
         u->handle_len = handle.len;
-        write_more(u);
+        if (u->op == WS_LIST || u->op == WS_GET)
+            read_more(u, false);
+        else
+            write_more(u);
+        return;
+    }
+    if (u->state == IMG_READING && id == u->serial) {
+        if (type == SSH_FXP_STATUS) {
+            if (get_uint32(src) != SSH_FX_EOF || get_err(src))
+                goto invalid;
+            read_more(u, true);
+            return;
+        }
+        if (u->op == WS_LIST && type == SSH_FXP_NAME) {
+            if (!names(u, src))
+                goto invalid;
+        } else if (u->op == WS_GET && type == SSH_FXP_DATA) {
+            ptrlen block = get_string(src);
+            if (get_err(src) || !block.len || block.len > IMG_BLOCK || get_avail(src))
+                goto invalid;
+            if (u->payload->len + block.len > WS_FILE_LIMIT || ++u->reads > 32768) {
+                u->error = WS_LIMIT;
+                goto invalid;
+            }
+            put_data(u->payload, block.ptr, block.len);
+        } else {
+            goto invalid;
+        }
+        read_more(u, false);
         return;
     }
     if (type != SSH_FXP_STATUS)
@@ -170,7 +270,7 @@ static void reply(ImageUpload *u)
 
 static size_t receive_data(Channel *chan, bool err, const void *data, size_t len)
 {
-    ImageUpload *u = upload(chan);
+    WorkspaceTransfer *u = upload(chan);
     const unsigned char *in = data;
     if (err)
         return 0;
@@ -201,7 +301,7 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
 
 static void opened(Channel *chan)
 {
-    ImageUpload *u = upload(chan);
+    WorkspaceTransfer *u = upload(chan);
     if (u->state == IMG_FINISHED)
         return;
     u->state = IMG_SUBSYSTEM;
@@ -216,10 +316,11 @@ static void refused(Channel *chan, const char *msg)
 
 static void response(Channel *chan, bool ok)
 {
-    ImageUpload *u = upload(chan);
+    WorkspaceTransfer *u = upload(chan);
     if (u->state != IMG_SUBSYSTEM)
         return;
     if (!ok) {
+        u->error = WS_UNAVAILABLE;
         stop_upload(u, "This SSH server refused the SFTP subsystem.");
         return;
     }
@@ -234,14 +335,14 @@ static void eof(Channel *chan)
 
 static void release_channel(Channel *chan)
 {
-    ImageUpload *u = upload(chan);
+    WorkspaceTransfer *u = upload(chan);
     finish(u, "The SSH connection closed during upload.");
     strbuf_free(u->rx);
     sfree(u);
 }
 
 static void wanted(Channel *chan, bool on) { /* bounded by IMG_WINDOW */ }
-static char *log_close(Channel *chan) { return dupstr("Image SFTP channel closed"); }
+static char *log_close(Channel *chan) { return dupstr("Workstation SFTP channel closed"); }
 
 static const ChannelVtable image_vt = {
     .free = release_channel,
@@ -262,12 +363,12 @@ static const ChannelVtable image_vt = {
     .request_response = response,
 };
 
-void image_channel_start(ConnectionLayer *cl, strbuf *png, ImageResult cb, void *ctx)
+void image_channel_start(ConnectionLayer *cl, strbuf *payload, ImageResult cb, void *ctx)
 {
-    ImageUpload *u = snew(ImageUpload);
+    WorkspaceTransfer *u = snew(WorkspaceTransfer);
     memset(u, 0, sizeof(*u));
     u->chan.vt = &image_vt;
-    u->png = png;
+    u->payload = payload;
     u->rx = strbuf_new();
     u->done = cb;
     u->ctx = ctx;
@@ -278,6 +379,24 @@ void image_channel_start(ConnectionLayer *cl, strbuf *png, ImageResult cb, void 
     for (size_t i = 0; i < sizeof(nonce); i++)
         sprintf(u->path + sizeof(prefix) - 1 + i * 2, "%02x", (unsigned)nonce[i]);
     strcat(u->path, ".png");
+    u->sc = ssh_session_open(cl, &u->chan);
+    refresh_timeout(u);
+}
+
+void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
+                        ptrlen body, FileResult cb, void *ctx)
+{
+    WorkspaceTransfer *u = snew(WorkspaceTransfer);
+    memset(u, 0, sizeof(*u));
+    u->chan.vt = &image_vt;
+    u->op = op;
+    u->error = WS_FAILED;
+    u->remote = mkstr(path);
+    u->payload = strbuf_new_nm();
+    put_data(u->payload, body.ptr, body.len);
+    u->rx = strbuf_new();
+    u->file_done = cb;
+    u->ctx = ctx;
     u->sc = ssh_session_open(cl, &u->chan);
     refresh_timeout(u);
 }

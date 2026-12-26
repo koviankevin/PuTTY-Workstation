@@ -8,6 +8,85 @@
 #include "workstation.h"
 #include <wincodec.h>
 
+/* The WPF host supplies a pair of anonymous pipes only for embedded tabs.
+ * One request at a time: op, two big-endian lengths, remote path, body.
+ * Replies contain status, length and data. Local paths stay in the UI. */
+typedef struct FileBridge {
+    WinGuiSeat *seat;
+    strbuf *request;
+    struct handle *out;
+    bool busy, broken;
+} FileBridge;
+
+static void files_sent(struct handle *h, size_t backlog, int err, bool close)
+{
+    FileBridge *b = handle_get_privdata(h);
+    if (err || close)
+        b->broken = true;
+}
+
+static void file_result(void *ctx, unsigned status, ptrlen body)
+{
+    FileBridge *b = ctx;
+    b->busy = false;
+    if (b->broken)
+        return;
+    unsigned char header[5];
+    header[0] = status;
+    PUT_32BIT_MSB_FIRST(header + 1, body.len);
+    handle_write(b->out, header, sizeof(header));
+    if (body.len)
+        handle_write(b->out, body.ptr, body.len);
+}
+
+static size_t files_input(struct handle *h, const void *data, size_t len, int err)
+{
+    FileBridge *b = handle_get_privdata(h);
+    if (err || !len || b->broken || b->busy) {
+        b->broken = true;
+        return 0;
+    }
+    strbuf *r = b->request;
+    put_data(r, data, len);
+    if (r->len < 9)
+        return 0;
+    size_t path = GET_32BIT_MSB_FIRST(r->u + 1);
+    size_t size = GET_32BIT_MSB_FIRST(r->u + 5);
+    if (path > 4096 || size > WS_FILE_LIMIT || r->len > 9 + path + size) {
+        file_result(b, WS_FAILED, make_ptrlen(NULL, 0));
+        b->broken = true;
+        return 0;
+    }
+    if (r->len < 9 + path + size)
+        return 0;
+    b->busy = true;
+    WinGuiSeat *wgs = b->seat;
+    int logging = conf_get_int(wgs->conf, CONF_logtype);
+    if (wgs->session_closed || logging == LGTYP_PACKETS || logging == LGTYP_SSHRAW ||
+        !ssh_workspace_file(wgs->backend, r->u[0], make_ptrlen(r->u+9, path),
+                            make_ptrlen(r->u+9+path, size), file_result, b))
+        file_result(b, WS_UNAVAILABLE, make_ptrlen(NULL, 0));
+    strbuf_free(r);
+    b->request = strbuf_new_nm();
+    return 0;
+}
+
+void workstation_files_init(WinGuiSeat *wgs)
+{
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE), out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (GetFileType(in) != FILE_TYPE_PIPE || GetFileType(out) != FILE_TYPE_PIPE)
+        return;
+    SetHandleInformation(in, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(out, HANDLE_FLAG_INHERIT, 0);
+    /* The tab has one seat for the lifetime of the GUI process. */
+    FileBridge *b = snew(FileBridge);
+    memset(b, 0, sizeof(*b));
+    b->seat = wgs;
+    b->request = strbuf_new_nm();
+    b->out = handle_output_new(out, files_sent, b, 0);
+    handle_input_new(in, files_input, b, 0);
+}
+
 static strbuf *read_png(HGLOBAL mem)
 {
     static const unsigned char signature[] = {137,80,78,71,13,10,26,10};

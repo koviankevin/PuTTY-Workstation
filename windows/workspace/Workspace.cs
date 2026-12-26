@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("0.2.0.0")]
+[assembly:AssemblyVersion("0.3.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -65,7 +65,7 @@ namespace Workstation {
             w.Left=SystemParameters.WorkArea.Left+Math.Max(0,(SystemParameters.WorkArea.Width-w.Width)/2+20*(number%4));
         }
         windows.Add(this);
-        Get<Grid>("Stage").Children.Add(pane);
+        SetupLayout();
         Combo("Paste").ItemsSource=imageOptions;
         Combo("Launch").ItemsSource=launchOptions;
         foreach(var name in new[]{"Search","Host","User","Alias"})Hint(name);
@@ -78,7 +78,7 @@ namespace Workstation {
             Text("Policy").Foreground=ColorOf(i==2?"#FECA87":"#ADC7CC");
         };
         ActionOn("Home",delegate{Edit(null);});
-        ActionOn("Rail",delegate{var col=Get<ColumnDefinition>("RailCol");col.Width=new GridLength(col.Width.Value==0?248:0);});
+        ActionOn("Rail",ToggleRail);
         ActionOn("Delete",DeleteSite);
         ActionOn("Save",SaveSite);
         ActionOn("AsNew",delegate{editing=null;Field("Alias").Clear();if(Combo("Paste").SelectedIndex==2)Combo("Paste").SelectedIndex=1;Field("Alias").Focus();EditorMode();RefreshSites();Note("請輸入新名稱，原站台會保留。",true);});
@@ -110,11 +110,12 @@ namespace Workstation {
             if(tabs.Count==0)return;
             e.Cancel=true;
             if(!closing && !tabs.Any(Blocked) && Ask("關閉此視窗的 "+tabs.Count+" 個分頁並中斷連線？")){
+                Remember(true);
                 closing=true;foreach(var t in tabs.ToArray())CloseEngine(t);
             }
         };
         w.Closed+=delegate{timer.Stop();windows.Remove(this);};
-        w.Activated+=delegate{if(active!=null)pane.Refocus();};
+        w.Activated+=delegate{if(active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();};
         timer.Tick+=delegate{Tick();};
         timer.Start();
         Edit(null);
@@ -194,7 +195,7 @@ namespace Workstation {
     }
     void Open(Site s) {
         if(closing||Blocked(active))return;
-        var t=new Session(s);tabs.Add(t);Select(t);
+        var t=new Session(s);tabs.Add(t);savedClosing=false;Select(t);
     }
     void UpdateBar(){
         var s=active==null?null:active.Target;
@@ -203,19 +204,6 @@ namespace Workstation {
         Text("Detail").Text=s==null?tabs.Count+" 個連線分頁   ·   Ctrl + Shift + N  新視窗":
             (active.Docked?launchOptions[s.Launch]+"   ·   "+imageOptions[s.Paste]:"正在啟動…");
         Btn("Detach").IsEnabled=active!=null&&active.Docked;
-    }
-    bool Select(Session t) {
-        if(closing||Blocked(active)||(t!=null&&!tabs.Contains(t)))return false;
-        if(t!=active)Terminal.Hide(active);
-        active=pane.Active=t;
-        Get<ScrollViewer>("Landing").Visibility=Vis(t==null);
-        Get<Grid>("Stage").Visibility=Vis(t!=null);
-        if(t!=null){
-            w.UpdateLayout();
-            if(t.Handle!=IntPtr.Zero)t.Docked=pane.Dock(t);
-        }
-        UpdateBar();RenderTabs();RefreshSites();
-        return true;
     }
     void RenderTabs() {
         var strip=Get<StackPanel>("Tabs");strip.Children.Clear();
@@ -232,6 +220,7 @@ namespace Workstation {
             title.MaxWidth=136;label.Children.Add(title);b.Content=label;
             b.Click+=delegate{Select(t);};cell.Children.Add(b);
             if(t!=null){
+                Track(b,t);
                 b.PreviewMouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){
                     var menu=Options(t);menu.PlacementTarget=b;menu.IsOpen=true;e.Handled=true;
                 };
@@ -247,9 +236,14 @@ namespace Workstation {
     }
     ContextMenu Options(Session t) {
         var menu=new ContextMenu();
+        if(windows.Any(v=>v.tabs.Count!=0))Menu(menu,"儲存目前工作區",delegate{Remember(false);});
+        if(File.Exists(db.LayoutPath))Menu(menu,"還原上次工作區…",Restore);
         Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
         Menu(menu,"新增視窗    Ctrl+Shift+N",delegate{OpenWindow();});
         if(t!=null) {
+            Menu(menu,Split&&!stacked?"取消分割":"左右分割",delegate{if(Select(t))Divide(false);});
+            Menu(menu,Split&&stacked?"取消分割":"上下分割",delegate{if(Select(t))Divide(true);});
+            Menu(menu,"SFTP 檔案總管",delegate{if(Select(t))ToggleFiles(true);});
             Menu(menu,"再次連線到此主機",delegate{try{Open(t.Target);}catch(Exception e){Warn(e.Message);}});
             if(tabs.IndexOf(t)>0)Menu(menu,"分頁向左移",delegate{Shift(t,-1);});
             if(tabs.IndexOf(t)+1<tabs.Count)Menu(menu,"分頁向右移",delegate{Shift(t,1);});
@@ -270,12 +264,11 @@ namespace Workstation {
     void Move(Session t,Workspace dst){
         if(closing||dst.closing||!windows.Contains(dst)||!tabs.Contains(t)||!Terminal.Owns(t)||Blocked(t)||dst.Blocked(dst.active))return;
         dst.tabs.Add(t);var old=dst.active;
-        dst.Select(t);
+        if(!dst.Select(t)){dst.tabs.Remove(t);return;}
         if(!t.Docked){
             dst.tabs.Remove(t);dst.Select(old);Select(t);Warn("視窗移動未完成，已保留原分頁。");return;
         }
-        tabs.Remove(t);if(active==t){active=pane.Active=null;Select(tabs.LastOrDefault());}else RenderTabs();
-        dst.w.Activate();dst.pane.Refocus();
+        Removed(t);dst.w.Activate();dst.Slot(t).Refocus();
     }
     void RequestClose(Session t) {
         if(t!=null&&tabs.Contains(t)&&!Blocked(t)&&Ask("關閉 "+t.Target.Endpoint+" 並中斷連線？"))CloseEngine(t);
@@ -287,13 +280,11 @@ namespace Workstation {
     void Tick() {
         foreach(var t in tabs.ToArray()){
             if(t.Engine.HasExited){
-                tabs.Remove(t);t.Engine.Dispose();
-                if(active==t){active=pane.Active=null;if(!closing)Select(tabs.LastOrDefault());}
-                else if(!closing)RenderTabs();
+                Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
             } else if(!t.Docked&&!closing) {
                 if(t.Handle==IntPtr.Zero)t.Handle=Terminal.Find(t.Engine);
-                if(t.Handle!=IntPtr.Zero)t.Docked=pane.Dock(t);
+                if(t.Handle!=IntPtr.Zero)t.Docked=Slot(t).Dock(t,t==active&&active!=null);
                 if(t.Docked)UpdateBar();
                 else if(DateTime.UtcNow-t.Started>TimeSpan.FromSeconds(20)) {
                     t.Started=DateTime.UtcNow;
@@ -307,26 +298,34 @@ namespace Workstation {
         if(closing)return;
         if(key==1||key==2) {
             if(tabs.Count!=0)Select(tabs[active==null?0:(tabs.IndexOf(active)+(key==1?1:-1)+tabs.Count)%tabs.Count]);
-        }else if(key=='T')Edit(null);
+        }else if(key=='B')ToggleRail();
+        else if(key=='T')Edit(null);
         else if(key=='W')RequestClose(active);
         else if(key=='N')OpenWindow();
         else if(key=='D')Detach(active);
     }
     IntPtr Hook(IntPtr h,int msg,IntPtr arg,IntPtr src,ref bool handled) {
+        if(msg==0x8015 && !closing && active!=null && Split){
+            var t=pane.Active.Handle==src?pane.Active:side.Active.Handle==src?side.Active:null;
+            if(t!=null&&t!=active&&Terminal.Owns(t)){
+                active=t;Titles();UpdateBar();ShowFiles();RenderTabs();
+            }
+        }
         if(msg==0x8014&&arg.ToInt64()>=1&&arg.ToInt64()<128&&active!=null&&active.Handle==src&&Terminal.Owns(active)){
             handled=true;w.Dispatcher.BeginInvoke(new Action(()=>{if(active!=null&&active.Handle==src)Command(arg.ToInt32());}));
         }
         return IntPtr.Zero;
     }
     void Keys(object sender,KeyEventArgs e){
+        if(e.Key==Key.Escape&&dragging!=null){ClearDrag();e.Handled=true;return;}
         if(e.IsRepeat)return;
         var mod=Keyboard.Modifiers;
         if(mod==ModifierKeys.Control&&e.Key==Key.K){
-            Get<ColumnDefinition>("RailCol").Width=new GridLength(248);Field("Search").Focus();Field("Search").SelectAll();e.Handled=true;
+            SetRail(true);Field("Search").Focus();Field("Search").SelectAll();e.Handled=true;
         } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
             Command(mod==ModifierKeys.Control?1:2);e.Handled=true;
         } else if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&
-            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D)){
+            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B)){
             Command(KeyInterop.VirtualKeyFromKey(e.Key));e.Handled=true;
         }else if(e.Key==Key.Enter&&mod==ModifierKeys.None&&active==null&&e.OriginalSource is TextBox&&e.OriginalSource!=Field("Search")){
             e.Handled=true;ConnectEditor();

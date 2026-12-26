@@ -805,6 +805,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
      */
 #ifdef PUTTY_WORKSTATION
     if (workstation_tab) {
+        workstation_files_init(wgs);
         /* The owner will display this window inside its selected tab. */
         ShowWindow(wgs->term_hwnd, SW_HIDE);
     } else
@@ -2664,6 +2665,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
 
             switch (message) {
               case WM_LBUTTONDOWN:
+#ifdef PUTTY_WORKSTATION
+                if (workstation_tab &&
+                    (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
+                    SetFocus(hwnd);
+                    PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_ACTIVE,
+                                0, (LPARAM)hwnd);
+                }
+#endif
                 button = MBT_LEFT;
                 wParam |= MK_LBUTTON;
                 press = true;
@@ -2813,6 +2822,55 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             term_lost_clipboard_ownership(wgs->term, CLIP_SYSTEM);
         wgs->ignore_clip = false;
         return 0;
+#ifdef WORKSTATION_SCREEN_TEST
+      /* WPF's RenderTargetBitmap cannot see a native child window. Let
+       * the isolated test process capture just its own terminal client. */
+      case WM_APP + 45:
+        if (wgs && wgs->term && !wgs->wintw_hdc && workstation_tab) {
+            RECT box;
+            if (!GetClientRect(hwnd, &box) || box.right < 1 || box.bottom < 1 ||
+                box.right > 4096 || box.bottom > 4096)
+                return 0;
+            BITMAPINFO bi = {0};
+            BITMAPINFOHEADER *info = &bi.bmiHeader;
+            info->biSize = sizeof(*info);
+            info->biWidth = box.right;
+            info->biHeight = -box.bottom;
+            info->biPlanes = 1;
+            info->biBitCount = 32;
+            info->biSizeImage = 4 * box.right * box.bottom;
+            void *pixels;
+            HDC dc = CreateCompatibleDC(NULL);
+            HBITMAP bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &pixels, NULL, 0);
+            if (!bitmap) { DeleteDC(dc); return 0; }
+            SelectObject(dc, bitmap);
+            HBRUSH brush = CreateSolidBrush(wgs->colours[ATTR_DEFBG>>ATTR_BGSHIFT]);
+            FillRect(dc, &box, brush);
+            DeleteObject(brush);
+            wgs->wintw_hdc = dc;
+            term_paint(wgs->term, 0, 0, wgs->term->cols-1,
+                       wgs->term->rows-1, true);
+            wgs->wintw_hdc = NULL;
+            GdiFlush();
+            BITMAPFILEHEADER head = {0};
+            head.bfType = 0x4d42;
+            head.bfOffBits = sizeof(head) + sizeof(*info);
+            head.bfSize = head.bfOffBits + info->biSizeImage;
+            char name[64];
+            sprintf(name, "client-%lu.bmp", GetCurrentProcessId());
+            FILE *out = fopen(name, "wb");
+            if (out) {
+                fwrite(&head, sizeof(head), 1, out);
+                fwrite(info, sizeof(*info), 1, out);
+                fwrite(pixels, info->biSizeImage, 1, out);
+                fclose(out);
+            }
+            DeleteDC(dc);
+            DeleteObject(bitmap);
+            return 1;
+        }
+        return 0;
+#endif
       case WM_PAINT: {
         PAINTSTRUCT p;
 
@@ -2918,6 +2976,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         winselgui_response(message, wParam, lParam);
         return 0;
       case WM_SETFOCUS:
+#ifdef PUTTY_WORKSTATION
+        if (workstation_tab && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD))
+            PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_ACTIVE, 0, (LPARAM)hwnd);
+#endif
         term_set_focus(wgs->term, true);
         CreateCaret(hwnd, wgs->caretbm, wgs->font_width, wgs->font_height);
         ShowCaret(hwnd);
@@ -4459,7 +4521,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             bool cycle = wParam == VK_TAB && (shift_state == 2 || shift_state == 3);
             if (cycle || (shift_state == 3 &&
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
-                           wParam == 'D'))) {
+                           wParam == 'D' || wParam == 'B'))) {
                 if (!(HIWORD(lParam) & KF_REPEAT))
                     PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT),
                                 WM_TAB_ACTION, cycle ? (shift_state == 3 ? 2 : 1) :

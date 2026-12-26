@@ -9,11 +9,11 @@ fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().r
 class Fixture(p.ServerInterface):
     def __init__(self,mode='ok'):
         self.mode=mode
-        self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
+        self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event()
         self.sock=socket.socket()
         self.sock.bind(('127.0.0.1',0));self.port=self.sock.getsockname()[1]
-        self.sock.listen(1);self.sock.settimeout(20)
+        self.sock.listen(1);self.sock.settimeout(75)
         self.t=None;self.fail=None
         self.th=threading.Thread(target=self.run,daemon=True)
         self.th.start()
@@ -27,7 +27,9 @@ class Fixture(p.ServerInterface):
             shell=t.accept(12)
             assert shell
             self.ready.wait(10)
-            shell.send(b'Workstation test only\r\n$ ')
+            shell.send(b'\x1b[1;36mPuTTY Workstation\x1b[0m  /  SSH local test\r\n'
+                       b'Connected to 127.0.0.1:'+str(self.port).encode()+b'\r\n'
+                       b'\x1b[32mfixture\x1b[0m  ~  $ ')
             while t.is_active():
                 b=shell.recv(4096)
                 if not b:break
@@ -61,10 +63,40 @@ class File(p.SFTPHandle):
         if self.owner.mode=='writefail':return p.SFTP_FAILURE
         assert len(self.data)==off
         self.data.extend(block);return p.SFTP_OK
+    def read(self,off,size):
+        return bytes(self.data[off:off+size])
     def close(self):self.done=True
 class Store(p.SFTPServerInterface):
     def __init__(self,server,*a):super().__init__(server);self.owner=server
+    def list_folder(self,path):
+        self.owner.listed.append(path)
+        if path not in ('.','./reports'):return p.SFTP_PERMISSION_DENIED
+        values=[]
+        def entry(name,mode,size):
+            a=p.SFTPAttributes();a.filename=name;a.st_mode=mode;a.st_size=size
+            a.st_uid=500;a.st_gid=500;a.st_atime=a.st_mtime=1660000000
+            a.attr={'info':'qa'};values.append(a)
+        if path=='.':
+            entry('reports',0o40755,0)
+            entry('readme.txt',0o100600,1024)
+            entry('資料分析.csv',0o100600,3911)
+            entry('..',0o40755,0)
+            entry('bad/name',0o100600,0)
+            entry('invisible\u202efile',0o100600,0)
+        for n,f in self.owner.files.items():
+            if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o100600,len(f.data))
+        return values
     def open(self,path,flags,attr):
+        if path.startswith('./'):
+            if flags&os.O_WRONLY:
+                assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT
+                if path in self.owner.files:return p.SFTP_PERMISSION_DENIED
+                f=File(path,self.owner);self.owner.files[path]=f;return f
+            if path=='./oversize':
+                f=File(path,self.owner);f.data=bytes(16*1024*1024+1);return f
+            if path in self.owner.files:
+                f=File(path,self.owner);f.data=self.owner.files[path].data;return f
+            return p.SFTP_NO_SUCH_FILE
         assert re.fullmatch('/tmp/putty-[0-9a-f]{32}\\.png',path)
         assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT and flags&os.O_WRONLY
         f=File(path,self.owner);self.owner.requests.append(f)
@@ -79,7 +111,8 @@ def clipboard(fmt):
 def paste(app,h,repeat=False):
     private()
     assert pid(h)==app.p.pid and cls(h)=='PuTTY'
-    if kind:ok(api(U,'SetPropW',I,H,S,H)(h,'WS_TEST_FORMAT',kind))
+    if shared:assert not repeat
+    elif kind:ok(api(U,'SetPropW',I,H,S,H)(h,'WS_TEST_FORMAT',kind))
     else:api(U,'RemovePropW',H,H,S)(h,'WS_TEST_FORMAT')
     cur=K.GetCurrentThreadId()
     target=api(U,'GetWindowThreadProcessId',D,H,H)(h,None)

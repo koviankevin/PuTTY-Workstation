@@ -65,7 +65,7 @@ namespace Workstation {
         },IntPtr.Zero);
         return found;
     }
-    public bool Dock(Session t) {
+    public bool Dock(Session t,bool focus=true) {
         if(Container==IntPtr.Zero || !Owns(t))return false;
         if(GetParent(t.Handle)!=Container) {
             int style=GetWindowLong(t.Handle,-16);
@@ -75,7 +75,7 @@ namespace Workstation {
             if(GetParent(t.Handle)!=Container)return false;
         }
         if(t==Active) {
-            Fit();ShowWindowAsync(t.Handle,5);Refocus();
+            Fit();ShowWindowAsync(t.Handle,focus?5:4);if(focus)Refocus();
         } else Hide(t);
         return true;
     }
@@ -97,12 +97,14 @@ namespace Workstation {
             var info=new ProcessStartInfo(path,s==null?"":s.Arguments());
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
+            info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
             return Process.Start(info);
         }
     }
  }
  internal class Session {
     public Site Target;
+    public readonly FileState Files=new FileState();
     public Process Engine;
     public IntPtr Handle;
     public bool Docked;

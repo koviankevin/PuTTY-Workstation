@@ -127,7 +127,7 @@ if(MSVC)
     ${CMAKE_SOURCE_DIR}/test/workstation/windows/fixture.c
     window.c putty.c help.c ${CMAKE_SOURCE_DIR}/stubs/no-console.c putty.rc
     $<TARGET_OBJECTS:putty-be-list>)
-  target_compile_definitions(workstation_fixture PRIVATE PUTTY_WORKSTATION)
+  target_compile_definitions(workstation_fixture PRIVATE PUTTY_WORKSTATION WORKSTATION_SCREEN_TEST)
   add_dependencies(workstation_fixture generated_licence_h)
   target_link_libraries(workstation_fixture
     ole32 windowscodecs uuid guiterminal guimisc eventloop sshclient

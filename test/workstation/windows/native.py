@@ -1,5 +1,5 @@
-"""Black-box tests of this project's executables. Private noninteractive window
-station only. No access to the user's desktop, keyboard, or clipboard."""
+"""Private desktop only. The separate, opt-in real_clipboard.py runner
+uses the interactive window station just for the clipboard test."""
 import ctypes as c, os, sys, time, subprocess, uuid, hashlib, winreg as reg
 from pathlib import Path
 from ctypes import wintypes as wt
@@ -22,9 +22,12 @@ def ok(x):
     if not x: raise c.WinError(c.get_last_error())
     return x
 nonce=uuid.uuid4().hex[:12]
-shared=False
-ws=ok(api(U,'CreateWindowStationW',H,S,D,D,H)(None,0,0x37f,None))
-ok(api(U,'SetProcessWindowStation',I,H)(ws))
+shared=(Path(sys.argv[0]).name=='real_clipboard.py' and sys.argv[1:]==['--real-clipboard'])
+if shared:
+    ws=ok(api(U,'GetProcessWindowStation',H)())
+else:
+    ws=ok(api(U,'CreateWindowStationW',H,S,D,D,H)(None,0,0x37f,None))
+    ok(api(U,'SetProcessWindowStation',I,H)(ws))
 _name=c.create_unicode_buffer(256)
 ok(api(U,'GetUserObjectInformationW',I,H,I,H,D,H)(ws,2,_name,c.sizeof(_name),None))
 station=_name.value
@@ -41,7 +44,7 @@ def private():
     assert name.value==station and bool(flags[2]&1)==shared
     assert api(U,'GetThreadDesktop',H,D)(K.GetCurrentThreadId())==desk
 private()
-print('Private test station ready',sys.getwindowsversion().build,flush=True)
+print('Private desktop ready',sys.getwindowsversion().build,flush=True)
 class SI(c.Structure):
     _fields_=[('cb',D),('reserved',S),('desktop',S),('title',S),('dimensions',D*7),('flags',D),('show',wt.WORD),('reserved2',wt.WORD),('ptr',H),('handles',H*3)]
 class PI(c.Structure):

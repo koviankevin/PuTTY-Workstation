@@ -38,6 +38,7 @@ namespace Workstation {
  }
  internal class Catalog {
     readonly string path;
+    internal string LayoutPath {get{return Path.Combine(Path.GetDirectoryName(path),"workspace.xml");}}
     readonly XmlSerializer xml=new XmlSerializer(typeof(List<Site>));
     public List<Site> All=new List<Site>();
     byte[] original;

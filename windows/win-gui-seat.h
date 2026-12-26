@@ -173,6 +173,8 @@ static inline void wgs_unlink(WinGuiSeat *wgs)
 #define WM_IMAGE_READY (WM_APP + 18)
 #define WM_TAB_FOCUS (WM_APP + 19)
 #define WM_TAB_ACTION (WM_APP + 20)
+#define WM_TAB_ACTIVE (WM_APP + 21)
+void workstation_files_init(WinGuiSeat *);
 extern bool workstation_tab;
 bool workstation_paste(WinGuiSeat *, bool repeat);
 void workstation_paste_result(WinGuiSeat *);

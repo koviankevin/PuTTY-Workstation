@@ -1336,18 +1336,37 @@ const BackendVtable sshconn_backend = {
 };
 
 /* Only a live, interactive SSH-2 client can open the extra SFTP channel. */
-bool ssh_image_upload(Backend *be, strbuf *png, ImageResult done, void *ctx)
+static ConnectionLayer *workspace_connection(Backend *be)
 {
-    if (!be || be->vt != &ssh_backend || !ssh_sendok(be) ||
-        !png->len || png->len > WS_IMAGE_LIMIT)
-        return false;
+    if (!be || be->vt != &ssh_backend || !ssh_sendok(be))
+        return NULL;
     Ssh *ssh = container_of(be, Ssh, backend);
     if (ssh->version != 2 || ssh->pending_close || !ssh->s ||
         conf_get_bool(ssh->conf, CONF_ssh_simple) ||
         conf_get_bool(ssh->conf, CONF_ssh_no_shell) ||
         conf_get_bool(ssh->conf, CONF_ssh_subsys) ||
         *conf_get_str(ssh->conf, CONF_ssh_nc_host))
+        return NULL;
+    return ssh->cl;
+}
+
+bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
+                        FileResult done, void *ctx)
+{
+    ConnectionLayer *cl = workspace_connection(be);
+    if (!cl || op < WS_LIST || op > WS_PUT || !path.len || path.len > 4096 ||
+        memchr(path.ptr, 0, path.len) || body.len > WS_FILE_LIMIT ||
+        (op != WS_PUT && body.len))
         return false;
-    image_channel_start(ssh->cl, png, done, ctx);
+    file_channel_start(cl, op, path, body, done, ctx);
+    return true;
+}
+
+bool ssh_image_upload(Backend *be, strbuf *png, ImageResult done, void *ctx)
+{
+    ConnectionLayer *cl = workspace_connection(be);
+    if (!cl || !png->len || png->len > WS_IMAGE_LIMIT)
+        return false;
+    image_channel_start(cl, png, done, ctx);
     return true;
 }
