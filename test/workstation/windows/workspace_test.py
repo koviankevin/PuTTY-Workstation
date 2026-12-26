@@ -36,10 +36,45 @@ try:
                     assert result.convert('RGB').tobytes()==image.tobytes()
                     print('PASS active tab pixel-perfect upload, other tab disabled')
                     (run/'pictures-ok').write_text('ok')
+                    def dialog(process, title):
+                        return next((h for h in enum() if pid(h)==process and cls(h)=='#32770' and txt(h)==title),None)
+                    first_pid=int((run/'pid1').read_text())
+                    popup=wait(lambda:dialog(first_pid,'PuTTY | Confirm paste'),8,'line break prompt')
+                    ok(api(U,'PostMessageW',I,H,D,L,L)(popup,0x111,7,0))
+                    wait(lambda:not dialog(first_pid,'PuTTY | Confirm paste'))
+                    (run/'multiline-ok').write_text('ok')
+                    popup=wait(lambda:next((h for h in a.windows() if cls(h)=='#32770' and txt(h)=='PuTTY Workstation'),None),8,'bell preview')
+                    ok(api(U,'PostMessageW',I,H,D,L,L)(popup,0x111,6,0))
+            if not pictures:
+                wait(lambda:(run/'disconnect').exists() or a.done(),10,'retry test')
+                assert not a.done()
+                four.t.close()
+                four.th.join(2)
+                four.ready.clear()
+                four.th=threading.Thread(target=four.run,daemon=True);four.th.start()
+                h=wait(hostdialog,12,'retry host key dialog')
+                time.sleep(.12)
+                assert fp in ' '.join(txt(x) for x in enum(h))
+                ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x111,1000,0))
+                assert four.ready.wait(5)
+                (run/'connected-again').write_text('ok')
             wait(a.done,22,'workspace checks')
-            assert one.auth==two.auth==three.auth==four.auth==1
-            assert three.received==b'f' and four.received==b'g'
+            assert one.auth==two.auth==three.auth==1 and four.auth==(1 if pictures else 2)
+            if pictures:
+                assert len(three.requests)==1 and three.requests[0].done
+                assert three.requests[0].path.startswith('/images/putty-') and three.requests[0].path not in three.files
+                assert Image.open(io.BytesIO(three.requests[0].data)).convert('RGB').tobytes()==image.tobytes()
+                assert three.received==b'f'+three.requests[0].path.encode()
+                assert len(one.files)>0 and one.requests[0].path in one.files
+                print('PASS preview PNG exact pixels, path only, expiry only removed preview image')
+            else:assert three.received==b'f'
+            assert four.received==(b'g' if pictures else b'gh')
+            assert four.commands==[b'tmux attach-session -t \'$7\'; exec "${SHELL:-/bin/sh}" -l']*(1 if pictures else 2)
             assert not two.files and not two.listed and one.listed
+            assert len(one.queries)==2 and not two.queries
+            assert one.files['./demo/nested/檔案.txt'].data==b'workspace' and './demo/empty' in one.folders
+            assert one.files['./demo/nested/third.bin'].data==bytes(123)
+            print('PASS real SSH query channels and recursive folder contents')
             assert bytes(one.files['./往返.bin'].data)==bytes((i%251 for i in range(180123)))
             assert one.files['./empty'].done and not one.files['./empty'].data
             if not pictures:
@@ -48,8 +83,9 @@ try:
                 assert hashlib.sha256(one.files['./'+big].data).digest()==hashlib.sha256((run/big).read_bytes()).digest()
                 print('PASS remote >16 MiB payload verified independently')
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
-            extra=one.requests[0].path.encode() if pictures else b''
-            assert one.received==b'ae'+extra and two.received==b'bcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
+            extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
+            assert './demo-測試' in one.folders
+            assert one.received==b'ae' + b'pwd'+extra and two.received==b'bcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'
@@ -63,7 +99,7 @@ try:
 finally:
     one.close();two.close();three.close();four.close()
 if not pictures and (run/'results.txt').read_text(encoding='utf-8').strip().endswith('DONE'):
-    folder=ROOT/'stream/PuTTY-Workstation'
+    folder=ROOT/'compact/PuTTY-Workstation'
     with App(folder/'PuTTY-Workstation.exe') as app:
         hwnd=wait(lambda:next((x for x in app.windows() if cls(x).startswith('HwndWrapper') and txt(x).startswith('PuTTY Workstation')),None),10,'actual packaged executable')
         ok(api(U,'PostMessageW',I,H,D,L,L)(hwnd,16,0,0))

@@ -46,11 +46,11 @@ namespace Workstation {
     Sftp.Reader input;
     internal bool Failed,Requested;
     internal RemoteDrag(Session owner,RemoteEntry[] selection){
-        engine=owner.Engine;files=selection;
-        if(files.Length==0||files.Any(e=>e.Folder||!ValidName(e.Name)||e.Size>Int64.MaxValue)||
-           files.Select(e=>e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=files.Length)
+        engine=owner.Engine;files=selection.Any(f=>f.Folder)?Workspace.RemoteTree(owner,selection):selection;
+        if(files.Length==0||files.Any(e=>e.Special||!ValidName(e.Name)||(!e.Folder&&e.Size>Int64.MaxValue))||
+           files.Select(e=>e.Relative??e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=files.Length)
             throw new IOException("請只選取有大小資訊、名稱符合 Windows 規則且沒有重名的檔案，或用「下載」另存新檔。");
-        paths=files.Select(e=>Sftp.Join(owner.Files.Directory,e.Name)).ToArray();
+        paths=files.Select(e=>e.Remote??Sftp.Join(owner.Files.Directory,e.Name)).ToArray();
     }
     internal static bool ValidName(string name){
         return !String.IsNullOrWhiteSpace(name)&&name.Length<=255&&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&
@@ -95,10 +95,10 @@ namespace Workstation {
             if(!preferred)for(int i=0;i<files.Length;i++){
                 var f=files[i];int start=4+i*DescriptorBytes;
                 Marshal.WriteInt32(p,start,unchecked((int)0x80004044)); // Unicode, progress, attrs, size
-                Marshal.WriteInt32(p,start+36,0x80);
+                Marshal.WriteInt32(p,start+36,f.Folder?0x10:0x80);
                 Marshal.WriteInt32(p,start+64,(int)(f.Size>>32));
                 Marshal.WriteInt32(p,start+68,unchecked((int)f.Size));
-                var name=Encoding.Unicode.GetBytes(f.Name);
+                var name=Encoding.Unicode.GetBytes(f.Relative??f.Name);
                 Marshal.Copy(name,0,IntPtr.Add(p,start+72),name.Length);
             }
         }catch{GlobalUnlock(h);GlobalFree(h);throw;}
@@ -221,7 +221,7 @@ namespace Workstation {
             pendingDrag=null;
             if(e.ClickCount!=1||active==null||active.Files.Busy)return;
             var row=ItemsControl.ContainerFromElement(Entries,e.OriginalSource as DependencyObject) as ListBoxItem;
-            if(row==null||((RemoteEntry)row.Tag).Folder||Keyboard.Modifiers!=ModifierKeys.None)return;
+            if(row==null||((RemoteEntry)row.Tag).Special||Keyboard.Modifiers!=ModifierKeys.None)return;
             fileStart=e.GetPosition(Entries);
             if(row.IsSelected&&Entries.SelectedItems.Count>1){
                 pendingDrag=Entries.SelectedItems.Cast<ListBoxItem>().Select(r=>(RemoteEntry)r.Tag).ToArray();
@@ -256,7 +256,7 @@ namespace Workstation {
                         copied?"已將選取的檔案交給檔案總管。":"已取消拖曳。";
                 }
             }catch(Exception ex){t.Files.Error=true;t.Files.Note=ex.Message;}
-            finally{FinishRequest(t);}
+            finally{LogTransfer(t,t.Files.Note);FinishRequest(t);}
         };
     }
     bool AcceptDrop(DragEventArgs e){
@@ -272,7 +272,7 @@ namespace Workstation {
         highlighted=on;
         Get<Border>("DropHint").Background=ColorOf(on?"#23483F":"#17232E");
         Get<Border>("DropHint").BorderBrush=ColorOf(on?"#64E6BF":"#304153");
-        Text("DropText").Text=on?"放開以上傳到目前目錄":"拖入檔案上傳   ·   拖至檔案總管下載";
+        Text("DropText").Text=on?"放開以上傳到目前目錄":"拖入檔案或資料夾   ·   拖出下載";
     }
     static string[] LocalPaths(System.Windows.IDataObject data){
         if(!data.GetDataPresent(DataFormats.FileDrop,false))return null;
@@ -294,11 +294,15 @@ namespace Workstation {
         var targets=Destinations(t.Files.Directory,paths);
         string items=String.Join("\n",paths.Take(6).Select(p=>"• "+p));
         if(paths.Length>6)items+="\n… 另有 "+(paths.Length-6)+" 個檔案";
-        if(!Ask("上傳 "+paths.Length+" 個檔案至 "+t.Target.Endpoint+" ？\n遠端目錄  "+t.Files.Directory+
+        if(!Ask("上傳 "+paths.Length+" 個項目（含子目錄）至 "+t.Target.Endpoint+" ？\n遠端目錄  "+t.Files.Directory+
             "\n\n"+items+"\n\n不覆寫同名檔案，遇到錯誤會停止。"))return false;
         if(t!=active||t.Files.Busy||closing||!tabs.Contains(t))return false;
-        if(paths.Any(p=>!File.Exists(p)))throw new IOException("僅能上傳一般檔案，請排除資料夾和不存在的檔案。");
-        Request(t,Sftp.Put,targets[0],paths[0],paths);
+        if(paths.Any(Directory.Exists))UploadTree(t,paths);
+        else{
+            if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
+                throw new IOException("請排除連結或不存在的檔案。");
+            Request(t,Sftp.Put,targets[0],paths[0],paths);
+        }
         return true;
     }
  }

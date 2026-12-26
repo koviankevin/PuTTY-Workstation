@@ -113,6 +113,7 @@ static void make_full_screen(WinGuiSeat *wgs);
 static void clear_full_screen(WinGuiSeat *wgs);
 static void flip_full_screen(WinGuiSeat *wgs);
 static void process_clipdata(WinGuiSeat *wgs, HGLOBAL clipdata, bool unicode);
+static void workspace_paste_text(WinGuiSeat *wgs, wchar_t *data, size_t len);
 static void setup_clipboards(Terminal *, Conf *);
 
 /* Window layout information */
@@ -247,13 +248,25 @@ static bool win_seat_can_set_trust_status(Seat *seat);
 static bool win_seat_get_cursor_position(Seat *seat, int *x, int *y);
 static bool win_seat_get_window_pixel_size(Seat *seat, int *x, int *y);
 
+static void workspace_started(Seat *seat)
+{
+#ifdef PUTTY_WORKSTATION
+    WinGuiSeat *wgs = container_of(seat, WinGuiSeat, seat);
+    if (workstation_tab) {
+        wgs->ws_started = true;
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                    1, (LPARAM)wgs->term_hwnd);
+    }
+#endif
+}
+
 static const SeatVtable win_seat_vt = {
     .output = win_seat_output,
     .eof = win_seat_eof,
     .sent = nullseat_sent,
     .banner = nullseat_banner_to_stderr,
     .get_userpass_input = win_seat_get_userpass_input,
-    .notify_session_started = nullseat_notify_session_started,
+    .notify_session_started = workspace_started,
     .notify_remote_exit = win_seat_notify_remote_exit,
     .notify_remote_disconnect = nullseat_notify_remote_disconnect,
     .connection_fatal = win_seat_connection_fatal,
@@ -1194,6 +1207,17 @@ static void wintw_set_raw_mouse_mode_pointer(TermWin *tw, bool activate)
 static void win_seat_connection_fatal(Seat *seat, const char *msg)
 {
     WinGuiSeat *wgs = container_of(seat, WinGuiSeat, seat);
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab && wgs->ws_started &&
+        GetEnvironmentVariableA("PW_RETRY", NULL, 0) &&
+        SetTimer(wgs->term_hwnd, 0x5451, 5000, NULL)) {
+        wgs->ws_started = false;
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                    2, (LPARAM)wgs->term_hwnd);
+        queue_toplevel_callback(close_session, wgs);
+        return;
+    }
+#endif
     char *title = dupprintf("%s Fatal Error", appname);
     show_mouseptr(wgs, true);
     MessageBox(wgs->term_hwnd, msg, title, MB_ICONERROR | MB_OK);
@@ -2224,6 +2248,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_CREATE:
         break;
 #ifdef PUTTY_WORKSTATION
+      case WM_TIMER:
+        if (workstation_tab && wParam == 0x5451) {
+            KillTimer(hwnd, wParam);
+            if (wgs->session_closed && !wgs->backend)
+                PostMessage(hwnd, WM_COMMAND, IDM_RESTART, 0);
+            return 0;
+        }
+        if (workstation_tab && wParam == 0x5452) {
+            KillTimer(hwnd, wParam);
+            if (wgs->ws_preview) {
+                strbuf_free(wgs->ws_preview);
+                wgs->ws_preview = NULL;
+            }
+            return 0;
+        }
+        break;
       case WM_TAB_FOCUS:
         if (workstation_tab && IsWindowVisible(hwnd) && IsWindowEnabled(hwnd))
             SetFocus(hwnd);
@@ -2823,6 +2863,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         wgs->ignore_clip = false;
         return 0;
 #ifdef WORKSTATION_SCREEN_TEST
+      case WM_APP + 46:
+        if (wgs && wgs->term && workstation_tab) {
+            wchar_t sample[] = L"fixture-line-one\r\nfixture-line-two";
+            workspace_paste_text(wgs, sample, lenof(sample)-1);
+        }
+        return 0;
       /* WPF's RenderTargetBitmap cannot see a native child window. Let
        * the isolated test process capture just its own terminal client. */
       case WM_APP + 45:
@@ -4521,7 +4567,10 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             bool cycle = wParam == VK_TAB && (shift_state == 2 || shift_state == 3);
             if (cycle || (shift_state == 3 &&
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
-                           wParam == 'D' || wParam == 'B'))) {
+                           wParam == 'D' || wParam == 'B' || wParam == 'F' ||
+                           (wParam >= '1' && wParam <= '6'))) ||
+                (shift_state == 2 && wParam == 'F' &&
+                 GetEnvironmentVariableA("PW_FIND", NULL, 0))) {
                 if (!(HIWORD(lParam) & KF_REPEAT))
                     PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT),
                                 WM_TAB_ACTION, cycle ? (shift_state == 3 ? 2 : 1) :
@@ -5127,6 +5176,16 @@ static void wintw_clip_write(
     int len2;
     void *lock, *lock2, *lock3;
 
+#ifdef PUTTY_WORKSTATION
+    if (clipboard == WS_HISTORY_CLIP && wgs->ws_history) {
+        if (len > 1048576) {
+            data += len - 1048576;
+            len = 1048576;
+        }
+        put_data(wgs->ws_history, data, sizeof(wchar_t) * len);
+        return;
+    }
+#endif
     if (clipboard != CLIP_SYSTEM)
         return;
 
@@ -5535,6 +5594,18 @@ static DWORD WINAPI clipboard_read_threadfunc(void *param)
     return 0;
 }
 
+static void workspace_paste_text(WinGuiSeat *wgs, wchar_t *data, size_t len)
+{
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab && (wcschr(data, L'\r') || wcschr(data, L'\n')) &&
+        MessageBoxW(wgs->term_hwnd,
+                    L"Paste text containing line breaks? This can run commands immediately.",
+                    L"PuTTY | Confirm paste", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
+        return;
+#endif
+    term_do_paste(wgs->term, data, len);
+}
+
 static void process_clipdata(WinGuiSeat *wgs, HGLOBAL clipdata, bool unicode)
 {
     wchar_t *clipboard_contents = NULL;
@@ -5551,7 +5622,7 @@ static void process_clipdata(WinGuiSeat *wgs, HGLOBAL clipdata, bool unicode)
             clipboard_contents = snewn(clipboard_length + 1, wchar_t);
             memcpy(clipboard_contents, p, clipboard_length * sizeof(wchar_t));
             clipboard_contents[clipboard_length] = L'\0';
-            term_do_paste(wgs->term, clipboard_contents, clipboard_length);
+            workspace_paste_text(wgs, clipboard_contents, clipboard_length);
         }
     } else {
         char *s = GlobalLock(clipdata);
@@ -5564,7 +5635,7 @@ static void process_clipdata(WinGuiSeat *wgs, HGLOBAL clipdata, bool unicode)
                                 clipboard_contents, i);
             clipboard_length = i - 1;
             clipboard_contents[clipboard_length] = L'\0';
-            term_do_paste(wgs->term, clipboard_contents, clipboard_length);
+            workspace_paste_text(wgs, clipboard_contents, clipboard_length);
         }
     }
 
@@ -5718,6 +5789,11 @@ static void flash_window(WinGuiSeat *wgs, int mode)
 static void wintw_bell(TermWin *tw, int mode)
 {
     WinGuiSeat *wgs = container_of(tw, WinGuiSeat, termwin);
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab)
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT, 3,
+                    (LPARAM)wgs->term_hwnd);
+#endif
     if (mode == BELL_DEFAULT) {
         /*
          * For MessageBeep style bells, we want to be careful of

@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Collections.Generic;
 using ComData=System.Runtime.InteropServices.ComTypes.IDataObject;
 using System.IO;
 using System.Linq;
@@ -107,6 +108,11 @@ namespace Workstation {
             Check(effect==1&&!drag.Failed,"Windows Shell drop to isolated local folder");
             foreach(var f in selected){
                 string file=Path.Combine(dest,f.Name);
+                if(f.Folder){
+                    Check(Directory.Exists(Path.Combine(file,"empty"))&&File.Exists(Path.Combine(file,"nested/檔案.txt"))&&
+                        Digest("demo/nested/檔案.txt")==Digest(Path.Combine(file,"nested/檔案.txt")),"Windows Shell received nested and empty directories");
+                    continue;
+                }
                 Until(()=>File.Exists(file)&&(ulong)new FileInfo(file).Length==f.Size,"Shell copied "+f.Size+" bytes");
                 Check(Digest(file)==Digest(f.Name),"Windows Shell download SHA-256 matches input");
             }
@@ -172,6 +178,102 @@ namespace Workstation {
         }
         ShellCopy(t,entries);
     }
+    static void DialogCheck(Workspace a,Action show,string name){
+        bool found=false;
+        var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(320)};
+        wait.Tick+=delegate{
+            var d=Application.Current.Windows.Cast<Window>().FirstOrDefault(v=>v.IsVisible&&v.Owner==a.w);
+            if(d==null)return;
+            wait.Stop();found=true;d.UpdateLayout();
+            var e=(FrameworkElement)d.Content;
+
+            var target=(FrameworkElement)d;
+            var view=new RenderTargetBitmap((int)target.ActualWidth,(int)target.ActualHeight,96,96,PixelFormats.Pbgra32);
+            view.Render(target);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(view));
+            using(var f=File.Create(name+".png"))encoder.Save(f);
+            d.Close();
+        };
+        wait.Start();show();wait.Stop();Check(found,"opened and captured "+name);
+    }
+    static void PreviewChecks(Workspace a,Session t){
+        var original=Decode(File.ReadAllBytes("synthetic.png"));
+        var cropped=Decode(Encode(original,new Int32Rect(6,8,320,200),.5));
+        Check(cropped.PixelWidth==160&&cropped.PixelHeight==100,"PNG crop then resize");
+        byte[] standard=Encode(original,Int32Rect.Empty,1);var test=Decode(standard);
+        Check(test.PixelWidth==483&&test.PixelHeight==257,"PNG full-size encoding");
+        bool shown=false;
+        var watcher=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+        watcher.Tick+=delegate{
+            var d=Application.Current.Windows.Cast<Window>().FirstOrDefault(x=>x.IsVisible&&x.Title.StartsWith("確認貼圖"));
+            if(d==null)return;
+            watcher.Stop();shown=true;
+            var root=(System.Windows.Controls.DockPanel)d.Content;
+            var footer=(System.Windows.Controls.StackPanel)root.Children[0];
+            var send=(System.Windows.Controls.Button)footer.Children[3];
+            send.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        };
+        Check(SetProp(t.Handle,"WS_TEST_FORMAT",(IntPtr)1),"preview synthetic image selection");
+        watcher.Start();Stroke(t,'V',47,true);
+        Until(()=>shown&&!t.Files.Busy,"Ctrl+V opens preview and confirms destination");
+        Check(t.Temporary.Count==1&&t.Log.Count>0,"track successful preview upload");
+        string path=t.Temporary.Keys.First();
+        t.Temporary[path]=DateTime.UtcNow.AddMinutes(-1);
+        a.CleanDue(t);
+        Until(()=>!t.Files.Busy,"expire tracked image over SFTP");
+        Check(t.Log[0].Contains("已清理"),"only tracked temporary image removed");
+    }
+    static void ExtraChecks(Workspace a,Session t){
+        Check(Consent.Available(),"Windows Hello interop factory available (no verification request)");
+        DialogCheck(a,a.ChooseTab,"tabs");
+        var data=BackupBytes();var restored=Recover(data);
+        Check(restored.Sites.Count==2&&restored.Sites[0].Favorite&&restored.Windows.Count==1,"DPAPI settings and saved layout round trip");
+        bool bad=false;data[data.Length/2]^=1;
+        try{Recover(data);}catch(Exception){bad=true;}
+        Check(bad,"reject modified encrypted backup");
+        bad=false;
+        File.WriteAllBytes("unsigned-test.zip",new byte[]{80,75,3,4});
+        try{VerifyPackage("unsigned-test.zip",new string('A',64));}catch(InvalidDataException){bad=true;}
+        Check(bad,"reject unsigned package");
+        var history=System.Text.Encoding.Unicode.GetString(Sftp.Operation(t.Engine,Sftp.History));
+        Check(history.Contains("SSH local test"),"read scrollback without clipboard");
+        var cpu=Metrics(SafeLines(Sftp.Operation(t.Engine,Sftp.Inspect)));
+        Check(cpu.Count==4&&Math.Abs(cpu["CPU"]-60)<.1&&cpu["GPU"]==41&&cpu["記憶體"]==50,"CPU, RAM, GPU and storage via SSH exec");
+        Check(SafeLines(Sftp.Operation(t.Engine,Sftp.Sessions)).Single()=="$7|3|builds","tmux sessions via extra SSH channel");
+        Sftp.Operation(t.Engine,Sftp.Paste,".","pwd");
+        bad=false;try{Sftp.Operation(t.Engine,Sftp.Paste,".","pwd\n");}catch(IOException){bad=true;}
+        Check(bad,"single-line snippets and native newline rejection");
+        var watcher=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
+        watcher.Tick+=delegate{
+            var d=Application.Current.Windows.Cast<Window>().FirstOrDefault(x=>x.IsVisible&&x.Title=="新增遠端資料夾");
+            if(d==null)return;
+            watcher.Stop();
+            var root=(System.Windows.Controls.DockPanel)d.Content;
+            var page=(System.Windows.Controls.StackPanel)root.Children[1];
+            page.Children.OfType<System.Windows.Controls.TextBox>().Single().Text="demo-測試";
+            var footer=(System.Windows.Controls.StackPanel)root.Children[0];
+            var send=(System.Windows.Controls.Button)footer.Children[1];
+            send.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        };
+        watcher.Start();a.Btn("MakeFolder").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Until(()=>!t.Files.Busy,"create remote folder via dialog");
+        Check(t.Files.Entries.Any(x=>x.Name=="demo-測試"&&x.Folder),"remote folder appears after refresh");
+        Directory.CreateDirectory("demo/nested");Directory.CreateDirectory("demo/empty");
+        File.WriteAllBytes("demo/nested/檔案.txt",System.Text.Encoding.ASCII.GetBytes("workspace"));
+        File.WriteAllBytes("demo/nested/third.bin",new byte[123]);
+        a.UploadTree(t,new[]{Path.GetFullPath("demo")});
+        Until(()=>!t.Files.Busy,"recursive upload completed");
+        Check(!t.Files.Error,"recursive upload "+t.Files.Note);
+        var folder=t.Files.Entries.Single(x=>x.Name=="demo"&&x.Folder);
+        var tree=RemoteTree(t,new[]{folder});
+        Check(tree.Length==5,"folder plan includes nested and empty directories");
+        var dest=Directory.CreateDirectory("folder-download").FullName;
+        TransferTree(t,tree,dest);
+        Check(Directory.Exists(Path.Combine(dest,"demo/empty"))&&Digest("demo/nested/檔案.txt")==Digest(Path.Combine(dest,"demo/nested/檔案.txt")),"recursive download SHA-256 and empty folder");
+        bad=false;try{Sftp.Operation(t.Engine,Sftp.Mkdir,"./demo");}catch(IOException){bad=true;}
+        Check(bad,"remote folder collision stops transfer");
+        ShellCopy(t,new[]{folder});
+    }
     static int RunChecks(Application app) {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){File.WriteAllText("error.txt",e.ExceptionObject.ToString());};
@@ -185,24 +287,28 @@ namespace Workstation {
         try {
             a.w.Width=1140;a.w.Height=760;
             Snapshot(a,"empty");
-            a.Combo("Paste").SelectedIndex=2;
+            a.draft.Paste=2;
             a.Field("Host").Text="localhost";
-            Check(a.Combo("Paste").SelectedIndex==1,"changing destination resets automatic image permission");
+            Check(a.draft.Paste==1,"changing destination resets automatic image permission");
             a.Field("Host").Text="host -proxycmd";bool blocked=false;
             try{a.Read();}catch(ArgumentException){blocked=true;}
             Check(blocked,"reject malformed host and command arguments");
             a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
             a.Field("Alias").Text="資料分析";a.Field("Port").Text=args[1];
-            a.Combo("Launch").SelectedIndex=5;a.SaveSite();
+            a.draft.Group="平台工程";a.draft.Favorite=true;a.draft.Accent=1;
+            a.draft.Snippets="pwd\nls -la";a.draft.Launch=5;a.SaveSite();
             a.Edit(null);a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
-            a.Field("Alias").Text="Build Server";a.Field("Port").Text=args[2];a.SaveSite();
+            a.Field("Alias").Text="Build Server";a.Field("Port").Text=args[2];a.draft.Group="開發環境";a.draft.Accent=2;a.SaveSite();
             Check(db.All.Count==2,"save two profiles");
             var loaded=new Catalog(dir);loaded.Load();
             Check(loaded.All.Count==2&&loaded.All[0].Launch==5&&loaded.All[1].Paste==1,"reload profiles and independent preferences");
             a.Field("Search").Text="bUiLd";
             Check(a.Text("Count").Text=="1","site filter");
             a.Field("Search").Clear();a.Edit(db.All[0]);
-            Snapshot(a,"sites");
+            a.w.Width=990;a.w.Height=658;Snapshot(a,"sites");
+            DialogCheck(a,a.Advanced,"advanced");DialogCheck(a,a.Preferences,"settings");
+            a.Field("Search").Text="開發環境";Check(a.Text("Count").Text=="1","group filter");
+            a.Field("Search").Clear();
             a.w.Width=850;a.w.Height=594;Snapshot(a,"small");a.w.Width=1140;a.w.Height=760;
             var duplicate=loaded.All[0].Copy();blocked=false;
             try{loaded.Update(null,duplicate);}catch(InvalidOperationException){blocked=true;}
@@ -280,6 +386,7 @@ namespace Workstation {
             Check(File.ReadAllBytes("return.bin").SequenceEqual(bytes),"round trip 180123 bytes same SSH");
             Snapshot(a,"split");
             if(!pictures)StreamingChecks(a,first);
+            ExtraChecks(a,first);
             a.Select(second);
             Check(!a.Get<System.Windows.Controls.Border>("Browser").IsVisible,"isolate browser between panes");
             a.Select(first);a.ToggleFiles(false);
@@ -292,19 +399,34 @@ namespace Workstation {
                 Check(SetProp(first.Handle,"WS_TEST_FORMAT",(IntPtr)1),"synthetic image for automatic tab");
                 Stroke(first,'V',47,true);
                 Until(()=>File.Exists("pictures-ok"),"docked tab image delivery isolated");
+                Until(()=>first.Log.Any(x=>x.Contains("已上傳圖片至")),"log automatic paste");
+                PostMessage(first.Handle,0x802E,IntPtr.Zero,IntPtr.Zero);
+                Until(()=>File.Exists("multiline-ok"),"multiline warning cancelled");
+                a.CompletionNotice(first);
+                Until(()=>first.NotifyOnce&&!first.Files.Busy,"add one-time shell notification suffix");
+                a.CompletionNotice(first);Check(!first.NotifyOnce,"cancel one-time bell listener");
             }
             a.CloseEngine(second);Until(()=>a.tabs.Count==1&&a.active==first,"close one without closing sibling");
             a.CloseEngine(first);Until(()=>a.tabs.Count==0&&a.active==null,"close last tab returns to editor");
             layout=Saved();
             layout[0].Tabs[0].Port=Int32.Parse(args[3]);layout[0].Tabs[1].Port=Int32.Parse(args[4]);
             layout[0].Tabs[0].Paste=2;
+            layout[0].Tabs[1].Attach="7";layout[0].Tabs[1].Retry=!pictures;
+            if(pictures){layout[0].Tabs[0].ImageDir="/images";layout[0].Tabs[0].Preview=true;layout[0].Tabs[0].Expire=1;}
             a.ApplyLayouts(layout);
             first=a.tabs[0];second=a.tabs[1];
             File.WriteAllText("pid3",first.Engine.Id.ToString());File.WriteAllText("pid4",second.Engine.Id.ToString());
             Until(()=>first.Docked&&second.Docked&&File.Exists("ready3")&&File.Exists("ready4"),"reconnect restored tabs");
             Check(!a.RailOpen,"restore collapsed connection sidebar");
             Check(a.Split&&a.stacked&&a.side.Active==second&&a.pane.Active==first&&first.Target.Paste==1&&Math.Abs(a.Ratio()-.4)<.01,"restored split, permissions and dimensions");
-            a.Select(first);Stroke(first,'F',33);a.Select(second);Stroke(second,'G',34);
+            a.Select(first);Stroke(first,'F',33);
+            if(pictures)PreviewChecks(a,first);
+            a.Select(second);Stroke(second,'G',34);
+            if(!pictures){
+                File.WriteAllText("disconnect","test");
+                Until(()=>File.Exists("connected-again"),"reconnect with fresh host verification after transport loss");
+                Pump(200);Stroke(second,'H',35);Check(!second.Retrying,"reconnected tab is active");
+            }
             a.CloseEngine(first);Until(()=>a.tabs.Count==1&&a.active==second&&!a.Split,"promote split survivor");
             a.CloseEngine(second);Until(()=>a.tabs.Count==0,"restored tabs closed");
             db.Update(db.All[0],null);var again=new Catalog(dir);again.Load();

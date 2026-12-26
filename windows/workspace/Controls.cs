@@ -1,0 +1,170 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Input;
+using System.Threading.Tasks;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using Microsoft.Win32;
+namespace Workstation {
+ internal partial class Workspace {
+
+    Site draft=new Site();
+    static readonly string[] accents={"#68E0BF","#85B6FF","#EDAE76","#D2A0FB","#FF9090","#D6DC7B"};
+    static string Accent(Site site){return site.Production?"#FF8678":accents[site.Accent];}
+    static string Tag(Site s){return (s.Production?"正式機   ":"")+s.Name;}
+    Window Sheet(string title,double width=610,double height=480){
+        var d=new Window{Owner=w,Title=title,Width=Math.Min(width,SystemParameters.WorkArea.Width),
+            Height=Math.Min(height,SystemParameters.WorkArea.Height),WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            FontFamily=w.FontFamily,FontSize=14,Background=ColorOf("#131C28"),Foreground=ColorOf("#DFEAF6"),
+            ShowInTaskbar=false,MinHeight=270,MinWidth=390,UseLayoutRounding=true};
+        d.Resources.MergedDictionaries.Add(w.Resources);
+        d.SourceInitialized+=delegate{int mode=1;Terminal.DwmSetWindowAttribute(new WindowInteropHelper(d).Handle,20,ref mode,4);};
+        d.PreviewKeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Escape)d.Close();};
+        return d;
+    }
+    static Button Link(string title,Action click,bool primary=false){
+        var b=new Button{Content=title,Padding=new Thickness(15,9,15,9),Margin=new Thickness(0,3,6,3),
+            Foreground=ColorOf(primary?"#062B25":"#D8E7F6"),Background=ColorOf(primary?"#60E1BE":"#253447")};
+        b.Click+=delegate{click();};return b;
+    }
+    static TextBlock Info(string text,string color="#A2B7D1"){
+        var label=Label(text,color,13);label.TextWrapping=TextWrapping.Wrap;label.LineHeight=21;
+        label.Margin=new Thickness(0,6,0,9);return label;
+    }
+    static StackPanel Page(string title,string note){
+        var box=new StackPanel{Margin=new Thickness(4,0,8,0)};
+        box.Children.Add(Label(title,"#F2F6FC",21));box.Children.Add(Info(note));return box;
+    }
+    static void Add(Panel p,string caption,FrameworkElement elem){
+        if(caption!=""){var title=Label(caption,"#BDD1E8",13);title.Margin=new Thickness(0,10,0,6);p.Children.Add(title);}
+        p.Children.Add(elem);
+    }
+    static ComboBox Choice(Panel p,string name,string[] values,int value){
+        var box=new ComboBox{ItemsSource=values,SelectedIndex=value,Height=38};Add(p,name,box);return box;
+    }
+    static CheckBox Flag(Panel p,string name,bool value){
+        var b=new CheckBox{Content=name,Foreground=ColorOf("#D5E2F4"),IsChecked=value,Margin=new Thickness(0,14,0,4)};
+        p.Children.Add(b);return b;
+    }
+    static TextBox Input(Panel p,string name,string value,int max=256){
+        var box=new TextBox{Text=value,MaxLength=max,Height=38,FontSize=14};Add(p,name,box);return box;
+    }
+    static StackPanel Footer(DockPanel root){
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
+            Margin=new Thickness(0,14,0,0)};
+        DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);return actions;
+    }
+    static DockPanel Body(Window dialog){
+        var root=new DockPanel{Margin=new Thickness(22,20,16,16)};dialog.Content=root;return root;
+    }
+    static ScrollViewer Scroll(UIElement content){return new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};}
+    static void Pages(DockPanel root,string[] names,params StackPanel[] pages){
+        var nav=new StackPanel{Width=148,Margin=new Thickness(0,0,20,0)};
+        DockPanel.SetDock(nav,Dock.Left);root.Children.Add(nav);
+        var page=Scroll(pages[0]);root.Children.Add(page);
+        var buttons=new List<Button>();
+        Action<int> choose=i=>{
+            page.Content=pages[i];page.ScrollToTop();
+            for(int k=0;k<buttons.Count;k++){
+                buttons[k].Background=ColorOf(k==i?"#20403E":"Transparent");
+                buttons[k].Foreground=ColorOf(k==i?"#7EE8CA":"#AFC1D6");
+            }
+        };
+        for(int i=0;i<names.Length;i++){
+            int id=i;var button=Link(names[i],()=>choose(id));button.HorizontalContentAlignment=HorizontalAlignment.Left;
+            buttons.Add(button);nav.Children.Add(button);
+        }
+        choose(0);
+    }
+    void ShowSummary(){
+        var s=draft;
+        var summary=new List<string>();
+        if(s.Production)summary.Add("正式機");
+        if(s.Group!="")summary.Add(s.Group);
+        if(s.Launch>0)summary.Add(launchOptions[s.Launch]);
+        if(s.KeyFile!="")summary.Add("PPK");
+        if(s.Retry)summary.Add("自動重連");
+        if(s.Paste>0&&(s.Preview||s.Expire!=0||s.ImageDir!="/tmp"))summary.Add("預覽貼圖");
+        else if(s.Paste==2)summary.Add("自動貼圖");
+        Text("Summary").Text=String.Join("   ·   ",summary);
+        Text("Summary").Foreground=ColorOf(s.Production?"#FF948A":"#93AFC5");
+    }
+    void Advanced(){
+        var d=Sheet("進階設定   ·   "+Text("Heading").Text,730,536);
+        var root=Body(d);var foot=Footer(root);
+        var s=draft.Copy();
+        var connection=Page("連線與登入","設定會套用到下一次連線。按「儲存站台」可保留這些偏好。");
+        var launch=Choice(connection,"登入後啟動",launchOptions,s.Launch);
+        var key=Input(connection,"PuTTY 私鑰  ·  可留空",s.KeyFile,1000);
+        connection.Children.Add(Link("選擇 .ppk",delegate{
+            var file=new OpenFileDialog{Title="選擇本機私鑰",Filter="PuTTY 私鑰|*.ppk",CheckFileExists=true};
+            if(file.ShowDialog(d)==true)key.Text=file.FileName;
+        }));
+        var agent=Flag(connection,"允許使用 Pageant 中的金鑰登入",s.Agent);
+        var retry=Flag(connection,"連線異常中斷後，等待 5 秒重連一次",s.Retry);
+        connection.Children.Add(Info("不保存密碼或私鑰內容。重連仍會驗證主機，必要時會要求重新登入。"));
+        var group=Page("站台與分頁","可依專案分組，收藏的站台會排在最上面。");
+        var folder=Input(group,"群組",s.Group,48);
+        var fav=Flag(group,"加入收藏",s.Favorite);
+        var prod=Flag(group,"正式機  ·  醒目標記並在連線前確認",s.Production);
+        var color=Choice(group,"分頁顏色",new[]{"薄荷綠","天空藍","橙色","紫色","珊瑚紅","檸檬黃"},s.Accent);
+        var sample=Info("●   "+Text("Heading").Text,Accent(s));group.Children.Add(sample);
+        color.SelectionChanged+=delegate{sample.Foreground=ColorOf(accents[color.SelectedIndex]);};
+        var style=Page("終端外觀","字型與顏色只影響目前站台。視窗透明度跟隨選取的分頁。");
+        var font=Choice(style,"等寬字型",new[]{"Consolas","Cascadia Mono","Lucida Console","Courier New"},s.Font);
+        var size=Choice(style,"字級",Enumerable.Range(8,25).Select(x=>x+" pt").ToArray(),s.TextSize-8);
+        var theme=Choice(style,"終端配色",new[]{"午夜藍","白晝","綠磷光","暖琥珀"},s.Theme);
+        var fade=new Slider{Minimum=70,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=s.Opacity};
+        Add(style,"視窗不透明度  ·  70% 至 100%",fade);
+        var keys=Page("指令與快捷鍵","每行一個常用指令。按 Ctrl + Shift + 1 到 6 可預覽並填入，不替你送出 Enter。請勿儲存密碼。");
+        var snippets=Input(keys,"常用指令  ·  最多六行",s.Snippets,12000);
+        snippets.Height=164;snippets.AcceptsReturn=true;snippets.FontFamily=new FontFamily("Consolas");snippets.TextWrapping=TextWrapping.NoWrap;
+        var find=Flag(keys,"將 Ctrl + F 改為搜尋終端  ·  預設 Ctrl + Shift + F",s.CtrlFind);
+        var notice=Flag(keys,"收到終端響鈴時顯示 Windows 通知",s.Notify);
+        keys.Children.Add(Info(@"在長時間工作的指令後加上  ; printf '\a'  即可在結束時通知。"));
+        var images=Page("貼圖與清理","Ctrl + V 貼圖後只會填入遠端路徑。文字使用 Shift + Insert，含換行會再次確認。");
+        var paste=Choice(images,"貼圖策略",imageOptions,s.Paste);
+        var preview=Flag(images,"每次預覽，可框選裁切及縮圖",s.Preview);
+        var path=Input(images,"已存在的遠端圖片目錄",s.ImageDir,220);
+        var expire=Choice(images,"自動刪除本次連線上傳的圖片",new[]{"不自動清理","10 分鐘後","1 小時後","24 小時後"},s.Expire);
+        images.Children.Add(Info("使用自訂目錄或清理功能會先預覽。清理只在原連線仍開啟時執行，不會掃描目錄或刪除其他檔案。"));
+        Pages(root,new[]{"連線與登入","站台與分頁","終端外觀","貼圖與清理","指令與快捷鍵"},connection,group,style,images,keys);
+        foot.Children.Add(Link("取消",()=>d.Close()));
+        foot.Children.Add(Link("套用",delegate{
+            s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
+            s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;
+            s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
+            s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
+            s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
+            try{s.CheckExtras();}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
+            s.Paste=paste.SelectedIndex;s.Launch=launch.SelectedIndex;draft=s;
+            ShowSummary();Note("已套用。儲存站台後，下次連線會沿用這些設定。",true);d.Close();
+        },true));
+        d.ShowDialog();
+    }
+    void SiteMenu(Button b,Site s){
+        var menu=new ContextMenu();
+        Menu(menu,s.Favorite?"取消收藏":"加入收藏",delegate{
+            try{var v=s.Copy();v.Favorite=!s.Favorite;db.Update(s,v);
+                foreach(var a in windows){if(a.editing==s){a.editing=v;a.draft.Favorite=v.Favorite;}a.RefreshSites();}}
+            catch(Exception e){Warn(e.Message);}
+        });
+        Menu(menu,"編輯進階設定",delegate{Edit(s);if(editing==s)Advanced();});
+        Menu(menu,"以 tmux 連線",()=>LaunchAs(s,1));
+        Menu(menu,"以 Herdr 連線",()=>LaunchAs(s,2));
+        Menu(menu,"以 Codex CLI 連線",()=>LaunchAs(s,3));
+        menu.PlacementTarget=b;menu.IsOpen=true;
+    }
+    void LaunchAs(Site site,int mode){
+        var copy=site.Copy();copy.Launch=mode;copy.Attach=null;
+        try{Open(copy);}catch(Exception ex){Warn(ex.Message);}
+    }
+ }
+}

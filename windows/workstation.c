@@ -79,6 +79,32 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         file_channel_resume(stream, body, disabled || op != WS_NEXT || path != 0);
     } else if (op == WS_NEXT || op == WS_ABORT) {
         file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
+    } else if (op == WS_HISTORY) {
+        int dest = WS_HISTORY_CLIP;
+        wgs->ws_history = strbuf_new_nm();
+        term_copyall(wgs->term, &dest, 1);
+        file_result(b, WS_OK, make_ptrlen(wgs->ws_history->u, wgs->ws_history->len), NULL);
+        strbuf_free(wgs->ws_history);
+        wgs->ws_history = NULL;
+    } else if (!disabled && op == WS_PASTE_TEXT && size && size <= 8192 &&
+               wgs->backend && backend_sendok(wgs->backend)) {
+        wchar_t *text = snewn(size + 1, wchar_t);
+        int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, body.ptr, (int)size,
+                                    text, (int)size);
+        text[n] = 0;
+        for (int i = 0; i < n; i++)
+            if (text[i] < 32 || text[i] == 127)
+                n = 0;
+        if (n)
+            term_do_paste(wgs->term, text, n);
+        sfree(text);
+        file_result(b, n ? WS_OK : WS_FAILED, make_ptrlen(NULL, 0), NULL);
+    } else if (!disabled && op == WS_PREVIEW && wgs->ws_preview) {
+        strbuf *png = wgs->ws_preview;
+        wgs->ws_preview = NULL;
+        KillTimer(wgs->term_hwnd, 0x5452);
+        file_result(b, WS_OK, make_ptrlen(png->u, png->len), NULL);
+        strbuf_free(png);
     } else if (disabled || !ssh_workspace_file(
                    wgs->backend, op, make_ptrlen(r->u+9, path), body, file_result, b)) {
         file_result(b, WS_UNAVAILABLE, make_ptrlen(NULL, 0), NULL);
@@ -195,6 +221,9 @@ void workstation_paste_result(WinGuiSeat *wgs)
     wgs->image_complete = wgs->image_busy = false;
     if (!wgs->backend || wgs->session_closed)
         return;
+    if (workstation_tab)
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                    wgs->image_error ? 6 : 5, (LPARAM)wgs->term_hwnd);
     if (wgs->image_error) {
         MessageBox(wgs->term_hwnd, wgs->image_error, "PuTTY | Image upload",
                    MB_ICONWARNING | MB_OK);
@@ -246,6 +275,17 @@ bool workstation_paste(WinGuiSeat *wgs, bool repeat)
         image_done(wgs, NULL, "Cannot read the clipboard image. Try a smaller screenshot (16 MiB PNG maximum).");
         return true;
     }
+    if (workstation_tab && GetEnvironmentVariableA("PW_PREVIEW", NULL, 0) &&
+        (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+        if (wgs->ws_preview)
+            strbuf_free(wgs->ws_preview);
+        wgs->ws_preview = png;
+        wgs->image_busy = false;
+        SetTimer(wgs->term_hwnd, 0x5452, 15000, NULL);
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT, 4,
+                    (LPARAM)wgs->term_hwnd);
+        return true;
+    }
     if (mode == WS_PASTE_ASK && !wgs->image_trusted) {
         char *prompt = dupprintf(
             "Upload the clipboard image to %s (port %d)?\n\n"
@@ -279,6 +319,14 @@ Conf *workstation_launch_conf(Conf *conf)
         conf_get_bool(conf, CONF_ssh_subsys) ||
         conf_get_bool(conf, CONF_ssh_no_shell) || conf_get_bool(conf, CONF_nopty))
         return out;
+    char session[16];
+    DWORD n = GetEnvironmentVariableA("PW_TMUX", session, sizeof(session));
+    if (workstation_tab && n && n <= 10 && strspn(session, "0123456789") == n) {
+        char *attach = dupprintf("tmux attach-session -t '$%s'; exec \"${SHELL:-/bin/sh}\" -l", session);
+        conf_set_str(out, CONF_remote_cmd, attach);
+        sfree(attach);
+        return out;
+    }
     const char *cmd;
     switch (conf_get_int(conf, CONF_workstation_launch)) {
       case WS_TMUX: cmd = "tmux new-session -A -s workstation"; break;

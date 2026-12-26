@@ -98,6 +98,21 @@ namespace Workstation {
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
+            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW"})
+                info.EnvironmentVariables.Remove("PW_"+name);
+            if(s!=null){
+                var env=info.EnvironmentVariables;
+                env["PW_AGENT"]=s.Agent?"1":"0";
+                if(s.KeyFile!=""){
+                    if(!File.Exists(s.KeyFile))throw new FileNotFoundException("找不到站台指定的 PPK 私鑰。");
+                    env["PW_KEY"]=s.KeyFile;
+                }
+                env["PW_SIZE"]=s.TextSize.ToString();env["PW_FONT"]=s.Font.ToString();env["PW_THEME"]=s.Theme.ToString();
+                if(s.Retry)env["PW_RETRY"]="1";
+                if(s.CtrlFind)env["PW_FIND"]="1";
+                if(s.Attach!=null)env["PW_TMUX"]=s.Attach;
+                if(s.Preview||s.Expire!=0||s.ImageDir!="/tmp")env["PW_PREVIEW"]="1";
+            }
             return Process.Start(info);
         }
     }
@@ -105,6 +120,11 @@ namespace Workstation {
  internal class Session {
     public Site Target;
     public readonly FileState Files=new FileState();
+    public readonly System.Collections.Generic.List<string> Log=new System.Collections.Generic.List<string>();
+    public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
+    public DateTime LastAlert=DateTime.MinValue;
+    public bool Retrying,NotifyOnce;
+    public int Epoch;
     public Process Engine;
     public IntPtr Handle;
     public bool Docked;

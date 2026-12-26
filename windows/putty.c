@@ -3,6 +3,16 @@
 #ifdef PUTTY_WORKSTATION
 #include "workstation.h"
 
+static unsigned ws_pref(const char *name, unsigned fallback, unsigned limit)
+{
+    char value[16];
+    DWORD n = GetEnvironmentVariableA(name, value, sizeof(value));
+    if (!n || n >= sizeof(value) || n > 8 || strspn(value, "0123456789") != n)
+        return fallback;
+    unsigned result = atoi(value);
+    return result > limit ? fallback : result;
+}
+
 /* The tab host passes only scalar fields. Never reparse one as a PuTTY
  * option or a shell command, or import proxy / command defaults. */
 bool workstation_tab;
@@ -46,7 +56,18 @@ static void configure_tab(Conf *conf)
     conf_set_bool(conf, CONF_sunken_edge, false);
     conf_set_str(conf, CONF_line_codepage, "UTF-8");
     conf_set_int(conf, CONF_window_border, 10);
-    FontSpec *font = fontspec_new("Consolas", false, 12, DEFAULT_CHARSET);
+    conf_set_bool(conf, CONF_tryagent, ws_pref("PW_AGENT", 1, 1) != 0);
+    wchar_t path[1024];
+    DWORD nkey = GetEnvironmentVariableW(L"PW_KEY", path, lenof(path));
+    if (nkey && nkey < lenof(path)) {
+        Filename *key = filename_from_wstr(path);
+        conf_set_filename(conf, CONF_keyfile, key);
+        filename_free(key);
+    }
+    const char *fonts[] = {"Consolas", "Cascadia Mono", "Lucida Console", "Courier New"};
+    unsigned size = ws_pref("PW_SIZE", 12, 32);
+    FontSpec *font = fontspec_new(fonts[ws_pref("PW_FONT", 0, 3)], false,
+                                  size < 8 ? 12 : size, DEFAULT_CHARSET);
     conf_set_fontspec(conf, CONF_font, font);
     fontspec_free(font);
     const int colours[][3] = {
@@ -56,6 +77,17 @@ static void configure_tab(Conf *conf)
     for (size_t i = 0; i < lenof(colours); i++)
         for (int j = 0; j < 3; j++)
             conf_set_int_int(conf, CONF_colours, (int)i*3+j, colours[i][j]);
+    const int palettes[][6] = {
+        {0}, {0x242c37,0x0a1520,0xf8f9fb,0xe7ecf4,0xffffff,0x00755e},
+        {0xb5fac7,0xd6ffe4,0x061a12,0x123126,0x051810,0x60ff93},
+        {0xf3dcb1,0xffedce,0x201b19,0x332b26,0x1a1614,0xf4b564}
+    };
+    unsigned theme = ws_pref("PW_THEME", 0, 3);
+    if (theme)
+        for (int i = 0; i < 6; i++)
+            for (int j = 0; j < 3; j++)
+                conf_set_int_int(conf, CONF_colours, i*3+j,
+                                 (palettes[theme][i] >> (16-8*j)) & 255);
     cmdline_arg_list_free(a);
     prepare_session(conf);
     workstation_tab = true;

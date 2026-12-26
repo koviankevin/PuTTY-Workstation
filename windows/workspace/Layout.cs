@@ -48,8 +48,6 @@ namespace Workstation {
         Get<DockPanel>("SecondBox").Children.Add(side);
         ActionOn("FirstTitle",delegate{Select(pane.Active);});
         ActionOn("SecondTitle",delegate{Select(side.Active);});
-        ActionOn("Across",delegate{Divide(false);});
-        ActionOn("Down",delegate{Divide(true);});
         Get<GridSplitter>("Grip").DragCompleted+=delegate{savedClosing=false;};
         ActionOn("Resume",Restore);
         ShowRestore();
@@ -99,8 +97,6 @@ namespace Workstation {
     }
     void Titles(){
         Get<StackPanel>("Tools").Visibility=Vis(active!=null);
-        Btn("Across").Background=ColorOf(Split&&!stacked?"#284942":"Transparent");
-        Btn("Down").Background=ColorOf(Split&&stacked?"#284942":"Transparent");
         if(!Split)return;
         foreach(var slot in new[]{pane,side}){
             var t=slot.Active;
@@ -255,7 +251,7 @@ namespace Workstation {
     void Restore(){
         try{
             var items=Saved();
-            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>"• "+s.Endpoint+"   /   "+launchOptions[s.Launch]));
+            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint+"   /   "+launchOptions[s.Launch]));
             if(!Ask("還原 "+items.Count+" 個視窗並重新登入下列 SSH 連線？\n自動貼圖將改為首次確認。\n\n"+targets))return;
             ApplyLayouts(items);
         }catch(Exception e){Warn("無法完整還原工作區。\n"+e.Message);}

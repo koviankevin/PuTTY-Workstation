@@ -24,7 +24,7 @@ typedef struct WorkspaceTransfer {
     unsigned outstanding;
     enum {
         IMG_OPENING, IMG_SUBSYSTEM, IMG_VERSION, IMG_HANDLE,
-        IMG_WRITING, IMG_READING, IMG_PAUSED, IMG_CLOSING, IMG_FINISHED
+        IMG_WRITING, IMG_READING, IMG_INSPECT, IMG_PAUSED, IMG_CLOSING, IMG_FINISHED
     } state;
 } WorkspaceTransfer;
 
@@ -223,6 +223,17 @@ static void reply(WorkspaceTransfer *u)
             stop_upload(u, "The workstation does not support SFTP v3.");
             return;
         }
+        if (u->op == WS_MKDIR || u->op == WS_CLEAN) {
+            strbuf *request = packet(u, u->op == WS_MKDIR ? SSH_FXP_MKDIR : SSH_FXP_REMOVE);
+            put_stringz(request, u->remote);
+            if (u->op == WS_MKDIR) {
+                put_uint32(request, SSH_FILEXFER_ATTR_PERMISSIONS);
+                put_uint32(request, 0700);
+            }
+            u->state = IMG_CLOSING;
+            transmit(u, request);
+            return;
+        }
         strbuf *p = packet(u, u->op == WS_LIST ? SSH_FXP_OPENDIR : SSH_FXP_OPEN);
         put_stringz(p, u->remote ? u->remote : u->path);
         if (u->op == WS_GET) {
@@ -291,6 +302,8 @@ static void reply(WorkspaceTransfer *u)
     if (get_err(src))
         goto invalid;
     if (status != SSH_FX_OK) {
+        if (u->op == WS_MKDIR || u->op == WS_CLEAN)
+            u->error = WS_DENIED;
         stop_upload(u, "SFTP could not finish writing the image. No path was pasted.");
         return;
     }
@@ -317,6 +330,13 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
     const unsigned char *in = data;
     if (err)
         return 0;
+    if (u->state == IMG_INSPECT) {
+        if (len > 65536 - u->payload->len)
+            stop_upload(u, "Too much status output.");
+        else
+            put_data(u->payload, data, len);
+        return 0;
+    }
     /* SSH may split or coalesce SFTP packets at any byte boundary. */
     while (len && u->state != IMG_FINISHED) {
         size_t need = 4;
@@ -348,6 +368,23 @@ static void opened(Channel *chan)
     if (u->state == IMG_FINISHED)
         return;
     u->state = IMG_SUBSYSTEM;
+    /* Fixed read-only queries, explicitly requested from the tools panel.
+     * Neither a host label nor server output is inserted into the command. */
+    if (u->op == WS_SESSIONS) {
+        sshfwd_start_command(u->sc, true,
+            "tmux list-sessions -F '#{session_id}|#{session_windows}|#{session_name}' 2>/dev/null");
+        return;
+    }
+    if (u->op == WS_INSPECT) {
+        sshfwd_start_command(u->sc, true,
+            "export LC_ALL=C; "
+            "awk '/^cpu / {printf \"cpu %.0f %.0f\\n\",$2+$3+$4+$5+$6+$7+$8+$9,$5+$6;exit}' /proc/stat 2>/dev/null; "
+            "awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END{if(t>0) printf \"ram %.0f %.0f\\n\",t-a,t}' /proc/meminfo 2>/dev/null; "
+            "df -Pk \"$HOME\" 2>/dev/null | awk 'NR==2{print \"disk\",$3,$2}'; "
+            "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | awk 'NR==1 {print \"gpu\",$1}'; "
+            "sleep 1; awk '/^cpu / {printf \"cpu %.0f %.0f\\n\",$2+$3+$4+$5+$6+$7+$8+$9,$5+$6;exit}' /proc/stat 2>/dev/null");
+        return;
+    }
     if (!sshfwd_start_subsystem(u->sc, true, "sftp"))
         stop_upload(u, "Cannot start SFTP.");
 }
@@ -367,13 +404,18 @@ static void response(Channel *chan, bool ok)
         stop_upload(u, "This SSH server refused the SFTP subsystem.");
         return;
     }
+    if (u->op == WS_INSPECT || u->op == WS_SESSIONS) {
+        u->state = IMG_INSPECT;
+        return;
+    }
     u->state = IMG_VERSION;
     transmit(u, packet(u, SSH_FXP_INIT));
 }
 
 static void eof(Channel *chan)
 {
-    stop_upload(upload(chan), "SFTP closed before the image was saved.");
+    WorkspaceTransfer *u = upload(chan);
+    stop_upload(u, u->state == IMG_INSPECT ? NULL : "SFTP closed before transfer ended.");
 }
 
 static void release_channel(Channel *chan)

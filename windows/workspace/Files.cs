@@ -15,7 +15,8 @@ namespace Workstation {
  internal class RemoteEntry {
     public string Name;
     public ulong Size;
-    public bool Folder;
+    public bool Folder,Special;
+    public string Relative,Remote;
     public string DisplaySize {get{
         if(Folder||Size==UInt64.MaxValue)return "";
         if(Size<1024)return Size+" B";
@@ -69,6 +70,17 @@ namespace Workstation {
         if(dir==".."||dir.EndsWith("/.."))return dir+"/..";
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
+    internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11,Sessions=12;
+    internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
+        Validate(path);bool extra;var body=utf8.GetBytes(text);
+        if(body.Length>8192)throw new InvalidDataException();
+        var answer=Exchange(engine,op,path,body,body.Length,out extra);
+        if(extra){Cancel(engine);throw new IOException("回應不完整。");}
+        return answer;
+    }
+    internal static void Image(Process engine,string remote,byte[] bytes,Action<long,long> report){
+        using(var input=new MemoryStream(bytes,false))SendStream(engine,remote,input,report);
+    }
     const int More=6,Continue=4,Abort=5;
     static readonly byte[] Empty=new byte[0];
 
@@ -83,7 +95,7 @@ namespace Workstation {
         if(count!=0)writer.Write(data,0,count);
         writer.Flush();
         int status=reader.ReadByte();if(status<0)throw new EndOfStreamException();
-        var reply=Bytes(reader,op==List?4096u*4112:Frame);
+        var reply=Bytes(reader,op==List?4096u*4112:op==Preview?16777216u:op==History?2097152u:Frame);
         more=status==More;
         if(status!=0&&!more){
             string[] errors={"","請先登入並確認主機支援 SFTP。","無法開啟，請檢查權限、路徑或同名檔案。",
@@ -141,6 +153,11 @@ namespace Workstation {
     }
     static void Send(Process engine,string remote,string local,Action<long,long> report){
         using(var file=new FileStream(local,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan)){
+            SendStream(engine,remote,file,report);
+        }
+    }
+    static void SendStream(Process engine,string remote,Stream file,Action<long,long> report){
+        {
             byte[] buffer=new byte[Frame];
             bool more=false,first=true;
             try{
@@ -176,7 +193,7 @@ namespace Workstation {
             File.Move(tmp,destination);created=false;
         }finally{if(created)File.Delete(tmp);}
     }
-    public static List<RemoteEntry> Run(Process engine,int op,string remote,string local,Action<long,long> report=null,long length=-1){
+    public static List<RemoteEntry> Run(Process engine,int op,string remote,string local,Action<long,long> report=null,long length=-1,bool strict=false){
         if(op==Put){Send(engine,remote,local,report);return null;}
         if(op==Get){Save(engine,remote,local,report,length);return null;}
         bool more;
@@ -188,9 +205,12 @@ namespace Workstation {
                 uint mode=Next(stream);
                 ulong size=((ulong)Next(stream)<<32)|Next(stream);
                 string s;
-                try{s=utf8.GetString(name);}catch(DecoderFallbackException){continue;}
-                if(s==""||s=="."||s==".."||s.Contains("/")||s.Contains("\\")||Regex.IsMatch(s,@"[\p{Cc}\p{Cf}]"))continue;
-                result.Add(new RemoteEntry{Name=s,Size=size,Folder=(mode&0xF000)==0x4000});
+                try{s=utf8.GetString(name);}catch(DecoderFallbackException){if(strict)throw;continue;}
+                if(s=="."||s=="..")continue;
+                if(s==""||s.Contains("/")||s.Contains("\\")||Regex.IsMatch(s,@"[\p{Cc}\p{Cf}]")){
+                    if(strict)throw new InvalidDataException("目錄含無效檔名。");continue;
+                }
+                result.Add(new RemoteEntry{Name=s,Size=size,Folder=(mode&0xF000)==0x4000,Special=(mode&0xF000)!=0x4000&&(mode&0xF000)!=0x8000&&(mode&0xF000)!=0});
             }
         }
         return result.OrderByDescending(e=>e.Folder).ThenBy(e=>e.Name).ToList();
@@ -201,6 +221,8 @@ namespace Workstation {
     RemoteEntry Chosen {get{var row=Entries.SelectedItem as ListBoxItem;return row==null?null:row.Tag as RemoteEntry;}}
     void SetupFiles(){
         SetupDrop();
+        ActionOn("MakeFolder",CreateRemoteFolder);
+        ActionOn("Transfers",delegate{if(active!=null)TransferLog(active);});
         ActionOn("StopFile",delegate{
             if(active==null)return;
             active.Files.Cancel=true;Btn("StopFile").IsEnabled=false;
@@ -212,7 +234,7 @@ namespace Workstation {
         ActionOn("Send",Upload);
         ActionOn("Receive",Download);
         Field("Remote").KeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;Browse();}};
-        Entries.SelectionChanged+=delegate{Btn("Receive").IsEnabled=Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Folder&&active!=null&&!active.Files.Busy;};
+        Entries.SelectionChanged+=delegate{Btn("Receive").IsEnabled=Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Special&&active!=null&&!active.Files.Busy;};
         Entries.MouseDoubleClick+=delegate(object o,MouseButtonEventArgs e){
             var row=ItemsControl.ContainerFromElement(Entries,e.OriginalSource as DependencyObject) as ListBoxItem;
             if(row!=null&&row.IsSelected)EnterEntry();
@@ -248,7 +270,7 @@ namespace Workstation {
         Btn("StopFile").Visibility=Vis(state.Transferring);
         Btn("StopFile").IsEnabled=!state.Cancel;
         Text("FileNote").Foreground=ColorOf(state.Error?"#FFAF9B":"#A8CBD0");
-        foreach(string name in new[]{"Send","Up","Reload"})Btn(name).IsEnabled=!state.Busy;
+        foreach(string name in new[]{"Send","Up","Reload","MakeFolder"})Btn(name).IsEnabled=!state.Busy;
         Btn("Receive").IsEnabled=false;
         Field("Remote").IsEnabled=Entries.IsEnabled=!state.Busy;
         Entries.Items.Clear();
@@ -272,6 +294,8 @@ namespace Workstation {
     void Download(){
         var t=active;var entry=Chosen;
         if(entry==null||entry.Folder||t==null||t.Files.Busy)return;
+        if(entry.Folder){DownloadFolder(t,entry);return;}
+        if(entry.Special){Warn("不下載連結或特殊檔案。");return;}
         string file=RemoteDrag.ValidName(entry.Name)?entry.Name:"download.bin";
         var dialog=new SaveFileDialog{Title="下載新檔案   ·   "+t.Target.Endpoint,FileName=file,OverwritePrompt=false,AddExtension=false};
         if(dialog.ShowDialog(w)!=true||active!=t)return;
@@ -332,7 +356,7 @@ namespace Workstation {
                 try{state.Entries=await Task.Run(()=>Sftp.Run(t.Engine,Sftp.List,state.Directory,null));state.Loaded=true;}
                 catch(Exception){state.Note+="，請重新整理目錄。";}
             }
-        }finally{FinishRequest(t);}
+        }finally{if(op!=Sftp.List)LogTransfer(t,state.Note);FinishRequest(t);}
     }
  }
 }

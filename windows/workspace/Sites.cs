@@ -11,11 +11,16 @@ using System.Xml.Serialization;
 namespace Workstation {
  public class Site {
     public string Name, Host, User;
+    public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
+    public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind;
+    public int Accent, Font, TextSize=12, Theme, Opacity=100, Expire;
+    [XmlIgnore] public string Attach;
     public int Port = 22, Paste = 1, Launch;
     public string Endpoint { get { return (String.IsNullOrEmpty(User) ? "" : User+"@") +
         (Host.Contains(":") ? "["+Host+"]" : Host) + ":" + Port; } }
     public Site Copy() { return (Site)MemberwiseClone(); }
     public void Check() {
+        CheckExtras();
         IPAddress addr;
         if (String.IsNullOrEmpty(Host) || Host.Length>253 ||
             !Regex.IsMatch(Host,@"\A[A-Za-z0-9_:][A-Za-z0-9_\-.:]*\z") ||
@@ -29,6 +34,22 @@ namespace Workstation {
             throw new ArgumentException("請使用 1 到 64 個可見字元作為站台名稱。");
         if(Paste<0 || Paste>2 || Launch<0 || Launch>5)
             throw new ArgumentException("請選擇登入和貼圖設定。");
+    }
+    public void CheckExtras(){
+        if(Group==null||Group.Length>48||Regex.IsMatch(Group,@"[\p{Cc}\p{Cf}]")||
+           Accent<0||Accent>5||Font<0||Font>3||TextSize<8||TextSize>32||
+           Theme<0||Theme>3||Opacity<70||Opacity>100||Expire<0||Expire>3)
+            throw new ArgumentException("請檢查群組名稱及外觀設定。");
+        if(KeyFile==null||KeyFile.Length>1000||(KeyFile!=""&&
+           (!Regex.IsMatch(KeyFile,@"\A[A-Za-z]:\\[^\p{Cc}:\x22]+\.ppk\z",RegexOptions.IgnoreCase))))
+            throw new ArgumentException("請選擇本機的 .ppk 私鑰。");
+        if(ImageDir==null||ImageDir.Length>220||!Regex.IsMatch(ImageDir,@"\A(?:/[a-zA-Z0-9._-]+)+\z")||
+           ImageDir.Split('/').Any(p=>p=="."||p==".."))
+            throw new ArgumentException("圖片目錄請使用絕對路徑，如 /tmp 或 /home/me/images，僅接受英文、數字、點、底線及連字號。");
+        if(Snippets==null||Snippets.Length>12000||Snippets.Split('\n').Length>6||
+           Snippets.Split('\n').Any(line=>line.Length>1800||Regex.IsMatch(line.TrimEnd('\r'),@"[\p{Cc}\p{Cf}]")))
+            throw new ArgumentException("最多 6 行常用指令，每行限 1800 個一般字元。");
+        if(Attach!=null&&!Regex.IsMatch(Attach,@"\A[0-9]{1,10}\z"))throw new InvalidDataException();
     }
     public string Arguments() {
         Check();
@@ -67,6 +88,11 @@ namespace Workstation {
                 throw new InvalidOperationException("已有同名站台。請使用不同名稱，或先選取要編輯的站台。");
             next.Add(item);
         }
+        Replace(next);
+    }
+    internal void Replace(List<Site> next){
+        foreach(var s in next)s.Check();
+        if(next.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=next.Count)throw new InvalidDataException();
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         using(var gate=new FileStream(path+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)) {
             if(File.Exists(path)!=(original!=null)||(original!=null&&!File.ReadAllBytes(path).SequenceEqual(original)))

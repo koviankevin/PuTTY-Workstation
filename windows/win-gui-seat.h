@@ -61,6 +61,8 @@ struct WinGuiSeat {
 
     HWND term_hwnd;
     bool image_busy, image_trusted, image_complete;
+    strbuf *ws_preview, *ws_history;
+    bool ws_started;
     const char *image_error;
     char image_path[WS_PATH_SIZE];
 
@@ -174,6 +176,8 @@ static inline void wgs_unlink(WinGuiSeat *wgs)
 #define WM_TAB_FOCUS (WM_APP + 19)
 #define WM_TAB_ACTION (WM_APP + 20)
 #define WM_TAB_ACTIVE (WM_APP + 21)
+#define WM_TAB_EVENT (WM_APP + 22)
+#define WS_HISTORY_CLIP 412
 void workstation_files_init(WinGuiSeat *);
 extern bool workstation_tab;
 bool workstation_paste(WinGuiSeat *, bool repeat);

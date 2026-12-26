@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("0.3.1.0")]
+[assembly:AssemblyVersion("0.4.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -31,7 +31,6 @@ namespace Workstation {
     T Get<T>(string id) where T:class {return (T)w.FindName(id);}
     TextBox Field(string id){return Get<TextBox>(id);}
     TextBlock Text(string id){return Get<TextBlock>(id);}
-    ComboBox Combo(string id){return Get<ComboBox>(id);}
     Button Btn(string id){return Get<Button>(id);}
     static Visibility Vis(bool b){return b?Visibility.Visible:Visibility.Collapsed;}
     static Brush ColorOf(string s){return (Brush)new BrushConverter().ConvertFromString(s);}
@@ -66,36 +65,28 @@ namespace Workstation {
         }
         windows.Add(this);
         SetupLayout();
-        Combo("Paste").ItemsSource=imageOptions;
-        Combo("Launch").ItemsSource=launchOptions;
         foreach(var name in new[]{"Search","Host","User","Alias"})Hint(name);
         Field("Search").TextChanged+=delegate{RefreshSites();};
-        Combo("Paste").SelectionChanged+=delegate{
-            int i=Combo("Paste").SelectedIndex;
-            Text("Policy").Text=i==0?"Ctrl + V 保留終端原有行為。貼上文字請用 Shift + Insert。" :
-                i==2?"按 Ctrl + V 就會上傳圖片，不再詢問。僅限信任的主機，圖片會留在遠端 /tmp。":
-                "按 Ctrl + V 透過目前的 SSH 連線上傳圖片。首次會確認目的地，圖片會留在遠端 /tmp。";
-            Text("Policy").Foreground=ColorOf(i==2?"#FECA87":"#ADC7CC");
-        };
+        ActionOn("Advanced",Advanced);
+        ActionOn("Toolbox",ToolMenu);
+        ActionOn("Preferences",Preferences);
         ActionOn("Home",delegate{Edit(null);});
         ActionOn("Rail",ToggleRail);
         ActionOn("Delete",DeleteSite);
         ActionOn("Save",SaveSite);
-        ActionOn("AsNew",delegate{editing=null;Field("Alias").Clear();if(Combo("Paste").SelectedIndex==2)Combo("Paste").SelectedIndex=1;Field("Alias").Focus();EditorMode();RefreshSites();Note("請輸入新名稱，原站台會保留。",true);});
+        ActionOn("AsNew",delegate{editing=null;Field("Alias").Clear();if(draft.Paste==2)draft.Paste=1;Field("Alias").Focus();EditorMode();ShowSummary();RefreshSites();Note("請輸入新名稱，原站台會保留。",true);});
         foreach(var field in new[]{"Host","Port","User"})Field(field).TextChanged+=delegate{
             if(quiet)return;
-            if(Combo("Paste").SelectedIndex==2){
-                Combo("Paste").SelectedIndex=1;
+            if(draft.Paste==2){
+                draft.Paste=1;
                 Note("目的地已變更，貼圖已恢復為首次確認。",true);
             }else Note("");
+            ShowSummary();
         };
         ActionOn("Connect",ConnectEditor);
         ActionOn("Classic",delegate{try{using(var proc=Terminal.Start(null)){} }catch(Exception e){Warn(e.Message);}});
-        ActionOn("NewWindow",delegate{OpenWindow();});
-        ActionOn("Detach",delegate{Detach(active);});
         ActionOn("More",delegate{
-            var m=Options(active);
-            foreach(var t in tabs){var copy=t;Menu(m,(t==active?"●  ":"    ")+t.Target.Name+"   ·   "+t.Target.Endpoint,delegate{Select(copy);});}
+            var m=Options(null);
             m.PlacementTarget=Btn("More");m.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;m.IsOpen=true;
         });
         Get<ScrollViewer>("TabView").PreviewMouseWheel+=delegate(object o,MouseWheelEventArgs e){
@@ -115,7 +106,7 @@ namespace Workstation {
             }
         };
         w.Closed+=delegate{timer.Stop();windows.Remove(this);};
-        w.Activated+=delegate{if(active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();};
+        w.Activated+=delegate{if(!locked&&active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();};
         timer.Tick+=delegate{Tick();};
         timer.Start();
         Edit(null);
@@ -134,19 +125,18 @@ namespace Workstation {
     void Edit(Site item) {
         if(!Select(null))return;
         editing=item;
-        var s=item??new Site();
+        var s=item??new Site();draft=s.Copy();
         quiet=true;
         Field("Alias").Text=s.Name??"";Field("Host").Text=s.Host??"";
         Field("Port").Text=s.Port.ToString();Field("User").Text=s.User??"";
-        Combo("Launch").SelectedIndex=s.Launch;Combo("Paste").SelectedIndex=s.Paste;
         quiet=false;
-        EditorMode();Note("");RefreshSites();
+        EditorMode();ShowSummary();Note("");RefreshSites();
         Field("Host").Focus();
     }
     Site Read(){
         int port;Int32.TryParse(Field("Port").Text.Trim(),out port);
-        var site=new Site {Name=Field("Alias").Text.Trim(),Host=Field("Host").Text.Trim(),Port=port,
-            User=Field("User").Text.Trim(),Launch=Combo("Launch").SelectedIndex,Paste=Combo("Paste").SelectedIndex};
+        var site=draft.Copy();site.Name=Field("Alias").Text.Trim();site.Host=Field("Host").Text.Trim();site.Port=port;
+        site.User=Field("User").Text.Trim();
         if(site.Name=="")site.Name=site.Host;
         site.Check();
         return site;
@@ -170,7 +160,8 @@ namespace Workstation {
     void RefreshSites(){
         var panel=Get<StackPanel>("Sites");panel.Children.Clear();
         var q=Field("Search").Text.Trim();
-        var list=db.All.Where(s=>(s.Name+" "+s.Endpoint).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).OrderBy(s=>s.Name).ToList();
+        var list=db.All.Where(s=>(s.Name+" "+s.Endpoint+" "+s.Group).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
+            .OrderByDescending(s=>s.Favorite).ThenBy(s=>s.Group).ThenBy(s=>s.Name).ToList();
         Text("Count").Text=list.Count.ToString();
         if(list.Count==0) {
             var box=new StackPanel{Margin=new Thickness(8,12,4,0)};
@@ -179,14 +170,22 @@ namespace Workstation {
             tip.TextWrapping=TextWrapping.Wrap;tip.LineHeight=21;tip.Margin=new Thickness(0,7,0,0);
             box.Children.Add(tip);panel.Children.Add(box);
         }
+        string last=null;
         foreach(var s in list){
+            var title=s.Favorite?"★   收藏":s.Group;
+            if(title==""&&list.Any(x=>x.Favorite||x.Group!=""))title="未分組";
+            if(last!=title&&title!=""){
+                var header=Label(title,"#83A4BA",12);header.Margin=new Thickness(8,12,0,6);panel.Children.Add(header);
+            }
+            last=title;
             var row=new Grid{Margin=new Thickness(0,1,0,2)};
             var item=new Button {HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(10,10,35,10),
                 ToolTip="編輯 "+s.Name+"   ·   "+s.Endpoint,Background=ColorOf(editing==s && active==null?"#233246":"Transparent")};
             var line=new DockPanel();
-            var glyph=Icon("\uE968",editing==s?"#62DFC0":"#92A7C2",16);glyph.Margin=new Thickness(0,0,12,0);line.Children.Add(glyph);
-            var labels=new StackPanel();labels.Children.Add(Label(s.Name,"#DFEAF6",14));
+            var glyph=Icon(s.Favorite?"\uE735":"\uE968",Accent(s),16);glyph.Margin=new Thickness(0,0,12,0);line.Children.Add(glyph);
+            var labels=new StackPanel();labels.Children.Add(Label(Tag(s),s.Production?"#FF948A":"#DFEAF6",14));
             var addr=Label(s.Endpoint,"#99AEC7",11.5);addr.Margin=new Thickness(0,3,0,0);labels.Children.Add(addr);line.Children.Add(labels);
+            item.PreviewMouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){SiteMenu(item,s);e.Handled=true;};
             item.Content=line;item.Click+=delegate{Edit(s);};row.Children.Add(item);
             var go=new Button{Style=(Style)w.FindResource("Glyph"),Content="\uE72A",ToolTip="連線到 "+s.Endpoint,HorizontalAlignment=HorizontalAlignment.Right};
             go.Click+=delegate{try{Open(s);}catch(Exception e){Warn(e.Message);}};row.Children.Add(go);
@@ -195,15 +194,17 @@ namespace Workstation {
     }
     void Open(Site s) {
         if(closing||Blocked(active))return;
+        if(s.Production&&!Ask("即將連線至正式機  "+s.Endpoint+"\n確認要繼續？"))return;
         var t=new Session(s);tabs.Add(t);savedClosing=false;Select(t);
     }
     void UpdateBar(){
         var s=active==null?null:active.Target;
         w.Title=(s==null?"":s.Name+"   ·   ")+"PuTTY Workstation   —   "+number;
-        Text("Status").Text=s==null?"本機站台   /   不儲存密碼":"SSH   •   "+s.Endpoint;
+        Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?"等待重新連線   ":s.Production?"●   正式機   ":"SSH   •   ")+s.Endpoint;
+        Text("Status").Foreground=ColorOf(s!=null&&s.Production?"#FF9184":"#B4C6D9");
+        SetFade(s==null?100:s.Opacity);
         Text("Detail").Text=s==null?tabs.Count+" 個連線分頁   ·   Ctrl + Shift + N  新視窗":
             (active.Docked?launchOptions[s.Launch]+"   ·   "+imageOptions[s.Paste]:"正在啟動…");
-        Btn("Detach").IsEnabled=active!=null&&active.Docked;
     }
     void RenderTabs() {
         var strip=Get<StackPanel>("Tabs");strip.Children.Clear();
@@ -214,9 +215,9 @@ namespace Workstation {
                 Background=ColorOf(t==active?"#293749":"Transparent"),Child=cell};
             var b=new Button {Height=35,Padding=new Thickness(11,0,10,0),ToolTip=t==null?"連線設定":t.Target.Endpoint};
             var label=new StackPanel{Orientation=Orientation.Horizontal};
-            var icon=Icon(t==null?"\uE80F":"\uE756",active==t?"#6AE6C0":"#91A7C2",14);
+            var icon=Icon(t==null?"\uE80F":"\uE756",t==null?"#91A7C2":Accent(t.Target),14);
             icon.Margin=new Thickness(0,0,8,0);label.Children.Add(icon);
-            var title=Label(t==null?"連線設定":t.Target.Name,t==active?"#F7F9FF":"#A9BCD1",13);
+            var title=Label(t==null?"連線設定":Tag(t.Target),t!=null&&t.Target.Production?"#FF9C89":t==active?"#F7F9FF":"#A9BCD1",13);
             title.MaxWidth=136;label.Children.Add(title);b.Content=label;
             b.Click+=delegate{Select(t);};cell.Children.Add(b);
             if(t!=null){
@@ -236,11 +237,20 @@ namespace Workstation {
     }
     ContextMenu Options(Session t) {
         var menu=new ContextMenu();
-        if(windows.Any(v=>v.tabs.Count!=0))Menu(menu,"儲存目前工作區",delegate{Remember(false);});
-        if(File.Exists(db.LayoutPath))Menu(menu,"還原上次工作區…",Restore);
-        Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
-        Menu(menu,"新增視窗    Ctrl+Shift+N",delegate{OpenWindow();});
-        if(t!=null) {
+        if(t==null){
+            Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
+            Menu(menu,"新增視窗    Ctrl+Shift+N",delegate{OpenWindow();});
+            if(tabs.Count>0)Menu(menu,"所有分頁…",ChooseTab);
+            if(active!=null)Menu(menu,"移至新視窗    Ctrl+Shift+D",delegate{Detach(active);});
+            if(windows.Any(v=>v.tabs.Count!=0)||File.Exists(db.LayoutPath)){
+                menu.Items.Add(new Separator());
+                if(windows.Any(v=>v.tabs.Count!=0))Menu(menu,"儲存目前工作區",delegate{Remember(false);});
+                if(File.Exists(db.LayoutPath))Menu(menu,"還原上次工作區…",Restore);
+            }
+            menu.Items.Add(new Separator());
+            Menu(menu,"工作台設定…",Preferences);
+            Menu(menu,"鎖定工作台",()=>LockAll(this));
+        }else{
             Menu(menu,Split&&!stacked?"取消分割":"左右分割",delegate{if(Select(t))Divide(false);});
             Menu(menu,Split&&stacked?"取消分割":"上下分割",delegate{if(Select(t))Divide(true);});
             Menu(menu,"SFTP 檔案總管",delegate{if(Select(t))ToggleFiles(true);});
@@ -253,6 +263,18 @@ namespace Workstation {
             Menu(menu,"關閉分頁    Ctrl+Shift+W",delegate{RequestClose(t);});
         }
         return menu;
+    }
+    void ChooseTab(){
+        var d=Sheet("所有分頁",520,410);var root=Body(d);
+        var box=Page("所有分頁","選取要切換的分頁。右鍵點分頁標題可移動或分割。");
+        foreach(var t in tabs){
+            var btn=Link((t==active?"●  ":"")+Tag(t.Target)+"    ·    "+t.Target.Endpoint,delegate{
+                d.Close();if(tabs.Contains(t))Select(t);
+            });
+            btn.HorizontalContentAlignment=HorizontalAlignment.Left;
+            btn.Foreground=ColorOf(Accent(t.Target));box.Children.Add(btn);
+        }
+        root.Children.Add(Scroll(box));d.ShowDialog();
     }
     void Shift(Session t,int d){
         int i=tabs.IndexOf(t);if(i<0||i+d<0||i+d>=tabs.Count)return;
@@ -279,7 +301,9 @@ namespace Workstation {
     }
     void Tick() {
         FileProgress();
+        SecurityTick();
         foreach(var t in tabs.ToArray()){
+            if(!closing&&!t.Engine.HasExited)CleanDue(t);
             if(t.Engine.HasExited){
                 Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
@@ -296,7 +320,9 @@ namespace Workstation {
         if(closing && tabs.Count==0)w.Close();
     }
     void Command(int key) {
-        if(closing)return;
+        if(closing||locked)return;
+        if(key=='F'&&active!=null){SearchOutput(active);return;}
+        if(key>='1'&&key<='6'&&active!=null){Snippet(active,key-'1');return;}
         if(key==1||key==2) {
             if(tabs.Count!=0)Select(tabs[active==null?0:(tabs.IndexOf(active)+(key==1?1:-1)+tabs.Count)%tabs.Count]);
         }else if(key=='B')ToggleRail();
@@ -306,6 +332,11 @@ namespace Workstation {
         else if(key=='D')Detach(active);
     }
     IntPtr Hook(IntPtr h,int msg,IntPtr arg,IntPtr src,ref bool handled) {
+        if(msg==0x8016&&!closing){
+            var source=tabs.FirstOrDefault(x=>x.Handle==src&&Terminal.Owns(x));
+            if(source!=null)w.Dispatcher.BeginInvoke(new Action(()=>{if(tabs.Contains(source))TabEvent(source,arg.ToInt32());}));
+        }
+        if(locked)return IntPtr.Zero;
         if(msg==0x8015 && !closing && active!=null && Split){
             var t=pane.Active.Handle==src?pane.Active:side.Active.Handle==src?side.Active:null;
             if(t!=null&&t!=active&&Terminal.Owns(t)){
@@ -313,7 +344,7 @@ namespace Workstation {
             }
         }
         if(msg==0x8014&&arg.ToInt64()>=1&&arg.ToInt64()<128&&active!=null&&active.Handle==src&&Terminal.Owns(active)){
-            handled=true;w.Dispatcher.BeginInvoke(new Action(()=>{if(active!=null&&active.Handle==src)Command(arg.ToInt32());}));
+            handled=true;w.Dispatcher.BeginInvoke(new Action(()=>{if(!locked&&active!=null&&active.Handle==src)Command(arg.ToInt32());}));
         }
         return IntPtr.Zero;
     }
@@ -339,7 +370,7 @@ namespace Workstation {
             return RunChecks(app);
 #else
             db=new Catalog(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PuTTYWorkstation"));
-            db.Load();OpenWindow();return app.Run();
+            db.Load();LoadOptions();OpenWindow();return app.Run();
 #endif
         }catch(Exception e){
 #if TEST_BUILD

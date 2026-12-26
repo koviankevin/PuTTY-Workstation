@@ -9,7 +9,7 @@ fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().r
 class Fixture(p.ServerInterface):
     def __init__(self,mode='ok'):
         self.mode=mode
-        self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
+        self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event()
         self.sock=socket.socket()
         self.sock.bind(('127.0.0.1',0));self.port=self.sock.getsockname()[1]
@@ -48,6 +48,14 @@ class Fixture(p.ServerInterface):
         return True
     def check_channel_shell_request(self,c):self.ready.set();return True
     def check_channel_exec_request(self,c,command):
+        if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ')):
+            self.queries.append(command)
+            def answer():
+                time.sleep(.08)
+                c.sendall(b'$7|3|builds\n' if command.startswith(b'tmux') else b'cpu 120 50\nram 30 60\ndisk 20 100\ngpu 41\ncpu 220 90\n')
+                c.send_exit_status(0);c.shutdown_write();c.close()
+            threading.Thread(target=answer,daemon=True).start()
+            return True
         self.commands.append(command);self.ready.set();return True
     def check_channel_subsystem_request(self,c,name):
         if self.mode=='nosftp':return False
@@ -72,9 +80,17 @@ class File(p.SFTPHandle):
     def close(self):self.done=True
 class Store(p.SFTPServerInterface):
     def __init__(self,server,*a):super().__init__(server);self.owner=server
+    def mkdir(self,path,attrs):
+        if not path.startswith('./demo') or path in self.owner.folders:return p.SFTP_FAILURE
+        assert attrs.st_mode==0o700
+        self.owner.folders.add(path);return p.SFTP_OK
+    def remove(self,path):
+        assert re.fullmatch('/(?:tmp|images)/putty-[a-f0-9]{32}\\.png',path)
+        if path not in self.owner.files:return p.SFTP_NO_SUCH_FILE
+        del self.owner.files[path];return p.SFTP_OK
     def list_folder(self,path):
         self.owner.listed.append(path)
-        if path not in ('.','./reports'):return p.SFTP_PERMISSION_DENIED
+        if path not in ('.','./reports') and path not in self.owner.folders:return p.SFTP_PERMISSION_DENIED
         values=[]
         def entry(name,mode,size):
             a=p.SFTPAttributes();a.filename=name;a.st_mode=mode;a.st_size=size
@@ -87,6 +103,8 @@ class Store(p.SFTPServerInterface):
             entry('..',0o40755,0)
             entry('bad/name',0o100600,0)
             entry('invisible\u202efile',0o100600,0)
+        for n in self.owner.folders:
+            if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o40700,0)
         for n,f in self.owner.files.items():
             if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o100600,len(f.data))
         return values
@@ -102,9 +120,9 @@ class Store(p.SFTPServerInterface):
             if path in self.owner.files:
                 f=File(path,self.owner);f.data=self.owner.files[path].data;return f
             return p.SFTP_NO_SUCH_FILE
-        assert re.fullmatch('/tmp/putty-[0-9a-f]{32}\\.png',path)
+        assert re.fullmatch('/(?:tmp|images)/putty-[0-9a-f]{32}\\.png',path)
         assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT and flags&os.O_WRONLY
-        f=File(path,self.owner);self.owner.requests.append(f)
+        f=File(path,self.owner);self.owner.requests.append(f);self.owner.files[path]=f
         return p.SFTP_PERMISSION_DENIED if self.owner.mode=='refuse' else f
 fixture=ROOT/'qa/build/QA-test.exe'
 def clipboard(fmt):

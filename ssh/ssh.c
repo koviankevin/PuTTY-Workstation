@@ -1354,7 +1354,9 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
                         FileResult done, void *ctx)
 {
     ConnectionLayer *cl = workspace_connection(be);
-    if (!cl || op < WS_LIST || op > WS_PUT || !path.len || path.len > 4096 ||
+    if (!cl || !(op == WS_LIST || op == WS_GET || op == WS_PUT ||
+                 op == WS_MKDIR || op == WS_CLEAN || op == WS_INSPECT ||
+                 op == WS_SESSIONS) || !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||
         (op == WS_GET && body.len && body.len != 8))
