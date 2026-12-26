@@ -387,6 +387,9 @@ static inline void ssh_got_user_input(ConnectionLayer *cl)
 PortFwdManager *portfwdmgr_new(ConnectionLayer *cl);
 void portfwdmgr_free(PortFwdManager *mgr);
 void portfwdmgr_config(PortFwdManager *mgr, Conf *conf);
+void portfwdmgr_acknowledge(PortFwdRecord *pfr);
+int portfwdmgr_live(PortFwdManager *, char, char, unsigned, const char *, unsigned);
+int ssh2_live_forward(ConnectionLayer *, char, char, unsigned, const char *, unsigned);
 void portfwdmgr_close(PortFwdManager *mgr, PortFwdRecord *pfr);
 void portfwdmgr_close_all(PortFwdManager *mgr);
 char *portfwdmgr_connect(PortFwdManager *mgr, Channel **chan_ret,

@@ -10,15 +10,66 @@ if pictures:
     image.save(run/'synthetic.png')
 for name in ['PuTTY-Workstation.exe','PuTTY-Core.exe']:shutil.copy2(out/name,run/name)
 print('Run',run.name)
-one,two,three,four=Fixture(),Fixture(),Fixture(),Fixture()
+class TunnelFixture(Fixture):
+    def check_channel_direct_tcpip_request(self,chanid,origin,destination):
+        if destination!=('127.0.0.1',18443):return p.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+        self.forward_id=chanid
+        return p.OPEN_SUCCEEDED
+    def check_port_forward_request(self,address,port):
+        if (address,port)==('127.0.0.1',19093):
+            wait(lambda:(run/'cancel-sent').exists(),7,'cancel before acknowledgement')
+            return port
+        if (address,port)!=('127.0.0.1',19091):return False
+        self.reverse=True
+        return port
+    def cancel_port_forward_request(self,address,port):
+        if (address,port)==('127.0.0.1',19093):
+            self.cancelled=True
+            return
+        assert (address,port)==('127.0.0.1',19091)
+        self.reverse=False
+one,two,three,four=TunnelFixture(),Fixture(),Fixture(),Fixture()
+listener=socket.socket()
+listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(4)
+with socket.socket() as candidate:
+    candidate.bind(('127.0.0.1',0));port=candidate.getsockname()[1]
+(run/'ports').write_text(str(port)+'\n'+str(listener.getsockname()[1]))
+Image.new('RGB',(267,194),(35,96,128)).save(run/'preview.png')
+def exercise_tunnels():
+    wait(lambda:(run/'listening').exists() or a.done(),110,'live listeners')
+    assert not a.done() and one.reverse and one.cancelled
+    with socket.create_connection(('127.0.0.1',port),timeout=4) as sock:
+        wait(lambda:hasattr(one,'forward_id'),4,'direct-tcpip')
+        ch=wait(lambda:one.t._channels.get(one.forward_id))
+        ch.settimeout(4)
+        sock.sendall(b'phone1')
+        assert ch.recv(6)==b'phone1'
+        ch.sendall(b'reply1')
+        assert sock.recv(6)==b'reply1'
+        ch.close()
+    remote=one.t.open_forwarded_tcpip_channel(('127.0.0.1',50200),('127.0.0.1',19091))
+    remote.settimeout(4)
+    with listener.accept()[0] as conn:
+        conn.settimeout(4)
+        remote.sendall(b'phone2')
+        assert conn.recv(6)==b'phone2'
+        conn.sendall(b'reply2')
+        assert remote.recv(6)==b'reply2'
+    remote.close()
+    (run/'sent').write_text('ok')
+    wait(lambda:not one.reverse,6,'cancel remote listener')
+    with socket.socket() as test:
+        test.settimeout(.5)
+        assert test.connect_ex(('127.0.0.1',port))!=0
+    print('PASS direct and forwarded TCP channels, payloads in both directions and close')
 try:
     with App(run/'PuTTY-Workstation.exe',str(one.port),str(two.port),str(three.port),str(four.port)) as a:
         try:
             for j,srv in enumerate([one,two,three,four],1):
-                p=run/('pid'+str(j))
-                wait(lambda:p.exists() and p.stat().st_size or a.done(),145,'test first tab')
+                pidfile=run/('pid'+str(j))
+                wait(lambda:pidfile.exists() and pidfile.stat().st_size or a.done(),145,'test first tab')
                 assert not a.done()
-                engine=int(p.read_text(encoding='utf-8'))
+                engine=int(pidfile.read_text(encoding='utf-8'))
                 def hostdialog():
                     return next((x for x in enum() if pid(x)==engine and cls(x)=='PuTTYHostKeyDialog'),None)
                 h=wait(hostdialog,9,'test host key dialog')
@@ -29,6 +80,7 @@ try:
                 assert srv.ready.wait(5),'shell never opened'
                 print('PASS verified loopback host fingerprint, connect once',j)
                 (run/('ready'+str(j))).write_text('ready')
+                if j==2:exercise_tunnels()
                 if j==2 and pictures:
                     wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),32,'docked image')
                     assert len(one.requests)==1 and not two.requests
@@ -85,7 +137,7 @@ try:
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
             extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
-            assert one.received==b'ae' + b'pwd'+extra and two.received==b'bcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
+            assert one.received==b'\x1b[1;2Dae' + b'pwd'+extra and two.received==b'\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'
@@ -97,9 +149,9 @@ try:
                 if (run/f).exists():print((run/f).read_text(encoding='utf-8')[:4800])
             if not a.done():print('test classes',[(cls(h),pid(h)) for h in enum() if cls(h) in ('PuTTY','PuTTYHostKeyDialog','#32770')])
 finally:
-    one.close();two.close();three.close();four.close()
+    listener.close();one.close();two.close();three.close();four.close()
 if not pictures and (run/'results.txt').read_text(encoding='utf-8').strip().endswith('DONE'):
-    folder=ROOT/'compact/PuTTY-Workstation'
+    folder=ROOT/'focus/PuTTY-Workstation'
     with App(folder/'PuTTY-Workstation.exe') as app:
         hwnd=wait(lambda:next((x for x in app.windows() if cls(x).startswith('HwndWrapper') and txt(x).startswith('PuTTY Workstation')),None),10,'actual packaged executable')
         ok(api(U,'PostMessageW',I,H,D,L,L)(hwnd,16,0,0))

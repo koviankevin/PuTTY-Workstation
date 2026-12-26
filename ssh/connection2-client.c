@@ -213,8 +213,11 @@ static void ssh2_rportfwd_globreq_response(struct ssh2_connection_state *s,
 {
     PacketProtocolLayer *ppl = &s->ppl; /* for ppl_logevent */
     struct ssh_rportfwd *rpf = (struct ssh_rportfwd *)ctx;
+    if (!rpf)
+        return; /* Cancelled while waiting for the server. */
 
     if (pktin->type == SSH2_MSG_REQUEST_SUCCESS) {
+        portfwdmgr_acknowledge(rpf->pfr);
         ppl_logevent("Remote port forwarding from %s enabled",
                      rpf->log_description);
     } else {
@@ -293,6 +296,8 @@ void ssh2_rportfwd_remove(ConnectionLayer *cl, struct ssh_rportfwd *rpf)
         pq_push(s->ppl.out_pq, pktout);
     }
 
+    ssh2_forget_global_request_context(
+        s, ssh2_rportfwd_globreq_response, rpf);
     assert(s->rportfwds);
     struct ssh_rportfwd *realpf = del234(s->rportfwds, rpf);
     assert(realpf == rpf);

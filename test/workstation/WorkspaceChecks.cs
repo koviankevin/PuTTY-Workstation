@@ -47,8 +47,15 @@ namespace Workstation {
         int x=(int)el.ActualWidth,y=(int)el.ActualHeight;
         var t=new RenderTargetBitmap(x,y,96,96,PixelFormats.Pbgra32);
         t.Render(el);
-        if(name=="split"&&File.Exists("synthetic.png")){
+        if((name=="split"||name=="terminal"||name=="menu")&&File.Exists("synthetic.png")){
             CapturePane(v.pane,el,t);CapturePane(v.side,el,t);
+            if(name=="menu"&&v.popup!=null){
+                var popup=v.popup;
+                var layer=new DrawingVisual();
+                var origin=el.PointFromScreen(popup.PointToScreen(new Point()));
+                using(var draw=layer.RenderOpen())draw.DrawRectangle(new VisualBrush(popup),null,new Rect(origin,popup.RenderSize));
+                t.Render(layer);
+            }
         }
         var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(t));
         using(var output=File.Create(name+".png"))enc.Save(output);
@@ -223,6 +230,45 @@ namespace Workstation {
         Until(()=>!t.Files.Busy,"expire tracked image over SFTP");
         Check(t.Log[0].Contains("已清理"),"only tracked temporary image removed");
     }
+    static void FocusChecks(Workspace a,Session t){
+        var ports=File.ReadAllLines("ports");
+        var local=new Tunnel(false,ports[0],"127.0.0.1","18443");
+        var reverse=new Tunnel(true,"19091","127.0.0.1",ports[1]);
+        var denied=new Tunnel(true,"19092","127.0.0.1",ports[1]);
+        Check(local.Apply(t,'+')==1,"open loopback IPv4 listener");
+        bool failed=false;try{local.Apply(t,'+');}catch(IOException){failed=true;}
+        Check(failed,"duplicate forwarding refused");
+        var pending=new Tunnel(true,"19093","127.0.0.1",ports[1]);
+        Check(pending.Apply(t,'+')==2&&pending.Apply(t,'?')==2,"delayed remote request");
+        Check(pending.Apply(t,'-')==0&&pending.Apply(t,'?')==0,"cancel before server reply");
+        File.WriteAllText("cancel-sent","ok");
+        Check(reverse.Apply(t,'+')==2,"remote forward request pending");
+        Until(()=>reverse.Apply(t,'?')==1,"server confirmed reverse forward");
+        Check(denied.Apply(t,'+')==2,"request unapproved port on fixture");
+        Until(()=>denied.Apply(t,'?')==0,"server refusal cleared remote rule");
+        t.Tunnels.Add(local);t.Tunnels.Add(reverse);
+        DialogCheck(a,()=>a.Tunnels(t),"forwarding");
+        File.WriteAllText("listening","ok");
+        Until(()=>File.Exists("sent"),"forwarded traffic through SSH");
+        Check(local.Apply(t,'-')==0&&reverse.Apply(t,'-')==0,"stop both listeners without closing session");
+        t.Tunnels.Clear();
+        Check(GuiArguments(t.Target).EndsWith(" -l fixture -- 127.0.0.1")&&GuiArguments(t.Target).Contains("ssh -X "),"WSLg SSH launch parameters");
+        Sftp.Run(t.Engine,Sftp.Put,"./preview.png","preview.png");
+        var item=Sftp.Run(t.Engine,Sftp.List,".",null).Single(x=>x.Name=="preview.png");
+        var frame=FetchPreview(t,item,"./preview.png");
+        Check(frame.PixelWidth==267&&frame.PixelHeight==194&&frame.IsFrozen,"decode SFTP PNG from memory");
+        bool shown=false;
+        var watcher=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+        watcher.Tick+=delegate{
+            var d=Application.Current.Windows.Cast<Window>().FirstOrDefault(x=>x.IsVisible&&x.Title.StartsWith("圖片預覽"));
+            if(d==null)return;
+            watcher.Stop();shown=true;d.Close();
+        };
+        watcher.Start();a.PreviewFile(t,item);
+        Until(()=>shown&&!t.Files.Busy,"remote preview dialog opens and closes");
+        item.Size=33554433;failed=false;try{FetchPreview(t,item,"./preview.png");}catch(IOException){failed=true;}
+        Check(failed,"preview size bound");
+    }
     static void ExtraChecks(Workspace a,Session t){
         Check(Consent.Available(),"Windows Hello interop factory available (no verification request)");
         DialogCheck(a,a.ChooseTab,"tabs");
@@ -298,10 +344,11 @@ namespace Workstation {
             a.draft.Group="平台工程";a.draft.Favorite=true;a.draft.Accent=1;
             a.draft.Snippets="pwd\nls -la";a.draft.Launch=5;a.SaveSite();
             a.Edit(null);a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
-            a.Field("Alias").Text="Build Server";a.Field("Port").Text=args[2];a.draft.Group="開發環境";a.draft.Accent=2;a.SaveSite();
+            a.Field("Alias").Text="Build Server";a.Field("Port").Text=args[2];a.draft.Group="開發環境";a.draft.Accent=2;a.draft.LegacyArrows=true;a.SaveSite();
             Check(db.All.Count==2,"save two profiles");
             var loaded=new Catalog(dir);loaded.Load();
             Check(loaded.All.Count==2&&loaded.All[0].Launch==5&&loaded.All[1].Paste==1,"reload profiles and independent preferences");
+            Check(!loaded.All[0].LegacyArrows&&loaded.All[1].LegacyArrows,"per-site legacy arrow opt-out saved");
             a.Field("Search").Text="bUiLd";
             Check(a.Text("Count").Text=="1","site filter");
             a.Field("Search").Clear();a.Edit(db.All[0]);
@@ -319,11 +366,25 @@ namespace Workstation {
             File.WriteAllText("pid1",first.Engine.Id.ToString());
             Until(()=>first.Docked && File.Exists("ready1"),"first SSH tab docked");
             Check(!a.RailOpen&&a.Get<System.Windows.Controls.ColumnDefinition>("RailCol").ActualWidth==0,"first connection frees sidebar space");
+            Pump(250);
+            Check(!a.Get<System.Windows.Controls.Border>("HeaderBar").IsVisible&&!a.Get<System.Windows.Controls.Border>("FooterBar").IsVisible&&
+                  Math.Abs(a.pane.ActualHeight-((FrameworkElement)a.w.Content).ActualHeight)<1,"terminal uses full client height");
+            if(pictures)Snapshot(a,"terminal");
+            Stroke(first,37,0x14b,false,true);
+            Stroke(first,'P',25,true,true);
+            Until(()=>a.popup!=null&&a.popup.IsOpen,"native Ctrl+Shift+P opens management");
+            if(pictures)Snapshot(a,"menu");
+            a.popup.IsOpen=false;Pump(200);
+            Check(a.popup==null&&!a.RailOpen,"close menu keeps full terminal");
+            SendMessage(new System.Windows.Interop.WindowInteropHelper(a.w).Handle,0x112,(IntPtr)ManagementCommand,IntPtr.Zero);
+            Until(()=>a.popup!=null&&a.popup.IsOpen,"title bar management entry");
+            a.popup.IsOpen=false;Pump(200);
             Stroke(first,'B',48,true,true);Pump(250);
             Check(a.RailOpen&&a.Get<System.Windows.Controls.ColumnDefinition>("RailCol").ActualWidth==248,"Ctrl+Shift+B shows connection sidebar");
             a.Open(db.All[1]);Session second=a.active;
             File.WriteAllText("pid2",second.Engine.Id.ToString());
             Until(()=>second.Docked && File.Exists("ready2"),"second SSH tab docked");
+            Stroke(second,37,0x14b,false,true);
             Stroke(second,9,15,true);Check(a.active==first&&a.RailOpen,"terminal Ctrl+Tab preserves sidebar choice");
             a.Btn("Rail").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Pump(250);Check(!a.RailOpen&&a.Text("RailLabel").Text=="連線","collapse via toolbar and retain reopen control");
@@ -387,6 +448,7 @@ namespace Workstation {
             Snapshot(a,"split");
             if(!pictures)StreamingChecks(a,first);
             ExtraChecks(a,first);
+            FocusChecks(a,first);
             a.Select(second);
             Check(!a.Get<System.Windows.Controls.Border>("Browser").IsVisible,"isolate browser between panes");
             a.Select(first);a.ToggleFiles(false);

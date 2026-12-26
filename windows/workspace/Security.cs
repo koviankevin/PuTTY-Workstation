@@ -208,6 +208,7 @@ namespace Workstation {
         if(locked)return;
         if(!options.Hello){owner.Warn("請先在「工作台設定」驗證並開啟 Windows Hello。");return;}
         locked=true;
+        foreach(var v in windows)if(v.popup!=null)v.popup.IsOpen=false;
         var hidden=Application.Current.Windows.Cast<Window>().Where(win=>win.IsVisible).ToArray();
         foreach(var win in hidden){
             if(win.Content is UIElement)((UIElement)win.Content).Visibility=Visibility.Hidden;

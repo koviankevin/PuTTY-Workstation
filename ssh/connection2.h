@@ -56,6 +56,8 @@ struct ssh2_connection_state {
 
 typedef void (*gr_handler_fn_t)(struct ssh2_connection_state *s,
                                 PktIn *pktin, void *ctx);
+void ssh2_forget_global_request_context(
+    struct ssh2_connection_state *s, gr_handler_fn_t handler, void *ctx);
 void ssh2_queue_global_request_handler(
     struct ssh2_connection_state *s, gr_handler_fn_t handler, void *ctx);
 

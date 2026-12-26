@@ -682,6 +682,7 @@ static void pfd_open_failure(Channel *chan, const char *errtext)
 
 struct PortFwdRecord {
     enum { DESTROY, KEEP, CREATE } status;
+    bool live, confirmed;
     int type;
     unsigned sport, dport;
     char *saddr, *daddr;
@@ -758,6 +759,72 @@ void portfwdmgr_close(PortFwdManager *mgr, PortFwdRecord *pfr)
         pfr_free(pfr);
 }
 
+void portfwdmgr_acknowledge(PortFwdRecord *pfr)
+{
+    if (pfr)
+        pfr->confirmed = true;
+}
+
+/* Short-lived tab rules. Only the connection's existing manager owns
+ * these records. No rule is copied to Conf or restored on a new login.
+ * 0 = absent, 1 = listening, 2 = waiting for SSH confirmation. */
+int portfwdmgr_live(PortFwdManager *mgr, char action, char kind,
+                    unsigned port, const char *target, unsigned dest)
+{
+    if (!mgr->conf || (kind != 'L' && kind != 'R'))
+        return -1;
+    PortFwdRecord *p;
+    for (int i = 0; (p = index234(mgr->forwardings, i)) != NULL; i++) {
+        if (p->type != kind || p->sport != port)
+            continue;
+        if (!p->live || action == '+' || p->dport != dest ||
+            strcmp(p->daddr, target))
+            return -1;
+        if (action == '?')
+            return kind == 'R' && !p->confirmed ? 2 : 1;
+        if (action != '-')
+            return -1;
+        if (p->remote)
+            ssh_rportfwd_remove(mgr->cl, p->remote);
+        portfwdmgr_close(mgr, p);
+        return 0;
+    }
+    if (action != '+')
+        return 0;
+    if (count234(mgr->forwardings) >= 32)
+        return -1;
+    p = snew(PortFwdRecord);
+    memset(p, 0, sizeof(*p));
+    p->saddr = dupstr("127.0.0.1");
+    p->sport = port;
+    p->daddr = dupstr(target);
+    p->dport = dest;
+    p->status = KEEP;
+    p->type = kind;
+    p->live = true;
+    p->addressfamily = ADDRTYPE_IPV4;
+    if (add234(mgr->forwardings, p) != p) {
+        pfr_free(p);
+        return -1;
+    }
+    if (kind == 'L') {
+        char *err = pfl_listen(target, dest, p->saddr, port, mgr->cl,
+                               mgr->conf, &p->local, ADDRTYPE_IPV4);
+        if (!err)
+            return 1;
+        sfree(err);
+    } else {
+        char *desc = dupprintf("127.0.0.1:%u", port);
+        p->remote = ssh_rportfwd_alloc(mgr->cl, p->saddr, port, target,
+                                       dest, ADDRTYPE_IPV4, desc, p, NULL);
+        sfree(desc);
+        if (p->remote)
+            return 2;
+    }
+    portfwdmgr_close(mgr, p);
+    return -1;
+}
+
 void portfwdmgr_close_all(PortFwdManager *mgr)
 {
     PortFwdRecord *pfr;
@@ -793,7 +860,7 @@ void portfwdmgr_config(PortFwdManager *mgr, Conf *conf)
      * they were before.
      */
     for (i = 0; (pfr = index234(mgr->forwardings, i)) != NULL; i++)
-        pfr->status = DESTROY;
+        pfr->status = pfr->live ? KEEP : DESTROY;
 
     for (val = conf_get_str_strs(conf, CONF_portfwd, NULL, &key);
          val != NULL;
@@ -868,6 +935,7 @@ void portfwdmgr_config(PortFwdManager *mgr, Conf *conf)
         if (sport && dport) {
             /* Set up a description of the source port. */
             pfr = snew(PortFwdRecord);
+            memset(pfr, 0, sizeof(*pfr));
             pfr->type = type;
             pfr->saddr = saddr;
             pfr->sserv = sserv ? dupstr(sports) : NULL;
@@ -1049,6 +1117,7 @@ bool portfwdmgr_listen(PortFwdManager *mgr, const char *host, int port,
     PortFwdRecord *pfr;
 
     pfr = snew(PortFwdRecord);
+    memset(pfr, 0, sizeof(*pfr));
     pfr->type = 'L';
     pfr->saddr = host ? dupstr(host) : NULL;
     pfr->daddr = keyhost ? dupstr(keyhost) : NULL;

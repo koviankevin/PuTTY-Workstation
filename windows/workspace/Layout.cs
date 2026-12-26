@@ -30,6 +30,7 @@ namespace Workstation {
     bool? railChoice;
     bool RailOpen {get{return Get<Border>("Connections").Visibility==Visibility.Visible;}}
     void SetRail(bool open){
+        Get<Border>("HeaderBar").Visibility=Get<Border>("FooterBar").Visibility=Vis(open||active==null);
         Get<ColumnDefinition>("RailCol").Width=new GridLength(open?248:0);
         Get<Border>("Connections").Visibility=Vis(open);
         Text("RailLabel").Text=open?"收起":"連線";
@@ -101,7 +102,7 @@ namespace Workstation {
         foreach(var slot in new[]{pane,side}){
             var t=slot.Active;
             var btn=Btn(slot==pane?"FirstTitle":"SecondTitle");
-            btn.Content=Label((active==t?"●   ":"○   ")+t.Target.Name+"   ·   "+t.Target.Endpoint,active==t?"#75E7C7":"#A7BBD2",12);
+            btn.Content=Label((active==t?"●   ":"○   ")+Tag(t.Target)+"   ·   "+t.Target.Endpoint,t.Target.Production?"#FF948A":active==t?"#75E7C7":"#A7BBD2",12);
             btn.Background=ColorOf(active==t?"#1B3437":"#1A2535");btn.ToolTip=t.Target.Endpoint;
         }
     }

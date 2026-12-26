@@ -7588,10 +7588,12 @@ int format_arrow_key(char *buf, Terminal *term, int xkey,
             break;
         }
 
-        if (app_flg)
-            p += sprintf(p, "\x1BO%c", xkey);
-        else if (bitmap)
+        /* SS3 has no modifier field. Keep it for unmodified DECCKM
+         * arrows only, or Shift+Left is indistinguishable from Left. */
+        if (bitmap)
             p += sprintf(p, "\x1B[1;%d%c", bitmap, xkey);
+        else if (app_flg)
+            p += sprintf(p, "\x1BO%c", xkey);
         else
             p += sprintf(p, "\x1B[%c", xkey);
     }

@@ -5,7 +5,7 @@
 ```powershell
 cmake -S . -B qa/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release
 cmake --build qa/build --target putty
-& ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./compact/PuTTY-Workstation
+& ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./focus/PuTTY-Workstation
 ```
 
 ## 本機回歸測試
@@ -18,10 +18,13 @@ cmake --build qa/build --target workstation_fixture
 & ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./qa/ui -TestBuild
 & ./windows/workspace/Build.ps1 -Core ./qa/build/QA-test.exe -Output ./qa/ui-fixture -TestBuild
 python test/workstation/windows/site_test.py
+python test/workstation/windows/arrow_test.py
 python test/workstation/windows/transfer_test.py
 python test/workstation/windows/workspace_test.py
 python test/workstation/windows/workspace_test.py --images
 ```
+
+方向鍵測試核對一般及應用程式游標模式。另可在已安裝 tmux 的 Ubuntu 執行 `python3 test/workstation/windows/tmux_arrow_test.py`。它使用獨立的臨時 socket 與空白設定重播按鍵，不會連入現有工作階段。工作區測試另會檢查本機及遠端 TCP 轉送的建立、取消與資料收發，並用合成的 PNG 檔驗證 SFTP 圖片預覽。
 
 一般分頁測試使用原生正式核心及含測試入口的工作台，並另外開啟、關閉實際套件。圖片測試專用的 `QA-test.exe` 在編譯時以合成圖取代剪貼簿讀取 API，使用原本的按鍵、PNG、WIC、SSH 與 SFTP 程式碼。這個目標不會由正常建置自動產生，也不隨套件配送。測試截圖與測試用 XML 位於 `qa/run-*`。真實桌面擷取、IME、跨螢幕 DPI 和公司環境須另外實測。
 

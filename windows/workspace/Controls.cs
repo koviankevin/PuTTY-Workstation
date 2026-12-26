@@ -123,7 +123,10 @@ namespace Workstation {
         var theme=Choice(style,"終端配色",new[]{"午夜藍","白晝","綠磷光","暖琥珀"},s.Theme);
         var fade=new Slider{Minimum=70,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=s.Opacity};
         Add(style,"視窗不透明度  ·  70% 至 100%",fade);
-        var keys=Page("指令與快捷鍵","每行一個常用指令。按 Ctrl + Shift + 1 到 6 可預覽並填入，不替你送出 Enter。請勿儲存密碼。");
+        var keys=Page("指令與快捷鍵","終端中按 Ctrl + Shift + P 叫出管理選單，按 Esc 返回。");
+        var arrows=Choice(keys,"Shift／Ctrl／Alt ＋ 方向鍵",new[]{"xterm-style bitmap  ·  Codex、tmux","PuTTY 傳統模式  ·  Ctrl 切換游標模式"},s.LegacyArrows?1:0);
+        keys.Children.Add(Info("預設保留 Shift ＋ ← 等組合鍵。傳統模式下，Shift ＋ ← 與 ← 相同。"));
+        keys.Children.Add(Info("Ctrl + Shift + 1 到 6 可預覽並填入常用指令，不自動送出。請勿儲存密碼。"));
         var snippets=Input(keys,"常用指令  ·  最多六行",s.Snippets,12000);
         snippets.Height=164;snippets.AcceptsReturn=true;snippets.FontFamily=new FontFamily("Consolas");snippets.TextWrapping=TextWrapping.NoWrap;
         var find=Flag(keys,"將 Ctrl + F 改為搜尋終端  ·  預設 Ctrl + Shift + F",s.CtrlFind);
@@ -141,7 +144,7 @@ namespace Workstation {
             s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
             s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;
             s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
-            s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
+            s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
             s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
             try{s.CheckExtras();}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
             s.Paste=paste.SelectedIndex;s.Launch=launch.SelectedIndex;draft=s;

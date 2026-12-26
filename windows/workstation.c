@@ -79,6 +79,10 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         file_channel_resume(stream, body, disabled || op != WS_NEXT || path != 0);
     } else if (op == WS_NEXT || op == WS_ABORT) {
         file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
+    } else if (op == WS_FORWARD && !disabled) {
+        int rc = ssh_workspace_forward(wgs->backend, make_ptrlen(r->u+9,path), body);
+        unsigned char state = (unsigned char)rc;
+        file_result(b, rc < 0 ? WS_FAILED : WS_OK, make_ptrlen(&state,1), NULL);
     } else if (op == WS_HISTORY) {
         int dest = WS_HISTORY_CLIP;
         wgs->ws_history = strbuf_new_nm();

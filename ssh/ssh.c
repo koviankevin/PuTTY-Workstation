@@ -1350,6 +1350,31 @@ static ConnectionLayer *workspace_connection(Backend *be)
     return ssh->cl;
 }
 
+/* Private GUI pipe. The bind address is not part of the request. */
+int ssh_workspace_forward(Backend *be, ptrlen path, ptrlen body)
+{
+    ConnectionLayer *cl = workspace_connection(be);
+    if (!cl || !path.len || path.len > 253 || body.len != 12)
+        return -1;
+    char spec[13], target[254];
+    memcpy(spec, body.ptr, 12);
+    spec[12] = '\0';
+    memcpy(target, path.ptr, path.len);
+    target[path.len] = '\0';
+    if (!(spec[0] == '+' || spec[0] == '-' || spec[0] == '?') ||
+        !(spec[1] == 'L' || spec[1] == 'R') ||
+        strspn(spec+2, "0123456789") != 10 ||
+        strspn(target, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+               "0123456789._-") != path.len)
+        return -1;
+    unsigned destination = atoi(spec+7);
+    spec[7] = '\0';
+    unsigned source = atoi(spec+2);
+    if (!source || source > 65535 || !destination || destination > 65535)
+        return -1;
+    return ssh2_live_forward(cl, spec[0], spec[1], source, target, destination);
+}
+
 bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
                         FileResult done, void *ctx)
 {

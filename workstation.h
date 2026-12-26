@@ -9,7 +9,8 @@ enum { WS_SHELL, WS_TMUX, WS_HERDR, WS_CODEX, WS_TMUX_HERDR, WS_TMUX_CODEX };
 #define WS_FRAME_BYTES (256u * 1024u)
 #define WS_DIRECTORY_BYTES (4096u * (4096u + 16u))
 enum { WS_LIST = 1, WS_GET, WS_PUT, WS_NEXT, WS_ABORT, WS_MKDIR, WS_CLEAN, WS_PASTE_TEXT,
-       WS_INSPECT, WS_HISTORY, WS_PREVIEW, WS_SESSIONS };
+       WS_INSPECT, WS_HISTORY, WS_PREVIEW, WS_SESSIONS, WS_FORWARD };
+int ssh_workspace_forward(Backend *, ptrlen, ptrlen);
 enum { WS_OK, WS_UNAVAILABLE, WS_DENIED, WS_LIMIT, WS_FAILED, WS_TIMEOUT, WS_MORE };
 typedef void (*FileResult)(void *, unsigned, ptrlen, void *continuation);
 void file_channel_start(ConnectionLayer *, unsigned, ptrlen, ptrlen, FileResult, void *);

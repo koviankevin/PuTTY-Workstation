@@ -187,6 +187,15 @@ void ssh2_queue_global_request_handler(
     s->globreq_tail = ogr;
 }
 
+/* A cancelled request still needs its slot in the ordered reply queue. */
+void ssh2_forget_global_request_context(
+    struct ssh2_connection_state *s, gr_handler_fn_t handler, void *ctx)
+{
+    for (struct outstanding_global_request *q = s->globreq_head; q; q = q->next)
+        if (q->handler == handler && q->ctx == ctx)
+            q->ctx = NULL;
+}
+
 static int ssh2_channelcmp(void *av, void *bv)
 {
     const struct ssh2_channel *a = (const struct ssh2_channel *) av;
@@ -311,6 +320,11 @@ static void ssh2_connection_free(PacketProtocolLayer *ppl)
         while ((rpf = delpos234(s->rportfwds, 0)) != NULL)
             free_rportfwd(rpf);
         freetree234(s->rportfwds);
+    }
+    while (s->globreq_head) {
+        struct outstanding_global_request *q = s->globreq_head;
+        s->globreq_head = q->next;
+        sfree(q);
     }
     portfwdmgr_free(s->portfwdmgr);
 
@@ -1747,6 +1761,18 @@ static void ssh2_got_user_input(ConnectionLayer *cl)
         sshfwd_write(s->mainchan_sc, data.ptr, data.len);
         bufchain_consume(s->user_input, data.len);
     }
+}
+
+int ssh2_live_forward(ConnectionLayer *cl, char action, char kind,
+                      unsigned port, const char *target, unsigned dest)
+{
+    if (cl->vt != &ssh2_connlayer_vtable)
+        return -1;
+    struct ssh2_connection_state *s =
+        container_of(cl, struct ssh2_connection_state, cl);
+    if (!s->portfwdmgr_configured || !s->portfwdmgr)
+        return -1;
+    return portfwdmgr_live(s->portfwdmgr, action, kind, port, target, dest);
 }
 
 static void ssh2_connection_reconfigure(PacketProtocolLayer *ppl, Conf *conf)

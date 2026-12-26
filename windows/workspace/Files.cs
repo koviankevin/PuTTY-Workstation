@@ -233,17 +233,26 @@ namespace Workstation {
         ActionOn("Up",delegate{if(active!=null)Request(active,Sftp.List,Sftp.Parent(active.Files.Directory),null);});
         ActionOn("Send",Upload);
         ActionOn("Receive",Download);
+        ActionOn("PreviewFile",delegate{if(active!=null)PreviewFile(active,Chosen);});
         Field("Remote").KeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;Browse();}};
-        Entries.SelectionChanged+=delegate{Btn("Receive").IsEnabled=Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Special&&active!=null&&!active.Files.Busy;};
+        Entries.SelectionChanged+=delegate{
+            Btn("PreviewFile").Visibility=Vis(Entries.SelectedItems.Count==1&&Viewable(Chosen)&&active!=null&&!active.Files.Busy);
+            Btn("Receive").IsEnabled=Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Special&&active!=null&&!active.Files.Busy;};
         Entries.MouseDoubleClick+=delegate(object o,MouseButtonEventArgs e){
             var row=ItemsControl.ContainerFromElement(Entries,e.OriginalSource as DependencyObject) as ListBoxItem;
             if(row!=null&&row.IsSelected)EnterEntry();
         };
-        Entries.KeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;EnterEntry();}};
+        Entries.PreviewKeyDown+=delegate(object o,KeyEventArgs e){
+            if(e.Key==Key.Space&&Entries.SelectedItems.Count==1&&active!=null&&Viewable(Chosen)){
+                e.Handled=true;PreviewFile(active,Chosen);return;
+            }
+            if(e.Key==Key.Enter){e.Handled=true;EnterEntry();}
+        };
     }
     void EnterEntry(){
         var entry=Chosen;
         if(entry==null||active==null)return;
+        if(Viewable(entry)){PreviewFile(active,entry);return;}
         if(!entry.Folder){Download();return;}
         try{Request(active,Sftp.List,Sftp.Join(active.Files.Directory,entry.Name),null);}
         catch(Exception e){Warn(e.Message);}
@@ -293,7 +302,7 @@ namespace Workstation {
     }
     void Download(){
         var t=active;var entry=Chosen;
-        if(entry==null||entry.Folder||t==null||t.Files.Busy)return;
+        if(entry==null||t==null||t.Files.Busy)return;
         if(entry.Folder){DownloadFolder(t,entry);return;}
         if(entry.Special){Warn("不下載連結或特殊檔案。");return;}
         string file=RemoteDrag.ValidName(entry.Name)?entry.Name:"download.bin";

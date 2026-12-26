@@ -12,7 +12,7 @@ namespace Workstation {
  public class Site {
     public string Name, Host, User;
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
-    public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind;
+    public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
     public int Accent, Font, TextSize=12, Theme, Opacity=100, Expire;
     [XmlIgnore] public string Attach;
     public int Port = 22, Paste = 1, Launch;

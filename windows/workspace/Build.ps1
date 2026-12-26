@@ -25,7 +25,7 @@ try {
         $options+='/define:TEST_BUILD'
         $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')
     }
-    & "$framework\csc.exe" @options $stamp "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs" "$PSScriptRoot\Layout.cs" "$PSScriptRoot\Files.cs" "$PSScriptRoot\FileDrag.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Folders.cs" "$PSScriptRoot\Security.cs"
+    & "$framework\csc.exe" @options $stamp "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs" "$PSScriptRoot\Layout.cs" "$PSScriptRoot\Files.cs" "$PSScriptRoot\FileDrag.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Folders.cs" "$PSScriptRoot\Security.cs" "$PSScriptRoot\Extras.cs"
     if($LASTEXITCODE -ne 0){throw 'Workspace compilation failed'}
     Copy-Item -LiteralPath "$PSScriptRoot\..\..\LICENCE" -Destination $dest -Force
     Get-FileHash -LiteralPath $exe,$coreOut | Select-Object Hash,Path

@@ -54,6 +54,8 @@ static void configure_tab(Conf *conf)
     conf_set_bool(conf, CONF_no_remote_resize, true);
     conf_set_bool(conf, CONF_no_remote_wintitle, true);
     conf_set_bool(conf, CONF_sunken_edge, false);
+    conf_set_int(conf, CONF_sharrow_type, ws_pref("PW_LEGACY_ARROWS", 0, 1)
+                 ? SHARROW_APPLICATION : SHARROW_BITMAP);
     conf_set_str(conf, CONF_line_codepage, "UTF-8");
     conf_set_int(conf, CONF_window_border, 10);
     conf_set_bool(conf, CONF_tryagent, ws_pref("PW_AGENT", 1, 1) != 0);

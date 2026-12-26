@@ -27,13 +27,61 @@ namespace Workstation {
         if(value==100)ApplyStyle(h,-20,WindowStyle(h,-20)&~0x80000);
         currentFade=value;
     }
+    const int ManagementCommand=0x6A00;
+    [DllImport("user32.dll")] static extern IntPtr GetSystemMenu(IntPtr hwnd,bool revert);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool AppendMenu(IntPtr menu,uint flags,UIntPtr id,string text);
+    static void InitSystemMenu(IntPtr hwnd){
+        var system=GetSystemMenu(hwnd,false);
+        if(system==IntPtr.Zero)return;
+        AppendMenu(system,0x800,UIntPtr.Zero,null);
+        AppendMenu(system,0,new UIntPtr(ManagementCommand),"工作台選單    Ctrl+Shift+P");
+    }
+    ContextMenu popup;
+    void ShowPopup(ContextMenu menu,Session t){
+        if(popup!=null)popup.IsOpen=false;
+        popup=menu;
+        menu.PlacementTarget=w;
+        menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Relative;
+        menu.HorizontalOffset=10;menu.VerticalOffset=8;
+        menu.Closed+=delegate{
+            if(popup==menu)popup=null;
+            w.Dispatcher.BeginInvoke(new Action(delegate{
+                if(popup==null&&!locked&&w.IsActive&&active==t&&tabs.Contains(t)&&!closing)Slot(t).Refocus();
+            }),System.Windows.Threading.DispatcherPriority.Background);
+        };
+        menu.IsOpen=true;
+    }
+    void QuickMenu(){
+        if(locked||closing)return;
+        var t=active;
+        if(t==null){Btn("More").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+        if(Blocked(t))return;
+        var menu=new ContextMenu();
+        Menu(menu,"新增連線    Ctrl+Shift+T",()=>Edit(null));
+        Menu(menu,"所有分頁…    Ctrl+Tab",ChooseTab);
+        Menu(menu,RailOpen?"收起管理介面    Ctrl+Shift+B":"顯示分頁和連線欄    Ctrl+Shift+B",ToggleRail);
+        menu.Items.Add(new Separator());
+        Menu(menu,t.Files.Open?"關閉 SFTP":"SFTP 檔案總管",()=>{if(t==active)ToggleFiles(!t.Files.Open);});
+        Menu(menu,"連接埠轉送    Port forwarding",()=>Tunnels(t));
+        Menu(menu,"Linux 圖形視窗    WSLg",()=>LinuxGui(t));
+        Menu(menu,"搜尋終端    Ctrl+Shift+F",()=>SearchOutput(t));
+        Menu(menu,"分割、tmux 與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
+        Menu(menu,"視窗與工作區…",()=>w.Dispatcher.BeginInvoke(new Action(delegate{if(!locked&&active==t)ShowPopup(Options(null),t);})));
+        menu.Items.Add(new Separator());
+        Menu(menu,"工作台設定…",Preferences);
+        Menu(menu,"關閉分頁    Ctrl+Shift+W",()=>RequestClose(t));
+        ShowPopup(menu,t);
+    }
     void ToolMenu(){
+        if(locked||closing)return;
         var t=active;if(t==null)return;
         var menu=new ContextMenu();
         Menu(menu,"搜尋終端    Ctrl+Shift+F",()=>SearchOutput(t));
         Menu(menu,"左右分割／合併",()=>Divide(false));
         Menu(menu,"上下分割／合併",()=>Divide(true));
         menu.Items.Add(new Separator());
+        Menu(menu,"連接埠轉送…",()=>Tunnels(t));
+        Menu(menu,"Linux 圖形視窗…",()=>LinuxGui(t));
         Menu(menu,"tmux 工作階段…",()=>Inspect(t,true));
         Menu(menu,"主機資源監控…",()=>Inspect(t,false));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
@@ -49,6 +97,7 @@ namespace Workstation {
             if(site!=null)Edit(site);else{Edit(t.Target.Copy());editing=null;EditorMode();}
             if(active==null)Advanced();
         });
+        if(!Btn("Toolbox").IsVisible){ShowPopup(menu,t);return;}
         menu.PlacementTarget=Btn("Toolbox");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
     }
     const string BellSuffix=@" ; printf '\a'";
@@ -66,7 +115,7 @@ namespace Workstation {
     }
     void TabEvent(Session t,int kind){
         if(kind==1||kind==2){
-            t.Epoch++;t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
+            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             if(kind==2){t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){

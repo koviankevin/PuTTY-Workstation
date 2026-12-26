@@ -149,4 +149,12 @@ Makefile
 /build/
 /qa/
 /preview/
+/next/
+/stream/
+/compact/
+/focus/
+*.pwb
+*.ppk
+*.pfx
+*.p12
 __pycache__/

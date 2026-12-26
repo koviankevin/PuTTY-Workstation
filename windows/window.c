@@ -4568,6 +4568,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             if (cycle || (shift_state == 3 &&
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
                            wParam == 'D' || wParam == 'B' || wParam == 'F' ||
+                           wParam == 'P' ||
                            (wParam >= '1' && wParam <= '6'))) ||
                 (shift_state == 2 && wParam == 'F' &&
                  GetEnvironmentVariableA("PW_FIND", NULL, 0))) {

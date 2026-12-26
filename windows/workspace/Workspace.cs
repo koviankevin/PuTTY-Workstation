@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("0.4.0.0")]
+[assembly:AssemblyVersion("0.4.1.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -94,6 +94,7 @@ namespace Workstation {
         };
         w.SourceInitialized+=delegate{
             var src=(HwndSource)PresentationSource.FromVisual(w);src.AddHook(Hook);
+            InitSystemMenu(src.Handle);
             int dark=1;Terminal.DwmSetWindowAttribute(src.Handle,20,ref dark,4);
         };
         w.PreviewKeyDown+=Keys;
@@ -199,14 +200,16 @@ namespace Workstation {
     }
     void UpdateBar(){
         var s=active==null?null:active.Target;
-        w.Title=(s==null?"":s.Name+"   ·   ")+"PuTTY Workstation   —   "+number;
+        w.Title=s==null?"PuTTY Workstation   —   "+number:
+            (active.Retrying?"[重連中]  ":"")+Tag(s)+(tabs.Count>1?"  ["+(tabs.IndexOf(active)+1)+"/"+tabs.Count+"]":"")+"  —  PuTTY";
         Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?"等待重新連線   ":s.Production?"●   正式機   ":"SSH   •   ")+s.Endpoint;
         Text("Status").Foreground=ColorOf(s!=null&&s.Production?"#FF9184":"#B4C6D9");
         SetFade(s==null?100:s.Opacity);
-        Text("Detail").Text=s==null?tabs.Count+" 個連線分頁   ·   Ctrl + Shift + N  新視窗":
+        Text("Detail").Text=s==null?"連線後按 Ctrl + Shift + P 開啟管理選單":
             (active.Docked?launchOptions[s.Launch]+"   ·   "+imageOptions[s.Paste]:"正在啟動…");
     }
     void RenderTabs() {
+        if(active!=null)UpdateBar();
         var strip=Get<StackPanel>("Tabs");strip.Children.Clear();
         FrameworkElement selected=null;
         foreach(var t in new Session[]{null}.Concat(tabs)) {
@@ -278,7 +281,7 @@ namespace Workstation {
     }
     void Shift(Session t,int d){
         int i=tabs.IndexOf(t);if(i<0||i+d<0||i+d>=tabs.Count)return;
-        tabs.RemoveAt(i);tabs.Insert(i+d,t);RenderTabs();
+        tabs.RemoveAt(i);tabs.Insert(i+d,t);RenderTabs();UpdateBar();
     }
     void Detach(Session t) {
         if(t!=null&&tabs.Contains(t)&&t.Docked&&!Blocked(t))Move(t,OpenWindow());
@@ -321,6 +324,7 @@ namespace Workstation {
     }
     void Command(int key) {
         if(closing||locked)return;
+        if(key=='P'&&active!=null){QuickMenu();return;}
         if(key=='F'&&active!=null){SearchOutput(active);return;}
         if(key>='1'&&key<='6'&&active!=null){Snippet(active,key-'1');return;}
         if(key==1||key==2) {
@@ -337,6 +341,9 @@ namespace Workstation {
             if(source!=null)w.Dispatcher.BeginInvoke(new Action(()=>{if(tabs.Contains(source))TabEvent(source,arg.ToInt32());}));
         }
         if(locked)return IntPtr.Zero;
+        if(msg==0x112&&(arg.ToInt64()&0xFFF0)==ManagementCommand&&!closing){
+            handled=true;w.Dispatcher.BeginInvoke(new Action(QuickMenu));return IntPtr.Zero;
+        }
         if(msg==0x8015 && !closing && active!=null && Split){
             var t=pane.Active.Handle==src?pane.Active:side.Active.Handle==src?side.Active:null;
             if(t!=null&&t!=active&&Terminal.Owns(t)){
@@ -350,14 +357,15 @@ namespace Workstation {
     }
     void Keys(object sender,KeyEventArgs e){
         if(e.Key==Key.Escape&&dragging!=null){ClearDrag();e.Handled=true;return;}
-        if(e.IsRepeat)return;
+        if(e.IsRepeat||locked)return;
+        if(e.Key==Key.Escape&&active!=null&&RailOpen){ToggleRail();e.Handled=true;return;}
         var mod=Keyboard.Modifiers;
         if(mod==ModifierKeys.Control&&e.Key==Key.K){
             SetRail(true);Field("Search").Focus();Field("Search").SelectAll();e.Handled=true;
         } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
             Command(mod==ModifierKeys.Control?1:2);e.Handled=true;
         } else if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&
-            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B)){
+            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P)){
             Command(KeyInterop.VirtualKeyFromKey(e.Key));e.Handled=true;
         }else if(e.Key==Key.Enter&&mod==ModifierKeys.None&&active==null&&e.OriginalSource is TextBox&&e.OriginalSource!=Field("Search")){
             e.Handled=true;ConnectEditor();
