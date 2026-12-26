@@ -47,7 +47,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 3. 確定本機檢查通過後使用 `--publish`。腳本會核對私人儲存庫和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.0.0'
+$tag = 'v1.1.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
 python windows/publish_release.py $tag $zip --publish

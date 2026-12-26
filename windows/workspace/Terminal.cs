@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
@@ -126,6 +127,8 @@ namespace Workstation {
     public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
     public DateTime LastAlert=DateTime.MinValue;
     public bool Retrying,NotifyOnce;
+    internal string ResumeKey;
+    internal readonly List<TmuxWatch> Watches=new List<TmuxWatch>();
     public int Epoch;
     public Process Engine;
     public IntPtr Handle;

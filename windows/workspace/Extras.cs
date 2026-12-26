@@ -170,7 +170,10 @@ namespace Workstation {
         }catch(Exception ex){state.Error=true;state.Note="無法預覽。"+ex.Message;}
         finally{FinishRequest(t);}
         if(src==null||locked||t!=active||!tabs.Contains(t)||epoch!=t.Epoch)return;
-        var d=Sheet("圖片預覽   ·   "+e.Name,840,590);
+        ShowBitmap(w,t,e,src);
+    }
+    void ShowBitmap(Window owner,Session t,RemoteEntry e,BitmapSource src){
+        var d=Sheet("圖片預覽   ·   "+e.Name,840,590);d.Owner=owner;
         var root=Body(d);var footer=Footer(root);
         var caption=Info(e.Name+"    ·    "+src.PixelWidth+" × "+src.PixelHeight+"    ·    "+t.Target.Endpoint);
         DockPanel.SetDock(caption,Dock.Top);root.Children.Add(caption);

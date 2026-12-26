@@ -1422,6 +1422,7 @@ static void term_schedule_vbell(Terminal *term, bool already_started,
  */
 static void power_on(Terminal *term, bool clear)
 {
+    term->workstation_cwd[0] = 0;
     term->alt_x = term->alt_y = 0;
     term->savecurs.x = term->savecurs.y = 0;
     term->alt_savecurs.x = term->alt_savecurs.y = 0;
@@ -3221,6 +3222,13 @@ static void do_osc(Terminal *term)
                 term->win_title_pending = true;
                 term_schedule_update(term);
             }
+            break;
+          case 7:
+            /* OSC 7 is an untrusted hint, never a command or a local file. */
+            term->workstation_cwd[0] = 0;
+            if (term->osc_strlen > 7 && term->osc_strlen < OSC_STR_MAX &&
+                !strncmp(term->osc_string, "file://", 7))
+                memcpy(term->workstation_cwd, term->osc_string, term->osc_strlen + 1);
             break;
           case 4:
             if (term->ldisc && !strcmp(term->osc_string, "?")) {
@@ -6619,7 +6627,7 @@ static void clip_addchar(clip_workbuf *b, wchar_t chr, int attr, truecolour tc)
 }
 
 static void clipme(Terminal *term, pos top, pos bottom, bool rect, bool desel,
-                   const int *clipboards, int n_clipboards)
+                   const int *clipboards, int n_clipboards, bool trim)
 {
     clip_workbuf buf;
     int old_top_x;
@@ -6654,7 +6662,7 @@ static void clipme(Terminal *term, pos top, pos bottom, bool rect, bool desel,
          * newline at the end)...
          */
         if (!(ldata->lattr & LATTR_WRAPPED)) {
-            while (nlpos.x &&
+            while (trim && nlpos.x &&
                    IS_SPACE_CHR(ldata->chars[nlpos.x - 1].chr) &&
                    !ldata->chars[nlpos.x - 1].cc_next &&
                    poslt(top, nlpos))
@@ -6812,6 +6820,20 @@ static void clipme(Terminal *term, pos top, pos bottom, bool rect, bool desel,
     }
 }
 
+/* Use the usual Unicode and wide-cell conversion without changing selection. */
+void term_copy_row(Terminal *term, int y, int columns, int destination)
+{
+    if (y < 0 || y >= term->rows || columns < 1 || columns > term->cols)
+        return;
+    pos start, end;
+    start.y = end.y = y + term->disptop;
+    start.x = 0;
+    end.x = columns;
+    /* Retain the cells after the last filename so a click in blank space
+     * cannot be mistaken for a click on the preceding word. */
+    clipme(term, start, end, true, false, &destination, 1, false);
+}
+
 void term_copyall(Terminal *term, const int *clipboards, int n_clipboards)
 {
     pos top;
@@ -6821,7 +6843,7 @@ void term_copyall(Terminal *term, const int *clipboards, int n_clipboards)
     top.x = 0;
     bottom.y = find_last_nonempty_line(term, screen);
     bottom.x = term->cols;
-    clipme(term, top, bottom, false, true, clipboards, n_clipboards);
+    clipme(term, top, bottom, false, true, clipboards, n_clipboards, true);
 }
 
 static void paste_from_clip_local(void *vterm)
@@ -7501,7 +7523,7 @@ void term_mouse(Terminal *term, Mouse_Button braw, Mouse_Button bcooked,
             clipme(term, term->selstart, term->selend,
                    (term->seltype == RECTANGULAR), false,
                    term->mouse_select_clipboards,
-                   term->n_mouse_select_clipboards);
+                   term->n_mouse_select_clipboards, true);
             term->selstate = SELECTED;
         } else
             term->selstate = NO_SELECTION;

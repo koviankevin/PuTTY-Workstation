@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -187,7 +188,7 @@ namespace Workstation {
     }
     static void DialogCheck(Workspace a,Action show,string name){
         bool found=false;
-        var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(320)};
+        var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(name=="tmux"?1400:320)};
         wait.Tick+=delegate{
             var d=Application.Current.Windows.Cast<Window>().FirstOrDefault(v=>v.IsVisible&&v.Owner==a.w);
             if(d==null)return;
@@ -229,6 +230,88 @@ namespace Workstation {
         a.CleanDue(t);
         Until(()=>!t.Files.Busy,"expire tracked image over SFTP");
         Check(t.Log[0].Contains("已清理"),"only tracked temporary image removed");
+    }
+    static IEnumerable<T> ChildrenOf<T>(DependencyObject root) where T:DependencyObject{
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+            var child=VisualTreeHelper.GetChild(root,i);
+            if(child is T)yield return (T)child;
+            foreach(var next in ChildrenOf<T>(child))yield return next;
+        }
+    }
+    static void HubChecks(Workspace a,Session first,Session second){
+        var hosts=ConnectedTabs();
+        Check(hosts.Length==2&&hosts.Contains(first)&&hosts.Contains(second),"two SSH windows share hub");
+        bool clicked=false,shown=false;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+        timer.Tick+=delegate{
+            var win=Application.Current.Windows.Cast<Window>().FirstOrDefault(v=>v.Title=="tmux 工作台"&&v.IsVisible);
+            if(win==null)return;
+            var buttons=ChildrenOf<Button>(win).Where(b=>b.Tag is TmuxRow).ToList();
+            if(buttons.Count!=2)return;
+            var target=buttons.Single(b=>((TmuxRow)b.Tag).Source==first);
+            var other=(TmuxRow)buttons.Single(b=>((TmuxRow)b.Tag).Source==second).Tag;
+            if(!clicked){
+                clicked=true;
+                target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return;
+            }
+            if(!ChildrenOf<TextBox>(win).Any(box=>box.Text.Contains("preview.png")))return;
+            timer.Stop();
+            shown=other.Name=="analysis"&&other.Destination().Attach=="7.1700000000";
+            Pin(other);
+        };
+        timer.Start();DialogCheck(a,()=>a.ShowTmux(hosts),"tmux");timer.Stop();
+        Check(clicked&&shown&&a.active==first&&!first.Files.Busy,"two host lists, capture without switching, independent pin by host");
+        var row=new TmuxRow{Source=first,Epoch=first.Epoch,Id="7",Created="1700000000"};
+        var frame=ParseFrame(row,Sftp.Operation(first.Engine,14,row.Id));
+        Check(frame.Command=="claude"&&frame.Directory=="/work/demo"&&frame.Pane=="%1","Claude pane command, directory and output");
+        bool bad=false;
+        try{ParseFrame(row,System.Text.Encoding.UTF8.GetBytes("$7|123|%4|bash|/tmp\nother"));}catch(IOException){bad=true;}
+        Check(bad,"reject reused tmux id");
+        Check(AgentName(frame)=="Claude Code"&&AgentName(new PaneSnapshot{Command="node",Text="OpenAI Codex"})=="Codex","identify command or CLI banner");
+        Check(FilePick.Suggest("Read(src/hello.cs:45:2)")=="src/hello.cs"&&FilePick.Suggest("報告.md#L7")=="報告.md","Claude tool and line reference suggestions");
+        var watch=new TmuxWatch();
+        frame.Text="Thinking… (esc to interrupt)";
+        Check(watch.Observe(frame)==null,"watch quiet on initial Claude frame");
+        frame.Text="Do you want to proceed?\n❯ 1. Yes";
+        Check(watch.Observe(frame)=="可能需要確認"&&watch.Observe(frame)==null,"Claude approval transition only once");
+        frame.Command="codex";frame.Text="Working (esc to interrupt)";watch.Observe(frame);
+        frame.Text="Done\n› ";
+        Check(watch.Observe(frame)=="工作可能已完成"&&watch.Observe(frame)==null,"Codex returns to prompt");
+        frame.Text="Ready\n❯ ";watch.Observe(frame);watch.Observe(frame);
+        Check(watch.Observe(frame)=="可能正在等你輸入"&&watch.Observe(frame)==null,"stable input wait debounce");
+        ToggleWatch(first,row,frame);Watching(first,row).Due=DateTime.UtcNow;
+        a.WatchTick(first);Until(()=>!first.Files.Busy,"background watch capture");
+        ToggleWatch(first,row,null);Check(first.Watches.Count==0,"stop watching");
+        var pick=new FilePick{X=71,Y=4,Cols=101,Rows=24};
+        var data=System.Text.Encoding.UTF8.GetBytes("$7|1700000000|1|%1|0|0|50|23|101|23|codex|/a\n$7|1700000000|1|%2|51|0|50|23|101|23|codex|/b c\n");
+        Check(pick.Directories(first.Target,data).Single()=="/b c","select second pane by terminal position");
+        pick.Scrolled=true;
+        Check(!pick.Directories(first.Target,data).Any(),"no tmux guesses in scrollback");
+        Check(FilePick.Token("alpha   '檔案 1.png'  z",11)=="檔案 1.png"&&FilePick.Token("foo   bar",4)=="","quoted UTF-8 ls name and column gap");
+    }
+    static void PickChecks(Workspace a,Session t){
+        Check(ReadText(t,new RemoteEntry{Size=9},"./demo/nested/檔案.txt")=="workspace","read UTF-8 text file over SFTP");
+        bool bad=false;
+        try{ReadText(t,new RemoteEntry{Size=123},"./demo/nested/third.bin");}catch(IOException){bad=true;}
+        Check(bad,"reject binary text preview");
+        bool done=false,shown=false;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(140)};
+        timer.Tick+=delegate{
+            var win=Application.Current.Windows.Cast<Window>().FirstOrDefault(v=>v.IsVisible&&v.Owner==a.w);
+            if(win==null)return;
+            timer.Stop();done=true;shown=win.Title=="圖片預覽   ·   preview.png";
+            File.AppendAllText("results.txt","Picked window "+win.Title+"\r\n");
+            win.Close();
+        };
+        timer.Start();
+        PostMessage(t.Handle,513,(IntPtr)13,(IntPtr)((104<<16)|366));
+        PostMessage(t.Handle,514,(IntPtr)12,(IntPtr)((104<<16)|366));
+        Pump(500);Check(!done&&!t.Files.Busy,"click in trailing whitespace skips last filename");
+        PostMessage(t.Handle,513,(IntPtr)13,(IntPtr)((104<<16)|38));
+        PostMessage(t.Handle,514,(IntPtr)12,(IntPtr)((104<<16)|38));
+        Until(()=>done,"native Ctrl Shift left click");timer.Stop();
+        Check(shown,"native ls click resolves tmux path and displays PNG");
     }
     static void FocusChecks(Workspace a,Session t){
         var ports=File.ReadAllLines("ports");
@@ -307,7 +390,7 @@ namespace Workstation {
         Check(history.Contains("SSH local test"),"read scrollback without clipboard");
         var cpu=Metrics(SafeLines(Sftp.Operation(t.Engine,Sftp.Inspect)));
         Check(cpu.Count==4&&Math.Abs(cpu["CPU"]-60)<.1&&cpu["GPU"]==41&&cpu["記憶體"]==50,"CPU, RAM, GPU and storage via SSH exec");
-        Check(SafeLines(Sftp.Operation(t.Engine,Sftp.Sessions)).Single()=="$7|3|builds","tmux sessions via extra SSH channel");
+        Check(SafeLines(Sftp.Operation(t.Engine,Sftp.Sessions)).Single()=="$7|3|1700000000|builds","tmux sessions via extra SSH channel");
         Sftp.Operation(t.Engine,Sftp.Paste,".","pwd");
         bad=false;try{Sftp.Operation(t.Engine,Sftp.Paste,".","pwd\n");}catch(IOException){bad=true;}
         Check(bad,"single-line snippets and native newline rejection");
@@ -433,6 +516,7 @@ namespace Workstation {
             Workspace b=windows.Last();
             Check(a!=b&&b.active==second&&a.active==first&&second.Docked&&Terminal.Owns(second),"detach without new process");
             Stroke(second,'C',46);
+            HubChecks(a,first,second);
             b.Remember(false);var dual=Saved();
             Check(dual.Count==2&&dual.All(x=>x.Tabs.Count==1),"persist two windows with independent session lists");
             b.Drop(second,a,0);Pump(250);
@@ -451,6 +535,7 @@ namespace Workstation {
             Check(a.side.ActualHeight>100&&a.pane.ActualHeight<a.side.ActualHeight&&a.side.ActualWidth>800,"horizontal splitter sizing");
             a.Drop(second,a,2);Check(a.tabs[0]==first&&a.tabs[1]==second,"drag insertion index moves across neighbor");
             a.Remember(false);var layout=Saved();
+            Check(layout[0].Tabs[1].Attach=="7.1700000000"&&layout[0].Tabs[0].Attach==null,"restore per-tab tmux id and creation time");
             Check(layout.Count==1&&layout[0].Selected==1&&layout[0].First==0&&layout[0].Second==1&&layout[0].Stacked&&Math.Abs(layout[0].Ratio-.4)<.01,"persist split, active tab, order and ratio");
             var safe=File.ReadAllBytes(db.LayoutPath);
             File.WriteAllText(db.LayoutPath,"<!DOCTYPE x [<!ENTITY x 'x'>]><x/>");
@@ -484,6 +569,7 @@ namespace Workstation {
             if(!pictures)StreamingChecks(a,first);
             ExtraChecks(a,first);
             FocusChecks(a,first);
+            PickChecks(a,first);
             a.Select(second);
             Check(!a.Get<System.Windows.Controls.Border>("Browser").IsVisible,"isolate browser between panes");
             a.Select(first);a.ToggleFiles(false);
@@ -508,7 +594,7 @@ namespace Workstation {
             layout=Saved();
             layout[0].Tabs[0].Port=Int32.Parse(args[3]);layout[0].Tabs[1].Port=Int32.Parse(args[4]);
             layout[0].Tabs[0].Paste=2;
-            layout[0].Tabs[1].Attach="7";layout[0].Tabs[1].Retry=!pictures;
+            layout[0].Tabs[1].Retry=!pictures;
             if(pictures){layout[0].Tabs[0].ImageDir="/images";layout[0].Tabs[0].Preview=true;layout[0].Tabs[0].Expire=1;}
             a.ApplyLayouts(layout);
             first=a.tabs[0];second=a.tabs[1];

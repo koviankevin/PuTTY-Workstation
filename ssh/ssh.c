@@ -1381,11 +1381,20 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
     ConnectionLayer *cl = workspace_connection(be);
     if (!cl || !(op == WS_LIST || op == WS_GET || op == WS_PUT ||
                  op == WS_MKDIR || op == WS_CLEAN || op == WS_INSPECT ||
-                 op == WS_SESSIONS) || !path.len || path.len > 4096 ||
+                 op == WS_SESSIONS || op == WS_CAPTURE || op == WS_PANES) ||
+        !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||
         (op == WS_GET && body.len && body.len != 8))
         return false;
+    if (op == WS_CAPTURE) {
+        if (path.len > 10 || body.len)
+            return false;
+        const unsigned char *id = path.ptr;
+        for (size_t i = 0; i < path.len; i++)
+            if (id[i] < '0' || id[i] > '9')
+                return false;
+    }
     file_channel_start(cl, op, path, body, done, ctx);
     return true;
 }

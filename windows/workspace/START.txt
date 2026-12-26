@@ -7,9 +7,12 @@ Ctrl + Shift + P    常用操作，亦可在視窗標題列按右鍵選「工作
 Ctrl + Shift + B    收起或展開分頁、工具列和站台欄。
 Ctrl + Tab          切換連線。
 Ctrl + Shift + F    搜尋終端文字。
+Ctrl + Shift + 左鍵  點 ls 輸出的檔名，以目前 SSH 連線預覽圖片或 UTF-8 文字。
 空白鍵              在 SFTP 選取一張圖片後預覽。按 Esc 關閉。
 
 tmux 要安裝在 SSH 主機上。可在站台的進階設定選擇登入後啟動 tmux。
+從常用操作開啟「tmux 工作台」，點選工作階段預覽，按「還原時接回」後儲存工作區。
+「開啟通知」會定期讀取窗格畫面，推測 Claude Code 或 Codex 是否需要回應。可能誤判，斷線後停止。
 連接埠轉送只在目前的 SSH 連線有效。Linux 圖形視窗另用 Ubuntu / WSLg 登入。
 貼圖上傳成功只會填入遠端路徑，核對後請自行按 Enter。真實 Windows 剪貼簿仍待驗證。
 

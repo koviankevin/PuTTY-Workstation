@@ -24,7 +24,7 @@ namespace Workstation {
     public List<WindowLayout> Windows;
  }
  public class DesktopOptions {
-    public bool Hello;
+    public bool Hello, Resume;
     public int Idle;
     public string Publisher="", Directory="";
  }
@@ -245,6 +245,7 @@ namespace Workstation {
         var idle=Choice(safety,"Windows 閒置後鎖定",new[]{"手動鎖定","5 分鐘","10 分鐘","15 分鐘","30 分鐘"},options.Idle);
         safety.Children.Add(Info("儲存時先驗證裝置是否可用。若要保護整台電腦，請使用 Win + L。這項功能不會加密正在使用的本機設定。"));
         var archive=Page("備份與還原","使用 Windows DPAPI 加密站台、偏好和上次儲存的工作區。需在原 Windows 帳戶和電腦還原。");
+        var resume=Flag(archive,"啟動時詢問是否還原上次工作區與 tmux 工作階段",options.Resume);
         archive.Children.Add(Link("加密備份…",()=>Backup(d,false)));
         archive.Children.Add(Link("從備份還原…",()=>Backup(d,true)));
         archive.Children.Add(Info("備份不包含密碼、PPK 檔案、Windows Hello、更新信任設定或傳統 PuTTY 登錄資料。"));
@@ -262,7 +263,7 @@ namespace Workstation {
         save.Click+=async delegate{
             save.IsEnabled=false;
             try{
-                var choices=new DesktopOptions{Hello=hello.IsChecked==true,Idle=idle.SelectedIndex,
+                var choices=new DesktopOptions{Hello=hello.IsChecked==true,Idle=idle.SelectedIndex,Resume=resume.IsChecked==true,
                     Publisher=pin.Text.Replace(" ",""),Directory=dir.Text.Trim()};
                 if(!choices.Hello&&choices.Idle>0)throw new IOException("自動鎖定需要先啟用 Windows Hello。");
                 if(choices.Publisher!=""&&!Regex.IsMatch(choices.Publisher,@"\A[A-Fa-f0-9]{64}\z"))

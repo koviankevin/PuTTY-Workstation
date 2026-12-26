@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.0.0 · Windows x64 正式版
+# PuTTY Workstation 1.1.0 · Windows x64 正式版
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.0.0/PuTTY-Workstation-1.0.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.1.0/PuTTY-Workstation-1.1.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 請先登入有權讀取此儲存庫的 GitHub 帳號。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
@@ -14,12 +14,34 @@
 
 ![已連線的終端機](screenshots/terminal.png)
 
-**按 Ctrl + Shift + P**，或在視窗標題列按右鍵選「工作台選單」。按 Esc 收起選單。終端內的滑鼠操作保持原有 PuTTY 行為。
+**按 Ctrl + Shift + P**，或在視窗標題列按右鍵選「工作台選單」。按 Esc 收起選單。一般點擊、選字、右鍵和滾輪保留原有 PuTTY 與 tmux 行為。工作台另使用 Ctrl + Shift + 左鍵預覽檔案。
 
 ![常用操作選單](screenshots/menu.png)
 
 - 換連線用 Ctrl + Tab。按 Ctrl + Shift + B 可以叫出分頁、工具列、連線欄與狀態列，再按一次收起。分割時保留兩邊的主機名稱。
 - **Shift + ←** 預設傳出 `ESC [ 1 ; 2 D`，遠端切到應用程式游標模式時仍會保留 Shift。若舊工具需要傳統行為，在「進階設定 → 指令與快捷鍵 → Shift／Ctrl／Alt ＋ 方向鍵」選「PuTTY 傳統模式」，儲存並重新連線。遠端程式和 tmux 仍可自訂按鍵。參考 [PuTTY Keyboard 設定](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-sharrow)。
+
+## tmux 工作台
+
+![跨主機預覽 tmux 工作階段](screenshots/tmux.png)
+
+1. 在不同分頁或視窗連上主機。按 **Ctrl + Shift + P → tmux 工作台**，確認要查詢的連線。每個分頁沿用自己的 SSH 連線，查詢預設 tmux 伺服器，需允許 SSH 命令通道。
+2. 點左側工作階段，右側顯示作用中窗格的文字快照、程式和目錄。按「更新畫面」重新讀取。預覽不會切換遠端窗格或送入按鍵。選取畫面內的檔名後按「預覽檔案」可核對路徑，按「在新分頁接回」會另行登入。
+3. 想在下次還原時接回同一份工作，先點「還原時接回」，再按「儲存工作區」。每個連線分頁可指定一個工作階段，若要同一主機的多個工作階段，請分別開分頁。到「工作台設定 → 備份與還原」可啟用每次啟動程式時的還原詢問。還原會重新登入並比對 tmux 編號與建立時間，失效時顯示提示並回到登入 shell。工作區不會重新啟動已結束的遠端工作。
+
+### Claude Code 和 Codex 提醒
+
+在 tmux 工作台點選工作階段後按「開啟通知」，也可以從常用操作選「本分頁完成與等待通知」。遠端程式仍由你自行啟動。前者約每 5 秒以 SSH 讀取一次作用中窗格，後者讀取該分頁的終端文字。檔案傳輸時會延後，關閉面板後繼續，工作台鎖定時暫停，斷線後停止。可個別關閉或在 tmux 工作台按「停止所有通知」。
+
+程式用目前指令名稱、畫面標題、確認提示、忙碌狀態和輸出變化推測是否需要回應。通知只帶狀態、站台名稱及可辨識的工作階段編號與工具名稱。未連接 AI 服務 API，不會自動批准操作。不同語言、介面、分割窗格和長時間安靜的工作都可能造成漏報或誤報。需要確切的指令結束訊號時可使用下方的響鈴功能。
+
+### 從 ls 或工具輸出預覽檔案
+
+按住 **Ctrl + Shift 再用左鍵點檔名**。支援 PNG、JPEG、GIF、BMP 和 64 KiB 以內的 UTF-8 文字。可辨認同一行內帶引號的空格檔名。選取 `Read(src/main.py:42)` 或含行號的檔案參照時，會先提供可編輯的路徑。
+
+- 在工作台啟動或接回的 tmux 中，依目前的窗格座標和 `pane_current_path` 解析相對路徑。點選絕對路徑或符合單一目錄時可直接預覽。只在主動點擊後讀檔，不會執行輸出中的指令。
+- 手動進入 tmux、捲動記錄、切換目錄、`ls 子目錄`、非標準狀態列與巢狀 SSH 都可能讓畫面對應到不同路徑。程式無法確認時，請核對目錄。可用的提示包括 tmux、shell 的 OSC 7 以及 SFTP 目前目錄。也可按 Ctrl + Shift + P → 預覽檔案，自行填入遠端路徑。
+- 僅透過這條 SSH 連線的 SFTP 讀取，SFTP 必須能列出所在目錄並讀取目標。圖片沿用下方預覽限制。文字以純文字顯示，不執行程式或開啟本機檔案。
 
 ## 第一次連線
 

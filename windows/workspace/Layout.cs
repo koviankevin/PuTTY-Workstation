@@ -12,6 +12,7 @@ using System.Xml.Serialization;
 namespace Workstation {
  public class WindowLayout {
     public List<Site> Tabs=new List<Site>();
+    public List<string> Tmux=new List<string>();
     public int First, Second=-1, Selected;
     public bool Stacked, Rail, Maximized;
     public double Left, Top, Width, Height, Ratio;
@@ -21,7 +22,16 @@ namespace Workstation {
            (Selected!=First && Selected!=Second)||Selected<0||
            !(Ratio>=.1&&Ratio<=.9&&Width>=1&&Width<65536&&Height>=1&&Height<65536&&
              Math.Abs(Top)<131072&&Math.Abs(Left)<131072))throw new InvalidDataException();
-        foreach(var s in Tabs)s.Check();
+        if(Tmux==null||(Tmux.Count!=0&&Tmux.Count!=Tabs.Count))throw new InvalidDataException();
+        for(int i=0;i<Tabs.Count;i++){
+            if(Tmux.Count!=0){
+                var key=Tmux[i];
+                if(!String.IsNullOrEmpty(key)&&!System.Text.RegularExpressions.Regex.IsMatch(key,@"\A[0-9]{1,10}\.[0-9]{1,12}\z"))
+                    throw new InvalidDataException("無效的 tmux 工作階段。");
+                Tabs[i].Attach=String.IsNullOrEmpty(key)?null:key;
+            }
+            Tabs[i].Check();
+        }
     }
  }
  internal partial class Workspace {
@@ -219,6 +229,7 @@ namespace Workstation {
         if(bounds.IsEmpty)bounds=new Rect(w.Left,w.Top,w.ActualWidth,w.ActualHeight);
         return new WindowLayout{
             Tabs=tabs.Select(t=>t.Target.Copy()).ToList(),First=tabs.IndexOf(pane.Active),Second=tabs.IndexOf(side.Active),
+            Tmux=tabs.Select(t=>t.ResumeKey??t.Target.Attach??"").ToList(),
             Selected=tabs.IndexOf(active??pane.Active),Stacked=stacked,Ratio=Ratio(),
             Left=bounds.Left,Top=bounds.Top,Width=bounds.Width,Height=bounds.Height,
             Maximized=w.WindowState==WindowState.Maximized,Rail=Get<ColumnDefinition>("RailCol").Width.Value>0
@@ -252,7 +263,8 @@ namespace Workstation {
     void Restore(){
         try{
             var items=Saved();
-            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint+"   /   "+launchOptions[s.Launch]));
+            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint+"   /   "+
+                (s.Attach==null?launchOptions[s.Launch]:"tmux $"+s.Attach.Split('.')[0])));
             if(!Ask("還原 "+items.Count+" 個視窗並重新登入下列 SSH 連線？\n自動貼圖將改為首次確認。\n\n"+targets))return;
             ApplyLayouts(items);
         }catch(Exception e){Warn("無法完整還原工作區。\n"+e.Message);}

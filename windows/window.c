@@ -917,6 +917,8 @@ static void wgs_cleanup(WinGuiSeat *wgs)
     sfree(wgs->logpal);
     if (wgs->pal)
         DeleteObject(wgs->pal);
+    if (wgs->ws_pick)
+        strbuf_free(wgs->ws_pick);
     wgs_unlink(wgs);
     sfree(wgs);
 }
@@ -2255,6 +2257,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 PostMessage(hwnd, WM_COMMAND, IDM_RESTART, 0);
             return 0;
         }
+        if (workstation_tab && wParam == 0x5453) {
+            KillTimer(hwnd, wParam);
+            if (wgs->ws_pick)
+                strbuf_free(wgs->ws_pick);
+            wgs->ws_pick = NULL;
+            return 0;
+        }
         if (workstation_tab && wParam == 0x5452) {
             KillTimer(hwnd, wParam);
             if (wgs->ws_preview) {
@@ -2711,6 +2720,37 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                     SetFocus(hwnd);
                     PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_ACTIVE,
                                 0, (LPARAM)hwnd);
+                    wgs->ws_picking = false;
+                    if ((wParam & (MK_CONTROL | MK_SHIFT)) == (MK_CONTROL | MK_SHIFT) &&
+                        !is_alt_pressed() && !wgs->ws_history) {
+                        Terminal *term = wgs->term;
+                        int x = TO_CHR_X(X_POS(lParam)), y = TO_CHR_Y(Y_POS(lParam));
+                        if (x < 0 || x >= term->cols || y < 0 || y >= term->rows)
+                            return 0;
+                        wgs->ws_picking = true;
+                        SetCapture(hwnd);
+                        wgs->ws_history = strbuf_new_nm();
+                        term_copy_row(term, y, x + 1, WS_HISTORY_CLIP);
+                        size_t n = wgs->ws_history->len / sizeof(wchar_t);
+                        if (n && ((wchar_t *)wgs->ws_history->u)[n - 1] == 0)
+                            n--;
+                        strbuf_clear(wgs->ws_history);
+                        put_uint32(wgs->ws_history, n);
+                        put_uint32(wgs->ws_history, x);
+                        put_uint32(wgs->ws_history, y);
+                        put_uint32(wgs->ws_history, term->cols);
+                        put_uint32(wgs->ws_history, term->rows);
+                        put_uint32(wgs->ws_history, term->disptop != 0);
+                        put_stringz(wgs->ws_history, term->workstation_cwd);
+                        term_copy_row(term, y, term->cols, WS_HISTORY_CLIP);
+                        if (wgs->ws_pick)
+                            strbuf_free(wgs->ws_pick);
+                        wgs->ws_pick = wgs->ws_history;
+                        wgs->ws_history = NULL;
+                        SetTimer(hwnd, 0x5453, 15000, NULL);
+                        PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_EVENT, 7, (LPARAM)hwnd);
+                        return 0;
+                    }
                 }
 #endif
                 button = MBT_LEFT;
@@ -2728,6 +2768,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 press = true;
                 break;
               case WM_LBUTTONUP:
+#ifdef PUTTY_WORKSTATION
+                if (wgs->ws_picking) {
+                    wgs->ws_picking = false;
+                    if (GetCapture() == hwnd)
+                        ReleaseCapture();
+                    return 0;
+                }
+#endif
                 button = MBT_LEFT;
                 wParam &= ~MK_LBUTTON;
                 press = false;
@@ -2804,6 +2852,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         }
         return 0;
       case WM_MOUSEMOVE:
+#ifdef PUTTY_WORKSTATION
+        if (wgs->ws_picking && (wParam & MK_LBUTTON))
+            return 0;
+#endif
         /*
          * Windows seems to like to occasionally send MOUSEMOVE
          * events even if the mouse hasn't moved. Don't unhide

@@ -372,7 +372,26 @@ static void opened(Channel *chan)
      * Neither a host label nor server output is inserted into the command. */
     if (u->op == WS_SESSIONS) {
         sshfwd_start_command(u->sc, true,
-            "tmux list-sessions -F '#{session_id}|#{session_windows}|#{session_name}' 2>/dev/null");
+            "tmux list-sessions -F '#{session_id}|#{session_windows}|#{session_created}|#{session_name}' 2>/dev/null");
+        return;
+    }
+    if (u->op == WS_PANES) {
+        sshfwd_start_command(u->sc, true,
+            "tmux list-panes -a -F '#{session_id}|#{session_created}|#{window_active}|"
+            "#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|"
+            "#{window_width}|#{window_height}|#{session_name}|#{pane_current_path}' 2>/dev/null");
+        return;
+    }
+    if (u->op == WS_CAPTURE) {
+        /* Only decimal session ids pass ssh_workspace_file. Stay on the
+         * selected pane, without changing clients, keys or copy mode. */
+        char *cmd = dupprintf(
+            "tmux display-message -p -t '$%s:' "
+            "'#{session_id}|#{session_created}|#{pane_id}|#{pane_current_command}|#{pane_current_path}' "
+            "2>/dev/null && tmux capture-pane -p -t '$%s:' -S -80 2>/dev/null",
+            u->remote, u->remote);
+        sshfwd_start_command(u->sc, true, cmd);
+        sfree(cmd);
         return;
     }
     if (u->op == WS_INSPECT) {
@@ -404,7 +423,7 @@ static void response(Channel *chan, bool ok)
         stop_upload(u, "This SSH server refused the SFTP subsystem.");
         return;
     }
-    if (u->op == WS_INSPECT || u->op == WS_SESSIONS) {
+    if (u->op == WS_INSPECT || u->op == WS_SESSIONS || u->op == WS_CAPTURE || u->op == WS_PANES) {
         u->state = IMG_INSPECT;
         return;
     }

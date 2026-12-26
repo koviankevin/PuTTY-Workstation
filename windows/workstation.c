@@ -83,6 +83,15 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         int rc = ssh_workspace_forward(wgs->backend, make_ptrlen(r->u+9,path), body);
         unsigned char state = (unsigned char)rc;
         file_result(b, rc < 0 ? WS_FAILED : WS_OK, make_ptrlen(&state,1), NULL);
+    } else if (op == WS_PICK && !disabled && wgs->ws_pick) {
+        strbuf *row = wgs->ws_pick;
+        KillTimer(wgs->term_hwnd, 0x5453);
+        wgs->ws_pick = NULL;
+        if (row->len <= WS_FRAME_BYTES)
+            file_result(b, WS_OK, ptrlen_from_strbuf(row), NULL);
+        else
+            file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
+        strbuf_free(row);
     } else if (op == WS_HISTORY) {
         int dest = WS_HISTORY_CLIP;
         wgs->ws_history = strbuf_new_nm();
@@ -323,8 +332,26 @@ Conf *workstation_launch_conf(Conf *conf)
         conf_get_bool(conf, CONF_ssh_subsys) ||
         conf_get_bool(conf, CONF_ssh_no_shell) || conf_get_bool(conf, CONF_nopty))
         return out;
-    char session[16];
+    char session[32];
     DWORD n = GetEnvironmentVariableA("PW_TMUX", session, sizeof(session));
+    if (workstation_tab && n && n < sizeof(session)) {
+        size_t digits = strspn(session, "0123456789");
+        if (digits && digits <= 10 && session[digits] == '.' &&
+            n > digits + 1 && n <= digits + 13 &&
+            strspn(session + digits + 1, "0123456789") == n - digits - 1) {
+            session[digits] = 0;
+            const char *created = session + digits + 1;
+            char *attach = dupprintf(
+                "if [ \"$(tmux display-message -p -t '$%s:' '#{session_id}.#{session_created}' 2>/dev/null)\" = '$%s.%s' ]; "
+                "then tmux attach-session -t '$%s'; "
+                "else echo 'Saved tmux session is unavailable. Open the tmux panel to choose another.'; fi; "
+                "exec \"${SHELL:-/bin/sh}\" -l",
+                session, session, created, session);
+            conf_set_str(out, CONF_remote_cmd, attach);
+            sfree(attach);
+            return out;
+        }
+    }
     if (workstation_tab && n && n <= 10 && strspn(session, "0123456789") == n) {
         char *attach = dupprintf("tmux attach-session -t '$%s'; exec \"${SHELL:-/bin/sh}\" -l", session);
         conf_set_str(out, CONF_remote_cmd, attach);

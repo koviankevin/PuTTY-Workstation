@@ -61,7 +61,8 @@ struct WinGuiSeat {
 
     HWND term_hwnd;
     bool image_busy, image_trusted, image_complete;
-    strbuf *ws_preview, *ws_history;
+    strbuf *ws_preview, *ws_history, *ws_pick;
+    bool ws_picking;
     bool ws_started;
     const char *image_error;
     char image_path[WS_PATH_SIZE];

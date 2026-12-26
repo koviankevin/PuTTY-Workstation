@@ -61,7 +61,10 @@ namespace Workstation {
         Menu(menu,"所有分頁…    Ctrl+Tab",ChooseTab);
         Menu(menu,RailOpen?"收起管理介面    Ctrl+Shift+B":"顯示分頁和連線欄    Ctrl+Shift+B",ToggleRail);
         menu.Items.Add(new Separator());
+        Menu(menu,"tmux 工作台    所有主機",TmuxPanel);
+        Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.Files.Open?"關閉 SFTP":"SFTP 檔案總管",()=>{if(t==active)ToggleFiles(!t.Files.Open);});
+        Menu(menu,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
         Menu(menu,"連接埠轉送    Port forwarding",()=>Tunnels(t));
         Menu(menu,"Linux 圖形視窗    WSLg",()=>LinuxGui(t));
         Menu(menu,"搜尋終端    Ctrl+Shift+F",()=>SearchOutput(t));
@@ -115,13 +118,14 @@ namespace Workstation {
     }
     void TabEvent(Session t,int kind){
         if(kind==1||kind==2){
-            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
+            t.Epoch++;t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             if(kind==2){t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint);
         }else if(kind==4&&t==active&&!locked)Picture(t);
+        else if(kind==7&&t==active&&!locked&&w.IsEnabled)PickedFile(t);
         else if(kind==5||kind==6)LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
     }
     static void Notify(string title,string text){
@@ -214,12 +218,12 @@ namespace Workstation {
                 detail.Children.Clear();
                 if(tmux){
                     foreach(string line in lines){
-                        var m=Regex.Match(line,@"^\$(\d{1,10})\|([0-9]{1,5})\|(.+)$");
+                        var m=Regex.Match(line,@"^\$([0-9]{1,10})\|([0-9]{1,5})\|([0-9]{1,12})\|(.+)$");
                         if(!m.Success)continue;
                         string id=m.Groups[1].Value;
-                        var btn=Link(m.Groups[3].Value.Replace("_","__")+"    ·    "+m.Groups[2].Value+" 個視窗   →",delegate{
+                        var btn=Link(m.Groups[4].Value.Replace("_","__")+"    ·    "+m.Groups[2].Value+" 個視窗   →",delegate{
                             if(!Ask("在新分頁重新登入 "+t.Target.Endpoint+" 並接回 tmux $"+id+"？"))return;
-                            d.Close();var site=t.Target.Copy();site.Attach=id;site.Launch=1;
+                            d.Close();var site=t.Target.Copy();site.Attach=id+"."+m.Groups[3].Value;site.Launch=1;
                             try{Open(site);}catch(Exception ex){Warn(ex.Message);}
                         });
                         btn.HorizontalContentAlignment=HorizontalAlignment.Left;detail.Children.Add(btn);

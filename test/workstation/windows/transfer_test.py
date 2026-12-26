@@ -30,6 +30,8 @@ class Fixture(p.ServerInterface):
             shell.send(b'\x1b[1;36mPuTTY Workstation\x1b[0m  /  SSH local test\r\n'
                        b'Connected to 127.0.0.1:'+str(self.port).encode()+b'\r\n'
                        b'\x1b[32mfixture\x1b[0m  ~  $ ')
+            if getattr(self,'pick',False):
+                shell.sendall(b'\x1b[5;1Hpreview.png   notes.txt\r\n')
             while t.is_active():
                 b=shell.recv(4096)
                 if not b:break
@@ -48,11 +50,19 @@ class Fixture(p.ServerInterface):
         return True
     def check_channel_shell_request(self,c):self.ready.set();return True
     def check_channel_exec_request(self,c,command):
-        if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ')):
+        if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ',b'tmux display-message ',b'tmux list-panes ')):
             self.queries.append(command)
             def answer():
                 time.sleep(.08)
-                c.sendall(b'$7|3|builds\n' if command.startswith(b'tmux') else b'cpu 120 50\nram 30 60\ndisk 20 100\ngpu 41\ncpu 220 90\n')
+                if command.startswith(b'tmux list-sessions '):
+                    answer=b'$7|3|1700000000|'+getattr(self,'label',b'builds')+b'\n'
+                elif command.startswith(b'tmux display-message '):
+                    answer=b'$7|1700000000|%1|claude|/work/demo\n$ ls\npreview.png   notes.txt\n$ claude\nReady\n'
+                elif command.startswith(b'tmux list-panes '):
+                    w,h=self.sizes[-1]
+                    answer=f'$7|1700000000|1|%1|0|0|{w}|{h-1}|{w}|{h-1}|codex|/work/demo\n'.encode()
+                else:answer=b'cpu 120 50\nram 30 60\ndisk 20 100\ngpu 41\ncpu 220 90\n'
+                c.sendall(answer)
                 c.send_exit_status(0);c.shutdown_write();c.close()
             threading.Thread(target=answer,daemon=True).start()
             return True
@@ -90,6 +100,7 @@ class Store(p.SFTPServerInterface):
         del self.owner.files[path];return p.SFTP_OK
     def list_folder(self,path):
         self.owner.listed.append(path)
+        if path=="/work/demo":path="."
         if path not in ('.','./reports') and path not in self.owner.folders:return p.SFTP_PERMISSION_DENIED
         values=[]
         def entry(name,mode,size):
@@ -109,6 +120,7 @@ class Store(p.SFTPServerInterface):
             if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o100600,len(f.data))
         return values
     def open(self,path,flags,attr):
+        if path=="/work/demo/preview.png":path="./preview.png"
         if path.startswith('./'):
             if flags&os.O_WRONLY:
                 assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT

@@ -49,7 +49,7 @@ namespace Workstation {
         if(Snippets==null||Snippets.Length>12000||Snippets.Split('\n').Length>6||
            Snippets.Split('\n').Any(line=>line.Length>1800||Regex.IsMatch(line.TrimEnd('\r'),@"[\p{Cc}\p{Cf}]")))
             throw new ArgumentException("最多 6 行常用指令，每行限 1800 個一般字元。");
-        if(Attach!=null&&!Regex.IsMatch(Attach,@"\A[0-9]{1,10}\z"))throw new InvalidDataException();
+        if(Attach!=null&&!Regex.IsMatch(Attach,@"\A[0-9]{1,10}(?:\.[0-9]{1,12})?\z"))throw new InvalidDataException();
     }
     public string Arguments() {
         Check();

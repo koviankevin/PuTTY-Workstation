@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.0.0.0")]
+[assembly:AssemblyVersion("1.1.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -126,7 +126,7 @@ namespace Workstation {
     void Edit(Site item) {
         if(!Select(null))return;
         editing=item;
-        var s=item??new Site();draft=s.Copy();
+        var s=item??new Site();draft=s.Copy();draft.Attach=null;
         quiet=true;
         Field("Alias").Text=s.Name??"";Field("Host").Text=s.Host??"";
         Field("Port").Text=s.Port.ToString();Field("User").Text=s.User??"";
@@ -306,7 +306,7 @@ namespace Workstation {
         FileProgress();
         SecurityTick();
         foreach(var t in tabs.ToArray()){
-            if(!closing&&!t.Engine.HasExited)CleanDue(t);
+            if(!closing&&!t.Engine.HasExited){CleanDue(t);WatchTick(t);}
             if(t.Engine.HasExited){
                 Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
@@ -378,7 +378,12 @@ namespace Workstation {
             return RunChecks(app);
 #else
             db=new Catalog(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PuTTYWorkstation"));
-            db.Load();LoadOptions();OpenWindow();return app.Run();
+            db.Load();LoadOptions();var home=OpenWindow();
+            if(options.Resume&&File.Exists(db.LayoutPath))
+                home.w.Dispatcher.BeginInvoke(new Action(delegate{
+                    if(!locked&&!home.closing&&home.tabs.Count==0&&home.w.IsVisible)home.Restore();
+                }),DispatcherPriority.ApplicationIdle);
+            return app.Run();
 #endif
         }catch(Exception e){
 #if TEST_BUILD

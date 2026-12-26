@@ -24,13 +24,36 @@ def tmux(root):
     try:
         time.sleep(.4)
         wait(lambda:call('display-message','-p','-t','workstation','#{session_attached}')=='1')
-        rows = call('list-sessions','-F','#{session_id}|#{session_windows}|#{session_name}')
-        sid, count, name = rows.split('|')
+        rows = call('list-sessions','-F','#{session_id}|#{session_windows}|#{session_created}|#{session_name}')
+        sid, count, stamp, name = rows.split('|')
         assert sid[0]=='$' and count=='1' and name=='workstation'
         print('PASS tmux new-session and list-sessions',rows)
+        created = call('display-message','-p','-t',sid+':','#{session_created}')
+        assert created==stamp and created.isascii() and created.isdigit()
+        assert call('display-message','-p','-t',sid+':','#{session_id}.#{session_created}')==sid+'.'+created
         pid = call('display-message','-p','-t',sid,'#{pane_pid}')
         call('send-keys','-t',sid,'printf "WORKSTATION_%s\\n" SESSION_OK','Enter')
         wait(lambda:'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid))
+        assert 'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid+':','-S','-80')
+        fmt='#{session_id}|#{session_created}|#{window_active}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{session_name}|#{pane_current_path}'
+        head=call('display-message','-p','-t',sid+':','#{session_id}|#{session_created}|#{pane_id}|#{pane_current_command}|#{pane_current_path}')
+        assert head.startswith(sid+'|'+created+'|%')
+        subdir=root/'project with spaces'
+        subdir.mkdir()
+        call('split-window','-d','-h','-c',str(subdir),'-t',sid+':')
+        wait(lambda: str(subdir) in call('list-panes','-a','-F',fmt))
+        panes=call('list-panes','-a','-F',fmt).splitlines()
+        assert len(panes)==2 and all(len(row.split('|'))==12 for row in panes)
+        assert all(row.startswith(sid+'|'+created+'|1|%') for row in panes)
+        assert len(set(row.split('|')[4] for row in panes))==2
+        assert 'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid+':','-S','-80')
+        def same_session(expected):
+            query = shlex.join(['tmux','display-message','-p','-t',sid+':','#{session_id}.#{session_created}'])
+            command = 'if [ "$('+query+' 2>/dev/null)" = '+shlex.quote(expected)+' ]; then echo match; else echo stale; fi'
+            return run(['/bin/sh','-c',command],env=env)
+        assert same_session(sid+'.'+created)=='match'
+        assert same_session(sid+'.'+str(int(created)-1))=='stale'
+        print('PASS session identity guard, pane preview and two-pane coordinates, path with spaces')
         call('detach-client','-s',sid)
         assert client.wait(4)==0
         assert call('display-message','-p','-t',sid,'#{session_attached}')=='0'

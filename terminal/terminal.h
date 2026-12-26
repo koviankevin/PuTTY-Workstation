@@ -193,6 +193,7 @@ struct terminal_tag {
     OscType osc_type;
     int osc_strlen;
     char osc_string[OSC_STR_MAX + 1];
+    char workstation_cwd[OSC_STR_MAX + 1];
 
     char id_string[1024];
 
@@ -621,6 +622,7 @@ enum {
 };
 
 termline *term_get_line(Terminal *term, int y);
+void term_copy_row(Terminal *term, int y, int columns, int destination);
 void term_release_line(termline *line);
 
 #endif

@@ -29,6 +29,8 @@ class TunnelFixture(Fixture):
         assert (address,port)==('127.0.0.1',19091)
         self.reverse=False
 one,two,three,four=TunnelFixture(),Fixture(),Fixture(),Fixture()
+one.pick=True
+two.label=b'analysis'
 listener=socket.socket()
 listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(4)
 with socket.socket() as candidate:
@@ -123,9 +125,13 @@ try:
                 print('PASS preview PNG exact pixels, path only, expiry only removed preview image')
             else:assert three.received==b'f'
             assert four.received==(b'g' if pictures else b'gh')
-            assert four.commands==[b'tmux attach-session -t \'$7\'; exec "${SHELL:-/bin/sh}" -l']*(1 if pictures else 2)
+            assert len(four.commands)==(1 if pictures else 2)
+            assert all(b'tmux attach-session -t \'$7\'' in c and b'$7.1700000000' in c for c in four.commands)
             assert not two.files and not two.listed and one.listed
-            assert len(one.queries)==2 and not two.queries
+            assert any(q.startswith(b'tmux list-sessions ') for q in two.queries)
+            assert any(q.startswith(b'tmux list-panes ') for q in one.queries)
+            assert any(b"tmux capture-pane -p -t '$7:'" in q for q in one.queries)
+            assert '/work/demo' in one.listed
             assert one.files['./demo/nested/檔案.txt'].data==b'workspace' and './demo/empty' in one.folders
             assert one.files['./demo/nested/third.bin'].data==bytes(123)
             print('PASS real SSH query channels and recursive folder contents')
