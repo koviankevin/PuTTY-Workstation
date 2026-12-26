@@ -1,5 +1,66 @@
 #include "putty.h"
 #include "storage.h"
+#ifdef PUTTY_WORKSTATION
+#include "workstation.h"
+
+/* The tab host passes only scalar fields. Never reparse one as a PuTTY
+ * option or a shell command, or import proxy / command defaults. */
+bool workstation_tab;
+static void configure_tab(Conf *conf)
+{
+    CmdlineArgList *a = cmdline_arg_list_from_GetCommandLineW();
+    size_t n = 0;
+    while (a->args[n]) n++;
+    if (n != 6 || strcmp(cmdline_arg_to_str(a->args[0]), "-ws"))
+        cmdline_error("Invalid workspace request");
+    const char *host = cmdline_arg_to_str(a->args[1]);
+    const char *port = cmdline_arg_to_str(a->args[2]);
+    const char *user = cmdline_arg_to_str(a->args[3]);
+    const char *paste = cmdline_arg_to_str(a->args[4]);
+    const char *launch = cmdline_arg_to_str(a->args[5]);
+    const char *letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "abcdefghijklmnopqrstuvwxyz0123456789._-";
+    if (!*host || *host == '-' || strlen(host) > 253 ||
+        strspn(host, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                    "0123456789.:-_") != strlen(host) ||
+        strlen(user) > 96 || strspn(user, letters) != strlen(user) ||
+        !*port || strlen(port) > 5 || strspn(port, "0123456789") != strlen(port) ||
+        atoi(port) < 1 || atoi(port) > 65535 ||
+        strlen(paste) != 1 || !strchr("012", *paste) ||
+        strlen(launch) != 1 || !strchr("012345", *launch))
+        cmdline_error("Invalid workspace connection parameters");
+
+    load_open_settings(NULL, conf);
+    conf_set_int(conf, CONF_protocol, PROT_SSH);
+    conf_set_int(conf, CONF_sshprot, 3);
+    conf_set_str(conf, CONF_host, host);
+    conf_set_int(conf, CONF_port, atoi(port));
+    conf_set_str(conf, CONF_username, user);
+    conf_set_int(conf, CONF_workstation_paste, *paste - '0');
+    conf_set_int(conf, CONF_workstation_launch, *launch - '0');
+    conf_set_int(conf, CONF_logtype, LGTYP_NONE);
+    conf_set_bool(conf, CONF_agentfwd, false);
+    conf_set_bool(conf, CONF_ssh_connection_sharing, false);
+    conf_set_bool(conf, CONF_no_remote_resize, true);
+    conf_set_bool(conf, CONF_no_remote_wintitle, true);
+    conf_set_bool(conf, CONF_sunken_edge, false);
+    conf_set_str(conf, CONF_line_codepage, "UTF-8");
+    conf_set_int(conf, CONF_window_border, 10);
+    FontSpec *font = fontspec_new("Consolas", false, 12, DEFAULT_CHARSET);
+    conf_set_fontspec(conf, CONF_font, font);
+    fontspec_free(font);
+    const int colours[][3] = {
+        {221,230,241}, {247,250,255}, {15,20,29},
+        {23,32,45}, {14,30,31}, {93,222,188}
+    };
+    for (size_t i = 0; i < lenof(colours); i++)
+        for (int j = 0; j < 3; j++)
+            conf_set_int_int(conf, CONF_colours, (int)i*3+j, colours[i][j]);
+    cmdline_arg_list_free(a);
+    prepare_session(conf);
+    workstation_tab = true;
+}
+#endif
 
 extern bool sesslist_demo_mode;
 extern Filename *dialog_box_demo_screenshot_filename;
@@ -28,6 +89,12 @@ void gui_term_process_cmdline(Conf *conf, char *cmdline)
     }
     conf_set_int(conf, CONF_logtype, LGTYP_NONE);
 
+#ifdef PUTTY_WORKSTATION
+    if (!strncmp(cmdline, "-ws ", 4)) {
+        configure_tab(conf);
+        return;
+    }
+#endif
     do_defaults(NULL, conf);
 
     p = handle_restrict_acl_cmdline_prefix(cmdline);

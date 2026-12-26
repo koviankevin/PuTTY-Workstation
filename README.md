@@ -1,10 +1,39 @@
-# PuTTY Workstation 0.1.0
+# PuTTY Workstation 0.2.0 · Windows x64 預覽版
+
+解壓縮整個套件，執行 `PuTTY-Workstation.exe`。請保留同一目錄的 `PuTTY-Core.exe`。兩者均未簽章。這是以 PuTTY 0.85 修改的非官方版本。工作台採用 .NET Framework WPF，每個分頁使用一個原生 PuTTY 核心。Windows 11 x64 已驗證。若在另一台電腦執行，需具備 .NET Framework 4.8 與 Visual C++ v14 x64 執行階段。
+
+![繁中工作台與兩個本機測試分頁](screenshots/workspace.png)
+
+## 連線與站台
+
+1. 選「新增連線」，分開輸入主機名稱、連接埠和帳號。帳號留空時由 PuTTY 提示。主機欄支援 ASCII 主機名稱、IPv4、未加方括號的 IPv6。帳號支援英數字、點、底線與連字號。
+2. 選擇登入後要啟動的程式與貼圖模式。按「連線」開啟暫時分頁，或先按「儲存站台」。首次連線請依照你掌握的主機指紋確認身分。
+3. 左側可搜尋站台、帳號或主機。點站台可編輯、另存或刪除，右側箭頭會直接開新分頁。修改連線目的地會把自動上傳改回首次確認。
+4. 使用 Win + Shift + S 擷取非敏感圖片，再於目標分頁按 Ctrl + V。請檢查畫面下方的目的地與確認視窗。成功後只送出 PNG 的遠端路徑，不自動送出 Enter。貼文字用 Shift + Insert。
+5. 右鍵點分頁或開啟右上角「⋯」，可調整順序、移到另一個既有視窗或另開連線。「移至新視窗」會沿用連線，「再次連線」會另開 SSH 連線。
+
+| 快捷鍵 | 動作 |
+|---|---|
+| Ctrl + Tab ／ Ctrl + Shift + Tab | 下一個或上一個連線分頁 |
+| Ctrl + Shift + T | 新增連線 |
+| Ctrl + Shift + N | 新增視窗 |
+| Ctrl + Shift + D | 將目前分頁移到新視窗 |
+| Ctrl + Shift + W | 確認後關閉目前分頁 |
+| Ctrl + K | 在工作台表單中搜尋站台 |
+
+新版站台獨立保存在 `%LOCALAPPDATA%\PuTTYWorkstation\sites.xml`。檔案包含明文主機、帳號及偏好，不含密碼或私鑰。它與傳統 PuTTY 的站台清單分開，仍使用 PuTTY 的主機金鑰快取。若要使用既有 PuTTY 站台、代理或自訂金鑰，點「傳統 PuTTY 設定」在獨立視窗開啟。傳統站台不會自動匯入新版。
+
+[Windows 測試和安全檢查](WINDOWS-QA.md) · [Windows 建置及回歸測試](test/workstation/windows/README.md)
+
+## 傳統 PuTTY 視窗操作說明
+
+下列英文選單適用於工作台左下角「傳統 PuTTY 設定」。要直接開啟該介面，可執行 `PuTTY-Core.exe`。
 
 Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼上截圖路徑。介面沿用 PuTTY 的英文選單。保留原版軟體，兩者可以並存。
 
 ## 第一次使用
 
-1. 解壓縮，執行 `PuTTY-Workstation.exe`。本版未經程式碼簽章，請依照公司軟體政策使用。
+1. 開啟「傳統 PuTTY 設定」。本版未經程式碼簽章，請依照公司軟體政策使用。
 2. 在 **Session** 輸入主機，或從 **Filter sites** 輸入站台名稱的一部分，選取後按 **Load**。
 3. 按 **Open**，依照原有的主機金鑰驗證與公司登入流程連線。
 4. 在 Windows 按 **Win + Shift + S** 擷取一張測試圖。在工作站的 Codex CLI 輸入區按 **Ctrl + V**。第一次會顯示目的地主機和連接埠，核對後選 **Yes**。
@@ -48,9 +77,11 @@ Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼
 - 支援剪貼簿 PNG 和 Windows 點陣圖。PNG 上限 16 MiB，點陣圖轉換上限 16,777,216 像素。一次傳一張。等待期間請勿切換遠端程式或 tmux 窗格。
 - 檔名由本機隨機產生，要求以 0600 和排他建立模式寫入。SFTP 確認所有區塊寫入並關閉檔案後才貼上路徑。逾時或中斷時可能留下部分檔案。此版不自動清理遠端圖片。
 - 路徑指向 PuTTY 登入的 SSH 主機。如果在 shell 中又 ssh 到另一台機器，或進入不同檔案系統的容器，該環境可能看不到此圖。SFTP 被隔離在不同根目錄時也可能發生。
-- 有啟用 SSH 封包或原始資料記錄時，請留意日誌可能包含敏感資料。
+- 已開啟 SSH 封包或 SSH 原始資料記錄時，新版會拒絕啟動圖片上傳。請避免在傳輸途中切換記錄模式。終端日誌仍可能包含主機資訊及貼上的圖片路徑。
 
-## 從原始碼建置
+## 在 Linux 交叉編譯傳統核心
+
+此步驟只建置原生核心，繁中分頁工作台另依上方 Windows 建置文件產生。
 
 本版以 [PuTTY 0.85 官方發行原始碼](https://www.chiark.greenend.org.uk/~sgtatham/putty/releases/0.85.html) 為基礎。原始封存檔 SHA-256 為 `13fd4db2936d03b73812a7bcc2a658e4dd29cc776a56c3670a7fc6f1a0ee8af8`。上游著作權及授權見 LICENCE。
 
@@ -60,12 +91,14 @@ Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼
 cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchain-mingw.cmake"
 cmake --build build --target putty
-x86_64-w64-mingw32-strip -o PuTTY-Workstation.exe build/putty.exe
+x86_64-w64-mingw32-strip -o PuTTY-Core.exe build/putty.exe
 ```
 
 Windows 剪貼簿和登入選項位於 windows/workstation.c，快捷鍵在 windows/window.c，SFTP 通道在 ssh/image-channel.c，設定和篩選在 config.c 及 conf.h。
 
-## 測試範圍
+## 0.1.0 的 Wine 測試紀錄
+
+以下為原版交接時的歷史紀錄。新版 Windows 測試結果見 [WINDOWS-QA.md](WINDOWS-QA.md)。
 
 以 Wine 10、獨立 Xvfb 畫面和只監聽本機的 Paramiko 測試主機驗證。合成圖經 Windows 剪貼簿傳入，測試主機在記憶體內解碼收到的 PNG，記錄終端輸入，不執行傳入的 shell 指令。已測試站台篩選及載入、登入後送出 tmux + Herdr 指令、首次確認、取消、自動上傳、純文字 Ctrl+V、SFTP 停用、建立遭拒和寫入失敗。尚未在原生 Windows 或使用者的工作站測試。遠端工具需在實機上驗證。
 

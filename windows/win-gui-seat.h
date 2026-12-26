@@ -171,6 +171,9 @@ static inline void wgs_unlink(WinGuiSeat *wgs)
 
 #ifdef PUTTY_WORKSTATION
 #define WM_IMAGE_READY (WM_APP + 18)
+#define WM_TAB_FOCUS (WM_APP + 19)
+#define WM_TAB_ACTION (WM_APP + 20)
+extern bool workstation_tab;
 bool workstation_paste(WinGuiSeat *, bool repeat);
 void workstation_paste_result(WinGuiSeat *);
 Conf *workstation_launch_conf(Conf *);

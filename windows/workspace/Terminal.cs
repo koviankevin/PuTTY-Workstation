@@ -1,0 +1,112 @@
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Security.Cryptography;
+using System.Diagnostics;
+using System.IO;
+namespace Workstation {
+ internal class Terminal : HwndHost {
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex,string cls,string title,int style,int x,int y,int width,int height,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr param);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr h,IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int v);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr order,int x,int y,int w,int height,int flags);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h,int how);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rect r);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h,out int pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder sb,int count);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback,IntPtr state);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);
+    [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] internal static extern IntPtr GetLastActivePopup(IntPtr h);
+    [DllImport("dwmapi.dll")] internal static extern int DwmSetWindowAttribute(IntPtr h,int key,ref int value,int bytes);
+    delegate bool EnumProc(IntPtr h,IntPtr p);
+    [StructLayout(LayoutKind.Sequential)] struct Rect {public int l,t,r,b;}
+    public IntPtr Container;
+    internal Session Active;
+    protected override HandleRef BuildWindowCore(HandleRef parent) {
+        Container=CreateWindowEx(0,"Static","",0x56000000,0,0,4,4,parent.Handle,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+        if(Container==IntPtr.Zero)throw new InvalidOperationException("無法建立終端畫面。");
+        return new HandleRef(this,Container);
+    }
+    protected override void DestroyWindowCore(HandleRef h){DestroyWindow(h.Handle);Container=IntPtr.Zero;}
+    protected override IntPtr WndProc(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
+        if(msg==5)Fit();
+        if(msg==7)Refocus();
+        return base.WndProc(h,msg,w,l,ref handled);
+    }
+    public static bool Owns(Session t) {
+        int pid;
+        return t!=null && t.Handle!=IntPtr.Zero && !t.Engine.HasExited &&
+            GetWindowThreadProcessId(t.Handle,out pid)!=0 && pid==t.Engine.Id;
+    }
+    public static bool Blocked(Session t) {
+        if(!Owns(t))return false;
+        IntPtr popup=GetLastActivePopup(t.Handle);
+        return !IsWindowEnabled(t.Handle) || (popup!=IntPtr.Zero && popup!=t.Handle);
+    }
+    public static void Close(Session t) {if(Owns(t))PostMessage(t.Handle,16,IntPtr.Zero,IntPtr.Zero);}
+    public static void Hide(Session t) {if(Owns(t))ShowWindowAsync(t.Handle,0);}
+    public static IntPtr Find(Process p) {
+        IntPtr found=IntPtr.Zero;
+        if(p.HasExited)return found;
+        EnumWindows(delegate(IntPtr h,IntPtr param) {
+            int id;
+            if(GetWindowThreadProcessId(h,out id)!=0 && id==p.Id) {
+                var title=new StringBuilder(64);
+                GetClassName(h,title,64);
+                if(title.ToString()=="PuTTY"){found=h;return false;}
+            }
+            return true;
+        },IntPtr.Zero);
+        return found;
+    }
+    public bool Dock(Session t) {
+        if(Container==IntPtr.Zero || !Owns(t))return false;
+        if(GetParent(t.Handle)!=Container) {
+            int style=GetWindowLong(t.Handle,-16);
+            SetWindowLong(t.Handle,-16,(style & ~unchecked((int)0x80CF0000))|0x40000000);
+            SetWindowLong(t.Handle,-20,GetWindowLong(t.Handle,-20)&~0x40100);
+            SetParent(t.Handle,Container);
+            if(GetParent(t.Handle)!=Container)return false;
+        }
+        if(t==Active) {
+            Fit();ShowWindowAsync(t.Handle,5);Refocus();
+        } else Hide(t);
+        return true;
+    }
+    public void Fit() {
+        Rect r;
+        if(Owns(Active)&&Container!=IntPtr.Zero&&GetParent(Active.Handle)==Container &&
+           GetClientRect(Container,out r)&&r.r>1&&r.b>1)
+            SetWindowPos(Active.Handle,IntPtr.Zero,0,0,r.r,r.b,0x4034);
+    }
+    public void Refocus() {
+        if(Owns(Active))PostMessage(Active.Handle,0x8013,IntPtr.Zero,IntPtr.Zero);
+    }
+    public static Process Start(Site s) {
+        var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PuTTY-Core.exe");
+        using(var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var hash=SHA256.Create()) {
+            if(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","")!=Build.CoreHash)
+                throw new InvalidDataException("PuTTY-Core.exe 驗證失敗，請重新解壓縮完整套件。");
+            var info=new ProcessStartInfo(path,s==null?"":s.Arguments());
+            info.WorkingDirectory=Path.GetDirectoryName(path);
+            info.UseShellExecute=false;
+            return Process.Start(info);
+        }
+    }
+ }
+ internal class Session {
+    public Site Target;
+    public Process Engine;
+    public IntPtr Handle;
+    public bool Docked;
+    public DateTime Started=DateTime.UtcNow;
+    public Session(Site s){Target=s.Copy();Engine=Terminal.Start(Target);}
+ }
+}

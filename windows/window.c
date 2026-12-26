@@ -803,8 +803,16 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     /*
      * Finally show the window!
      */
-    ShowWindow(wgs->term_hwnd, show);
-    SetForegroundWindow(wgs->term_hwnd);
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab) {
+        /* The owner will display this window inside its selected tab. */
+        ShowWindow(wgs->term_hwnd, SW_HIDE);
+    } else
+#endif
+    {
+        ShowWindow(wgs->term_hwnd, show);
+        SetForegroundWindow(wgs->term_hwnd);
+    }
 
     term_set_focus(wgs->term, GetForegroundWindow() == wgs->term_hwnd);
     UpdateWindow(wgs->term_hwnd);
@@ -2214,6 +2222,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
     switch (message) {
       case WM_CREATE:
         break;
+#ifdef PUTTY_WORKSTATION
+      case WM_TAB_FOCUS:
+        if (workstation_tab && IsWindowVisible(hwnd) && IsWindowEnabled(hwnd))
+            SetFocus(hwnd);
+        return 0;
+#endif
       case WM_CLOSE: {
         char *title, *msg, *additional = NULL;
         show_mouseptr(wgs, true);
@@ -2225,6 +2239,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         additional ? "\n" : "",
                         additional ? additional : "");
         if (wgs->session_closed ||
+#ifdef PUTTY_WORKSTATION
+            (workstation_tab && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) ||
+#endif
             !conf_get_bool(wgs->conf, CONF_warn_on_close) ||
             MessageBox(hwnd, msg, title,
                        MB_ICONWARNING | MB_OKCANCEL | MB_DEFBUTTON1)
@@ -2400,6 +2417,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                     ShowWindow(hwnd, SW_RESTORE);
             }
 
+#ifdef PUTTY_WORKSTATION
+            if (conf_get_int(prev_conf, CONF_workstation_paste) !=
+                conf_get_int(wgs->conf, CONF_workstation_paste))
+                wgs->image_trusted = false;
+#endif
             /* Pass new config data to the logging module */
             log_reconfig(wgs->logctx, wgs->conf);
 
@@ -4432,6 +4454,19 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             return 0;
         }
 #ifdef PUTTY_WORKSTATION
+        if (workstation_tab && !left_alt &&
+            (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+            bool cycle = wParam == VK_TAB && (shift_state == 2 || shift_state == 3);
+            if (cycle || (shift_state == 3 &&
+                          (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
+                           wParam == 'D'))) {
+                if (!(HIWORD(lParam) & KF_REPEAT))
+                    PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT),
+                                WM_TAB_ACTION, cycle ? (shift_state == 3 ? 2 : 1) :
+                                wParam, (LPARAM)wgs->term_hwnd);
+                return 0;
+            }
+        }
         if (wParam == 'V' && shift_state == 2 && !left_alt &&
             workstation_paste(wgs, (HIWORD(lParam) & KF_REPEAT) != 0))
             return 0;

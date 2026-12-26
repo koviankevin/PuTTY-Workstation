@@ -128,6 +128,13 @@ bool workstation_paste(WinGuiSeat *wgs, bool repeat)
         return true;
     }
 
+    int logging = conf_get_int(wgs->conf, CONF_logtype);
+    if (logging == LGTYP_PACKETS || logging == LGTYP_SSHRAW) {
+        MessageBox(wgs->term_hwnd,
+                   "Image upload is disabled while SSH packet logging is active.",
+                   "PuTTY | Image upload", MB_ICONWARNING | MB_OK);
+        return true;
+    }
     wgs->image_busy = true;
     strbuf *png = NULL;
     if (OpenClipboard(wgs->term_hwnd)) {

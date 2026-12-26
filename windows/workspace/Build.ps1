@@ -1,0 +1,31 @@
+param(
+    [Parameter(Mandatory)][string]$Core,
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$TestBuild
+)
+$ErrorActionPreference='Stop'
+$framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$dest=[System.IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)).FullName
+$exe=Join-Path $dest 'PuTTY-Workstation.exe'
+$coreOut=Join-Path $dest 'PuTTY-Core.exe'
+Copy-Item -LiteralPath $Core -Destination $coreOut -Force
+$hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $coreOut).Hash
+$stamp=Join-Path ([System.IO.Path]::GetTempPath()) ("Workstation-"+[guid]::NewGuid().ToString('N')+".cs")
+try {
+    Set-Content -LiteralPath $stamp -Encoding ascii -Value ('namespace Workstation { internal static class Build { public const string CoreHash="'+$hash+'"; }}')
+    $options=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/out:$exe","/resource:$PSScriptRoot\Workspace.xaml,Workspace.xaml", "/win32icon:$PSScriptRoot\..\putty.ico")
+    foreach($ref in 'WindowsBase','PresentationCore','PresentationFramework'){
+        $options+="/reference:$framework\WPF\$ref.dll"
+    }
+    $options+="/reference:$framework\System.Xaml.dll"
+    if($TestBuild){
+        $options+='/define:TEST_BUILD'
+        $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')
+    }
+    & "$framework\csc.exe" @options $stamp "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs"
+    if($LASTEXITCODE -ne 0){throw 'Workspace compilation failed'}
+    Copy-Item -LiteralPath "$PSScriptRoot\..\..\LICENCE" -Destination $dest -Force
+    Get-FileHash -LiteralPath $exe,$coreOut | Select-Object Hash,Path
+} finally {
+    if(Test-Path -LiteralPath $stamp){Remove-Item -LiteralPath $stamp}
+}

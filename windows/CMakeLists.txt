@@ -120,6 +120,21 @@ target_link_libraries(putty
 set_target_properties(putty PROPERTIES WIN32_EXECUTABLE ON)
 installed_program(putty)
 
+# Never installed or included in the normal build. The test driver replaces
+# only the Windows clipboard data provider with synthetic PNG and DIB inputs.
+if(MSVC)
+  add_executable(workstation_fixture WIN32 EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/test/workstation/windows/fixture.c
+    window.c putty.c help.c ${CMAKE_SOURCE_DIR}/stubs/no-console.c putty.rc
+    $<TARGET_OBJECTS:putty-be-list>)
+  target_compile_definitions(workstation_fixture PRIVATE PUTTY_WORKSTATION)
+  add_dependencies(workstation_fixture generated_licence_h)
+  target_link_libraries(workstation_fixture
+    ole32 windowscodecs uuid guiterminal guimisc eventloop sshclient
+    otherbackends settings network crypto utils ${platform_libraries})
+  set_target_properties(workstation_fixture PROPERTIES OUTPUT_NAME "QA-test")
+endif()
+
 add_executable(puttytel
   window.c
   putty.c

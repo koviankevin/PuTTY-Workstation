@@ -1,0 +1,164 @@
+"""Native workstation path through a real local SSH-2 connection; no system shell."""
+from native import *
+import io, socket, threading, base64, random, re, logging
+from PIL import Image
+import paramiko as p
+logging.getLogger('paramiko').setLevel(logging.CRITICAL)
+key=p.RSAKey.generate(2048)
+fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip('=')
+class Fixture(p.ServerInterface):
+    def __init__(self,mode='ok'):
+        self.mode=mode
+        self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
+        self.ready=threading.Event()
+        self.sock=socket.socket()
+        self.sock.bind(('127.0.0.1',0));self.port=self.sock.getsockname()[1]
+        self.sock.listen(1);self.sock.settimeout(20)
+        self.t=None;self.fail=None
+        self.th=threading.Thread(target=self.run,daemon=True)
+        self.th.start()
+    def run(self):
+        try:
+            cli,addr=self.sock.accept()
+            assert addr[0]=='127.0.0.1'
+            self.t=t=p.Transport(cli);t.add_server_key(key)
+            t.set_subsystem_handler('sftp',p.SFTPServer,Store)
+            t.start_server(server=self)
+            shell=t.accept(12)
+            assert shell
+            self.ready.wait(10)
+            shell.send(b'Workstation test only\r\n$ ')
+            while t.is_active():
+                b=shell.recv(4096)
+                if not b:break
+                self.received.extend(b)
+        except Exception as e:self.fail=type(e).__name__
+    def check_auth_none(self,user):
+        self.auth+=1
+        return p.AUTH_SUCCESSFUL if user=='fixture' else p.AUTH_FAILED
+    def check_channel_request(self,kind,n):
+        return p.OPEN_SUCCEEDED if kind=='session' else p.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+    def check_channel_pty_request(self,c,term,w,h,*args):
+        self.sizes=[(w,h)]
+        return True
+    def check_channel_window_change_request(self,c,w,h,*args):
+        self.sizes.append((w,h))
+        return True
+    def check_channel_shell_request(self,c):self.ready.set();return True
+    def check_channel_exec_request(self,c,command):
+        self.commands.append(command);self.ready.set();return True
+    def check_channel_subsystem_request(self,c,name):
+        if self.mode=='nosftp':return False
+        return super().check_channel_subsystem_request(c,name)
+    def close(self):
+        if self.t:self.t.close()
+        self.sock.close()
+class File(p.SFTPHandle):
+    def __init__(self,path,owner):
+        super().__init__()
+        self.data=bytearray();self.path=path;self.owner=owner;self.done=False
+    def write(self,off,block):
+        if self.owner.mode=='writefail':return p.SFTP_FAILURE
+        assert len(self.data)==off
+        self.data.extend(block);return p.SFTP_OK
+    def close(self):self.done=True
+class Store(p.SFTPServerInterface):
+    def __init__(self,server,*a):super().__init__(server);self.owner=server
+    def open(self,path,flags,attr):
+        assert re.fullmatch('/tmp/putty-[0-9a-f]{32}\\.png',path)
+        assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT and flags&os.O_WRONLY
+        f=File(path,self.owner);self.owner.requests.append(f)
+        return p.SFTP_PERMISSION_DENIED if self.owner.mode=='refuse' else f
+fixture=ROOT/'qa/build/QA-test.exe'
+def clipboard(fmt):
+    global kind
+    kind={'png':1,'dib':2,'text':0}[fmt]
+    image=Image.frombytes('RGB',(483,257),random.Random(803).randbytes(483*257*3))
+    if kind:image.save(fixture.with_name('synthetic.'+('png' if kind==1 else 'bmp')))
+    return image
+def paste(app,h,repeat=False):
+    private()
+    assert pid(h)==app.p.pid and cls(h)=='PuTTY'
+    if kind:ok(api(U,'SetPropW',I,H,S,H)(h,'WS_TEST_FORMAT',kind))
+    else:api(U,'RemovePropW',H,H,S)(h,'WS_TEST_FORMAT')
+    cur=K.GetCurrentThreadId()
+    target=api(U,'GetWindowThreadProcessId',D,H,H)(h,None)
+    attach=api(U,'AttachThreadInput',I,D,D,I)
+    ok(attach(cur,target,1))
+    try:
+        st=(c.c_ubyte*256)();st[0x11]=st[0xa2]=st[0x56]=128
+        ok(api(U,'SetKeyboardState',I,H)(st))
+        ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x100,86,0x2f0001|(0x40000000 if repeat else 0)))
+        time.sleep(.23)
+    finally:
+        U.SetKeyboardState((c.c_ubyte*256)())
+        ok(attach(cur,target,0))
+def prompt(a):
+    return next((x for x in a.windows() if cls(x)=='#32770' and 'Image upload' in txt(x)),None)
+def answer(a,code):
+    h=wait(lambda:prompt(a),5,'image prompt')
+    time.sleep(.15)
+    if code==1:
+        buttons=[x for x in enum(h) if cls(x)=='Button']
+        assert len(buttons)==1
+        code=api(U,'GetDlgCtrlID',I,H)(buttons[0])
+        print('warning', [txt(t)[:105] for t in enum(h) if cls(t)=='Static' and txt(t)])
+    wait(lambda:api(U,'GetDlgItem',H,H,I)(h,code),2,'prompt button')
+    time.sleep(.08)
+    msg(h,0x111,code,0)
+    wait(lambda:h not in a.windows())
+def exercise(exe,mode):
+    f=Fixture(mode)
+    try:
+        options=[]
+        log=exe.with_name('qa-'+nonce+'-'+mode+'.log')
+        if mode in ['sshlog','sshrawlog']:options=['-'+mode,str(log)]
+        with App(exe,*options,'-ssh','-P',str(f.port),'-hostkey',fp,'fixture@127.0.0.1') as a:
+            try:
+                h=a.window('PuTTY',15)
+                assert f.ready.wait(10),'no shell'
+                time.sleep(.35)
+                pic=clipboard('png');paste(a,h)
+                dlg=wait(lambda:prompt(a),4,'first upload prompt')
+                summary=' '.join(txt(x) for x in enum(dlg) if cls(x)=='Static')
+                if options:
+                    assert 'logging' in summary and log.exists()
+                    answer(a,1)
+                    assert not f.received and not f.requests
+                    print('PASS',mode,'blocked before transfer')
+                    return
+                assert '127.0.0.1' in summary and str(f.port) in summary and not f.requests
+                answer(a,7);time.sleep(.3)
+                assert not f.requests and not f.received
+                print('PASS decline / destination confirmation',mode)
+                paste(a,h);answer(a,6)
+                if mode=='ok':
+                    def check_image(i,expected):
+                        wait(lambda:len(f.requests)>i and f.requests[i].done and f.received.endswith(f.requests[i].path.encode()),8,'transfer completion')
+                        got=Image.open(io.BytesIO(f.requests[i].data));got.load()
+                        assert got.size==expected.size and got.convert('RGB').tobytes()==expected.tobytes()
+                        assert f.received==b''.join(x.path.encode() for x in f.requests)
+                        assert len({x.path for x in f.requests})==i+1 and f.auth==1
+                        print('PASS',i+1,'image',got.size,len(f.requests[i].data),'bytes; exact pixels / path only / same SSH')
+                    check_image(0,pic)
+                    pic=clipboard('dib');paste(a,h)
+                    check_image(1,pic)
+                    paste(a,h,True);time.sleep(.2)
+                    assert len(f.requests)==2
+                    print('PASS bitmap, single prompt, repeat ignored')
+                else:
+                    answer(a,1)
+                    assert not f.received and len(f.requests)==int(mode!='nosftp')
+                    print('PASS no paste on',mode)
+                clipboard('text');paste(a,h)
+                wait(lambda:f.received.endswith(b'\x16'),3,'plain Ctrl+V')
+                assert f.received.count(b'\x16')==1
+                print('PASS terminal Ctrl+V unchanged')
+            except Exception:
+                print('diagnostics',[(cls(x),txt(x)[:50]) for x in a.windows() if cls(x) in ['PuTTY','#32770','PuTTYConfigBox']],f.auth,len(f.requests),len(f.received),f.fail)
+                raise
+    finally:
+        f.close()
+        if log.is_file():log.unlink()
+if __name__=='__main__':
+    for m in ['sshlog','sshrawlog','ok','nosftp','refuse','writefail']:exercise(fixture,m)
