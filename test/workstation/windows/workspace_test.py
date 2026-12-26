@@ -31,6 +31,21 @@ class TunnelFixture(Fixture):
 one,two,three,four=TunnelFixture(),Fixture(),Fixture(),Fixture()
 one.pick=True
 two.label=b'analysis'
+pdf=io.BytesIO()
+Image.new('RGB',(440,240),(45,105,160)).save(pdf,'PDF',save_all=True,append_images=[Image.new('RGB',(440,240),(52,164,123))])
+one.reports={
+    'timing.pdf':pdf.getvalue(),
+    'notes.md':b'# Build report\n\n## Timing checks\n\n**All tests passed** for `core_top`.\n\n- Setup slack  0.182 ns\n- Hold slack  0.057 ns\n\n> Run on a clean workspace.\n\n~~~sh\nmake verify\n~~~\n\n[Local reference](file:///not-opened)\n',
+    'stats.csv':'Module,Status,Slack,Comment\r\ncore_top,OK,0.182,"setup, fast"\r\nio,OK,0.057,"hold ""slow"""\r\n測試,OK,0.1,"two\nlines"\r\n'.encode(),
+    'follow.log':b'INFO started\n',
+    'paging.log':b''.join(f'INFO line {n:05d}\n'.encode() for n in range(20000)),
+    'core.sv':b'// Four-stage pipeline\nmodule core_top (\n    input  logic clk,\n    input  logic reset_n,\n    input  logic [7:0] data_in,\n    output logic [7:0] data_out\n);\n    always_ff @(posedge clk) begin\n        if (!reset_n)\n            data_out <= 0;\n        else\n            data_out <= data_in;\n    end\nendmodule\n',
+    'unicode.txt':('漢'*90000).encode(),
+    'bad.txt':b'\xff\xfe',
+    'broken.pdf':b'not a pdf',
+}
+one.sparse_reads=[]
+one.preview_dir=run
 listener=socket.socket()
 listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(4)
 with socket.socket() as candidate:
@@ -86,7 +101,7 @@ try:
                 (run/('ready'+str(j))).write_text('ready')
                 if j==2:exercise_tunnels()
                 if j==2 and pictures:
-                    wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),32,'docked image')
+                    wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),60,'docked image')
                     assert len(one.requests)==1 and not two.requests
                     result=Image.open(io.BytesIO(one.requests[0].data))
                     assert result.convert('RGB').tobytes()==image.tobytes()
@@ -132,6 +147,9 @@ try:
             assert any(q.startswith(b'tmux list-panes ') for q in one.queries)
             assert any(b"tmux capture-pane -p -t '$7:'" in q for q in one.queries)
             assert '/work/demo' in one.listed
+            assert one.sparse_reads and min(one.sparse_reads)>=5*1024**3-262144
+            assert len(one.sparse_reads)<=10,one.sparse_reads
+            print('PASS 5 GiB virtual log only read the last SFTP frame')
             assert one.files['./demo/nested/檔案.txt'].data==b'workspace' and './demo/empty' in one.folders
             assert one.files['./demo/nested/third.bin'].data==bytes(123)
             print('PASS real SSH query channels and recursive folder contents')

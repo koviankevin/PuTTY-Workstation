@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Workstation {
+ internal enum Slice { First, Previous, Next, Tail }
+ internal sealed class TextSlice {
+    internal long Start,End,Size;
+    internal string Text;
+    internal bool Limited;
+    internal const int Block=256*1024;
+    const int TailLimit=8*Block;
+    static int LastLines(byte[] bytes,int n){
+        int i=n-1,lines=0;
+        if(i>=0&&bytes[i]=='\n')i--;
+        for(;i>=0;i--)if(bytes[i]=='\n'&&++lines==500)return i+1;
+        return -1;
+    }
+    internal static TextSlice Read(Session t,string path,ulong length,Slice mode,long boundary){
+        if(length>Int64.MaxValue)throw new IOException("主機未提供可定位的檔案大小。");
+        long size=(long)length;
+        bool tail=mode==Slice.Tail,back=tail||mode==Slice.Previous;
+        if(boundary<0||boundary>size)throw new IOException("檔案長度已變更，請重新整理。");
+        long edge=mode==Slice.First?0:tail?size:boundary;
+        int block=Block;
+        while(true){
+            long offset=back?Math.Max(0,edge-block):edge;
+            int count=(int)Math.Min(block,back?edge-offset:size-offset);
+            byte[] bytes=new byte[count];
+            if(count>0)using(var input=new Sftp.Reader(t.Engine,path)){
+                input.Seek(offset);
+                if(input.Read(bytes,count)!=count)throw new IOException("檔案讀取不完整，請重新整理。");
+            }
+            int start=0,end=count;bool limited=false;
+            if(tail){
+                int at=LastLines(bytes,count);
+                if(at>=0)start=at;
+                else if(offset>0&&block<TailLimit){block*=2;continue;}
+                else if(offset>0)limited=true;
+            }
+            // Adjacent pages meet at a line boundary or a complete UTF-8 code point.
+            if(back&&offset>0&&start==0){
+                int line=Array.IndexOf(bytes,(byte)10);
+                if(line>=0&&line<count-1)start=line+1;
+                else while(start<count&&(bytes[start]&192)==128)start++;
+            }
+            if(!back&&count>0&&offset+count<size){
+                int line=Array.LastIndexOf(bytes,(byte)10);
+                if(line>=0)end=line+1;
+                else {
+                    int p=count-1;
+                    while(p>0&&(bytes[p]&192)==128)p--;
+                    int need=bytes[p]<128?1:bytes[p]<224?2:bytes[p]<240?3:4;
+                    if(count-p<need)end=p;
+                }
+            }
+            if(count!=0&&(start>=end||Array.IndexOf(bytes,(byte)0,start,end-start)>=0))
+                throw new IOException("檔案含二進位資料，無法以文字預覽。");
+            string content;
+            try{content=new UTF8Encoding(false,true).GetString(bytes,start,end-start);}
+            catch(DecoderFallbackException){throw new IOException("無法辨識為 UTF-8 文字。");}
+            return new TextSlice{Start=offset+start,End=offset+end,Size=size,Limited=limited,
+                Text=content.Replace("\r\n","\n").Replace('\r','\n')};
+        }
+    }
+ }
+ internal sealed class TableSample {
+    internal readonly List<string[]> Rows=new List<string[]>();
+    internal int Columns;
+    internal bool Limited;
+    internal static TableSample Parse(string text,char separator,bool partial){
+        var table=new TableSample();
+        var row=new List<string>();var field=new StringBuilder();
+        bool quoted=false,closed=false;
+        for(int i=0;i<=text.Length;i++){
+            bool end=i==text.Length;
+            if(end&&partial){table.Limited=true;break;}
+            if(end&&(i==0||text[i-1]=='\n')&&!quoted)break;
+            char ch=end?'\n':text[i];
+            if(quoted){
+                if(end)throw new InvalidDataException("CSV 引號未結束。");
+                if(ch!='"'){field.Append(ch);continue;}
+                if(i+1<text.Length&&text[i+1]=='"'){field.Append('"');i++;continue;}
+                quoted=false;closed=true;continue;
+            }
+            if(ch=='"'&&field.Length==0&&!closed){quoted=true;continue;}
+            if(ch!=separator&&ch!='\n'){
+                if(closed)throw new InvalidDataException("CSV 引號後有未預期的字元。");
+                field.Append(ch);continue;
+            }
+            if(row.Count>=100)throw new InvalidDataException("欄數超過 100，改用原文檢視。");
+            row.Add(field.ToString());field.Length=0;closed=false;
+            if(ch=='\n'){
+                table.Columns=Math.Max(table.Columns,row.Count);table.Rows.Add(row.ToArray());row.Clear();
+                if(table.Rows.Count>=2000&&i+1<text.Length){table.Limited=true;break;}
+            }
+        }
+        return table;
+    }
+ }
+ internal partial class Workspace {
+    static string PlainSlice(TextSlice s){
+        return CleanText(s.Text).TrimStart('\uFEFF');
+    }
+    static RemoteEntry FindRemote(Session t,string dir,string name){
+        var file=Sftp.Run(t.Engine,Sftp.List,dir,null).FirstOrDefault(e=>e.Name==name);
+        if(file==null||file.Special)throw new IOException("找不到可預覽的項目，請確認路徑與權限。");
+        return file;
+    }
+    static byte[] ReadPdf(Session t,RemoteEntry e,string path){
+        const int limit=32*1024*1024;
+        if(e.Size>limit)throw new IOException("PDF 預覽上限為 32 MiB。");
+        var bytes=new byte[(int)e.Size];
+        using(var input=new Sftp.Reader(t.Engine,path)){
+            if(input.Read(bytes,bytes.Length)!=bytes.Length||bytes.Length<5||
+               Encoding.ASCII.GetString(bytes,0,5)!="%PDF-")throw new IOException("PDF 檔頭不完整。");
+        }
+        return bytes;
+    }
+    static bool StartsAtTail(string name,ulong length){
+        return Regex.IsMatch(name,@"(?i)\.(?:log|out|err|trace)(?:\.[0-9]+)?$")||
+            (length>TextSlice.Block&&!Regex.IsMatch(name,@"(?i)\.(csv|tsv|md|markdown)$"));
+    }
+ }
+}

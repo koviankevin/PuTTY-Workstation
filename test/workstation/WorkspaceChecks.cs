@@ -291,9 +291,9 @@ namespace Workstation {
         Check(FilePick.Token("alpha   '檔案 1.png'  z",11)=="檔案 1.png"&&FilePick.Token("foo   bar",4)=="","quoted UTF-8 ls name and column gap");
     }
     static void PickChecks(Workspace a,Session t){
-        Check(ReadText(t,new RemoteEntry{Size=9},"./demo/nested/檔案.txt")=="workspace","read UTF-8 text file over SFTP");
+        Check(PlainSlice(TextSlice.Read(t,"./demo/nested/檔案.txt",9,Slice.First,0))=="workspace","read UTF-8 text file over SFTP");
         bool bad=false;
-        try{ReadText(t,new RemoteEntry{Size=123},"./demo/nested/third.bin");}catch(IOException){bad=true;}
+        try{TextSlice.Read(t,"./demo/nested/third.bin",123,Slice.First,0);}catch(IOException){bad=true;}
         Check(bad,"reject binary text preview");
         bool done=false,shown=false;
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(140)};
@@ -570,6 +570,7 @@ namespace Workstation {
             ExtraChecks(a,first);
             FocusChecks(a,first);
             PickChecks(a,first);
+            AllPreviews(a,first);
             a.Select(second);
             Check(!a.Get<System.Windows.Controls.Border>("Browser").IsVisible,"isolate browser between panes");
             a.Select(first);a.ToggleFiles(false);

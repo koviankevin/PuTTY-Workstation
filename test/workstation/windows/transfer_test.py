@@ -82,6 +82,11 @@ class File(p.SFTPHandle):
         assert len(self.data)==off
         self.data.extend(block);return p.SFTP_OK
     def read(self,off,size):
+        if self.path=='./reports/build.log':
+            self.owner.sparse_reads.append(off)
+            assert off>=5*1024**3-262144
+            data=b'INFO ready 0123\n'*16384
+            return data[off-(5*1024**3-len(data)):off-(5*1024**3-len(data))+size]
         if self.path=='./offset64':
             assert off in (2**32+123,2**32+127)
             return b'test' if off==2**32+123 else b''
@@ -114,6 +119,12 @@ class Store(p.SFTPServerInterface):
             entry('..',0o40755,0)
             entry('bad/name',0o100600,0)
             entry('invisible\u202efile',0o100600,0)
+        if path=='./reports' and hasattr(self.owner,'reports'):
+            if (self.owner.preview_dir/'append.now').exists():self.owner.reports['follow.log']=b'INFO started\nPASS appended\n'
+            if (self.owner.preview_dir/'rotate.now').exists():self.owner.reports['follow.log']=b'INFO rotated\n'
+            for name,data in self.owner.reports.items():entry(name,0o100600,len(data))
+            entry('build.log',0o100600,5*1024**3)
+            entry('link.py',0o120777,0)
         for n in self.owner.folders:
             if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o40700,0)
         for n,f in self.owner.files.items():
@@ -121,6 +132,12 @@ class Store(p.SFTPServerInterface):
         return values
     def open(self,path,flags,attr):
         if path=="/work/demo/preview.png":path="./preview.png"
+        if path.startswith('./reports/') and hasattr(self.owner,'reports'):
+            assert not flags&os.O_WRONLY
+            assert path!='./reports/link.py'
+            f=File(path,self.owner)
+            if path!='./reports/build.log':f.data=self.owner.reports[path.split('/')[-1]]
+            return f
         if path.startswith('./'):
             if flags&os.O_WRONLY:
                 assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT

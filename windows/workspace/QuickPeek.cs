@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 
 namespace Workstation {
@@ -122,7 +123,7 @@ namespace Workstation {
             var choice=Choice(page,"可能的 tmux 目錄",choices,-1);
             choice.SelectionChanged+=delegate{if(choice.SelectedIndex>=0)path.Text=RemotePath((string)choice.SelectedItem,name);};
         }
-        var note=Info("只讀取圖片或 64 KiB 以內的 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
+        var note=Info("支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
         var open=Link("預覽",delegate{},true);open.IsDefault=true;
         open.Click+=async delegate{
             open.IsEnabled=false;note.Text="讀取中…";
@@ -132,40 +133,89 @@ namespace Workstation {
         foot.Children.Add(Link("關閉",()=>d.Close()));foot.Children.Add(open);
         d.ContentRendered+=delegate{path.Focus();path.CaretIndex=path.Text.Length;};d.ShowDialog();
     }
-    static string ReadText(Session t,RemoteEntry file,string path){
-        const int limit=65536;
-        if(file.Size>limit)throw new IOException("文字預覽上限為 64 KiB。");
-        using(var reader=new Sftp.Reader(t.Engine,path)){
-            byte[] buf=new byte[limit+1];int n=reader.Read(buf,buf.Length);
-            if(n>limit||Array.IndexOf(buf,(byte)0,0,n)>=0)throw new IOException("檔案過大或包含二進位資料。");
-            try{return CleanText(new UTF8Encoding(false,true).GetString(buf,0,n));}
-            catch(DecoderFallbackException){throw new IOException("只支援 UTF-8 文字和 PNG、JPEG、BMP、GIF 圖片。");}
-        }
+    static bool Previewable(RemoteEntry file){return file!=null&&!file.Special;}
+    async void PreviewEntry(Session t,RemoteEntry entry){
+        if(!Previewable(entry)||t!=active||locked||t.Files.Busy)return;
+        if(Viewable(entry)){PreviewFile(t,entry);return;}
+        int epoch=t.Epoch;
+        try{await OpenRemote(w,t,epoch,Sftp.Join(t.Files.Directory,entry.Name));}
+        catch(Exception ex){if(Live(t,epoch)&&t==active)Warn(ex.Message);}
     }
     async Task OpenRemote(Window owner,Session t,int epoch,string path){
         if(!Live(t,epoch)||t.Files.Busy)throw new IOException("請確認連線，待傳輸完成後重試。");
+        if(String.IsNullOrWhiteSpace(path)||path.Contains("\\"))throw new IOException("請輸入有效的遠端路徑。");
+        path=path.TrimEnd('/');if(path.Length==0)path="/";
         int slash=path.LastIndexOf('/');
         string dir=slash<0?".":slash==0?"/":path.Substring(0,slash);
         string name=path.Substring(slash+1);
-        path=Sftp.Join(dir,name);
-        RemoteEntry file=null;BitmapSource image=null;string text=null;
+        bool root=path=="/"||path==".";
+        if(!root)path=Sftp.Join(dir,name);
+        RemoteEntry file=null;BitmapSource image=null;TextSlice text=null;byte[] pdf=null;
+        List<RemoteEntry> folder=null;
         t.Files.Busy=true;
-        var engine=t.Engine;
         try{
             await Task.Run(()=>{
-                file=Sftp.Run(engine,Sftp.List,dir,null).FirstOrDefault(e=>e.Name==name);
-                if(file==null||file.Folder||file.Special)throw new IOException("找不到可預覽的一般檔案，請確認路徑。");
-                if(Viewable(file))image=FetchPreview(t,file,path);
-                else text=ReadText(t,file,path);
+                file=root?new RemoteEntry{Name=path,Folder=true}:FindRemote(t,dir,name);
+                if(file.Folder)folder=Sftp.Run(t.Engine,Sftp.List,path,null);
+                else if(Viewable(file))image=FetchPreview(t,file,path);
+                else if(name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))pdf=ReadPdf(t,file,path);
+                else text=TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);
             });
         }finally{t.Files.Busy=false;}
         if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active))return;
-        if(image!=null){ShowBitmap(owner,t,file,image);return;}
-        var d=Sheet("文字預覽   ·   "+name,820,570);d.Owner=owner;
-        var root=Body(d);var foot=Footer(root);
-        var label=Info(t.Target.Endpoint+"    ·    "+path);DockPanel.SetDock(label,Dock.Top);root.Children.Add(label);
-        var output=ReadOnlyText();output.Text=text;root.Children.Add(output);
-        foot.Children.Add(Link("關閉",()=>d.Close(),true));d.ShowDialog();output.Clear();
+        if(folder!=null)ShowFolder(owner,t,epoch,path,folder);
+        else if(image!=null)ShowBitmap(owner,t,file,image);
+        else if(pdf!=null)ShowPdf(owner,t,epoch,path,name,pdf);
+        else ShowText(owner,t,epoch,path,dir,name,text);
+    }
+    void ShowFolder(Window owner,Session t,int epoch,string path,List<RemoteEntry> files){
+        var d=Sheet("資料夾預覽   ·   "+path,740,540);d.Owner=owner;
+        WrapPanel bar;var root=PreviewBody(d,t,path,"資料夾",out bar);
+        var list=new ListBox{Background=ColorOf("#0F141D"),Foreground=ColorOf("#DFE8F4"),
+            BorderBrush=ColorOf("#28394E"),HorizontalContentAlignment=HorizontalAlignment.Stretch};
+        list.ItemContainerStyle=PreviewItemStyle();
+        ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+        root.Children.Add(list);
+        var filter=new TextBox{Width=178,Height=32,MaxLength=256,ToolTip="篩選檔名   Ctrl+F",Margin=new Thickness(0,0,8,0)};
+        var status=Label("","#A1B9D1",13);status.Margin=new Thickness(4,0,8,0);
+        var open=PeekAction("開啟",delegate{});
+        bar.Children.Add(PeekAction("篩選",()=>{filter.Focus();filter.SelectAll();}));bar.Children.Add(filter);
+        bar.Children.Add(open);bar.Children.Add(PeekAction("關閉",()=>d.Close()));bar.Children.Add(status);
+        Action refresh=delegate{
+            list.Items.Clear();
+            foreach(var item in files.Where(x=>x.Name.IndexOf(filter.Text,StringComparison.OrdinalIgnoreCase)>=0)){
+                var row=new DockPanel{Margin=new Thickness(8,5,10,5)};
+                var symbol=Icon(item.Folder?"\uE8B7":"\uE8A5",item.Folder?"#EFC288":"#8AC9E8",15);
+                symbol.Margin=new Thickness(0,0,12,0);row.Children.Add(symbol);
+                var size=Label(item.Special?"特殊檔案":item.Folder?"資料夾":item.DisplaySize,"#91B0C9",12);
+                DockPanel.SetDock(size,Dock.Right);row.Children.Add(size);
+                row.Children.Add(Label(item.Name,"#E3EEF8",14));
+                list.Items.Add(new ListBoxItem{Tag=item,Content=row,ToolTip=item.Name,IsEnabled=!item.Special});
+            }
+            status.Text=list.Items.Count+" 項";
+            list.SelectedItem=list.Items.Cast<ListBoxItem>().FirstOrDefault(x=>x.IsEnabled);
+            open.IsEnabled=list.SelectedItem!=null;
+        };
+        Action browse=async delegate{
+            var item=list.SelectedItem as ListBoxItem;
+            if(item==null||!item.IsEnabled||!list.IsEnabled||!Live(t,epoch))return;
+            var e=(RemoteEntry)item.Tag;
+            status.Text="讀取中…";list.IsEnabled=open.IsEnabled=filter.IsEnabled=false;
+            try{await OpenRemote(d,t,epoch,Sftp.Join(path,e.Name));status.Text=list.Items.Count+" 項";}
+            catch(Exception ex){status.Text=ex.Message;}
+            finally{list.IsEnabled=open.IsEnabled=filter.IsEnabled=true;if(d.IsVisible)list.Focus();}
+        };
+        open.Click+=delegate{browse();};
+        filter.TextChanged+=delegate{refresh();};
+        list.MouseDoubleClick+=delegate(object s,MouseButtonEventArgs e){
+            var row=ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) as ListBoxItem;
+            if(row!=null&&row.IsSelected)browse();
+        };
+        d.PreviewKeyDown+=delegate(object s,KeyEventArgs e){
+            if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){filter.Focus();filter.SelectAll();e.Handled=true;}
+            if(e.Key==Key.Enter||(e.Key==Key.Space&&list.IsKeyboardFocusWithin)){e.Handled=true;browse();}
+        };
+        refresh();d.ContentRendered+=delegate{list.Focus();};d.ShowDialog();
     }
  }
 }

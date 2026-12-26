@@ -8,6 +8,8 @@ cmake --build qa/build --target putty
 & ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./stable/PuTTY-Workstation
 ```
 
+1.2.0 的 PDF 預覽在建置時參考 Windows SDK 的 `UnionMetadata\10.*\Windows.winmd` 與 .NET Framework 的 Windows Runtime 組件。建置腳本選用已安裝的最新一份 Windows 10 或 11 SDK 中繼資料。執行時由 Windows 內建的 Windows.Data.Pdf 顯示內容。
+
 ## 本機回歸測試
 
 使用 64 位元 Python 3.12。請在允許建立非互動視窗站的 Windows 測試帳號執行。測試只向 127.0.0.1 動態連接埠建立連線，透過臨時主機金鑰與測試伺服器確認指紋，使用 Connect Once，不在伺服器上執行傳來的指令。測試會建立、移除本輪專用的隨機 QA 站台，並比對前後清單。測試前請使用沒有自訂 Default Settings 的測試帳號，以免繼承代理或轉送設定。
@@ -38,6 +40,8 @@ python test/workstation/windows/workspace_test.py --images
 
 Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)，自動測試只取得介面，不要求驗證。備份使用 [ProtectedData](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8.1) 的 CurrentUser 範圍。
 
+預覽回歸測試會自動跟著兩輪 workspace_test.py 執行。測試用 SFTP 站提供 5 GiB 的虛擬 log、20,000 行的分段範例、可追加與輪替的 log、UTF-8 跨區段字串、兩頁 PDF、原始碼、Markdown、CSV 和無效資料。測試程式記錄實際讀取位移，檢查 Windows 預覽控制項、翻頁像素與關閉後的連線狀態。測試資料和擷取的畫面僅在本機 QA 目錄產生。
+
 ## 發行 Windows 版本
 
 每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [私人 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
@@ -47,7 +51,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 3. 確定本機檢查通過後使用 `--publish`。腳本會核對私人儲存庫和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.1.0'
+$tag = 'v1.2.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
 python windows/publish_release.py $tag $zip --publish
