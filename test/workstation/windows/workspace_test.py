@@ -16,7 +16,7 @@ try:
         try:
             for j,srv in enumerate([one,two,three,four],1):
                 p=run/('pid'+str(j))
-                wait(lambda:p.exists() and p.stat().st_size or a.done(),48,'test first tab')
+                wait(lambda:p.exists() and p.stat().st_size or a.done(),145,'test first tab')
                 assert not a.done()
                 engine=int(p.read_text(encoding='utf-8'))
                 def hostdialog():
@@ -42,6 +42,11 @@ try:
             assert not two.files and not two.listed and one.listed
             assert bytes(one.files['./往返.bin'].data)==bytes((i%251 for i in range(180123)))
             assert one.files['./empty'].done and not one.files['./empty'].data
+            if not pictures:
+                big='測試 20MiB.bin'
+                assert len(one.files['./'+big].data)==20*1024*1024+719
+                assert hashlib.sha256(one.files['./'+big].data).digest()==hashlib.sha256((run/big).read_bytes()).digest()
+                print('PASS remote >16 MiB payload verified independently')
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
             extra=one.requests[0].path.encode() if pictures else b''
             assert one.received==b'ae'+extra and two.received==b'bcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
@@ -58,7 +63,7 @@ try:
 finally:
     one.close();two.close();three.close();four.close()
 if not pictures and (run/'results.txt').read_text(encoding='utf-8').strip().endswith('DONE'):
-    folder=ROOT/'next/PuTTY-Workstation'
+    folder=ROOT/'stream/PuTTY-Workstation'
     with App(folder/'PuTTY-Workstation.exe') as app:
         hwnd=wait(lambda:next((x for x in app.windows() if cls(x).startswith('HwndWrapper') and txt(x).startswith('PuTTY Workstation')),None),10,'actual packaged executable')
         ok(api(U,'PostMessageW',I,H,D,L,L)(hwnd,16,0,0))

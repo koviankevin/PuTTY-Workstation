@@ -12,7 +12,8 @@ typedef struct WorkspaceTransfer {
     SshChannel *sc;
     ImageResult done;
     FileResult file_done;
-    unsigned op, error, entries, reads;
+    unsigned op, error, entries;
+    uint64_t position;
     char *remote;
     void *ctx;
     strbuf *payload, *rx;
@@ -23,7 +24,7 @@ typedef struct WorkspaceTransfer {
     unsigned outstanding;
     enum {
         IMG_OPENING, IMG_SUBSYSTEM, IMG_VERSION, IMG_HANDLE,
-        IMG_WRITING, IMG_READING, IMG_CLOSING, IMG_FINISHED
+        IMG_WRITING, IMG_READING, IMG_PAUSED, IMG_CLOSING, IMG_FINISHED
     } state;
 } WorkspaceTransfer;
 
@@ -41,7 +42,7 @@ static void finish(WorkspaceTransfer *u, const char *error)
     if (u->file_done) {
         ptrlen data = make_ptrlen(u->payload->s, error || u->op == WS_PUT ?
                                    0 : u->payload->len);
-        u->file_done(u->ctx, error ? u->error : WS_OK, data);
+        u->file_done(u->ctx, error ? u->error : WS_OK, data, NULL);
     } else {
         u->done(u->ctx, error ? NULL : u->path, error);
     }
@@ -79,7 +80,10 @@ static strbuf *packet(WorkspaceTransfer *u, unsigned code)
     strbuf *p = strbuf_new();
     put_uint32(p, 0);
     put_byte(p, code);
-    put_uint32(p, code == SSH_FXP_INIT ? SFTP_PROTO_VERSION : ++u->serial);
+    /* Zero is reserved for a vacant pipeline slot, including after wrap. */
+    if (code != SSH_FXP_INIT && ++u->serial == 0)
+        u->serial++;
+    put_uint32(p, code == SSH_FXP_INIT ? SFTP_PROTO_VERSION : u->serial);
     return p;
 }
 
@@ -88,6 +92,18 @@ static void transmit(WorkspaceTransfer *u, strbuf *p)
     PUT_32BIT_MSB_FIRST(p->u, p->len - 4);
     sshfwd_write(u->sc, p->s, p->len);
     strbuf_free(p);
+}
+
+/* Hand one frame to the client, then wait for the pipe reader/writer.
+ * The SSH channel stays open, with no outstanding wire requests. */
+static void pause_file(WorkspaceTransfer *u)
+{
+    u->state = IMG_PAUSED;
+    ptrlen block = make_ptrlen(u->payload->s, u->op == WS_GET ? u->payload->len : 0);
+    u->file_done(u->ctx, WS_MORE, block, u);
+    strbuf_clear(u->payload);
+    u->offset = 0;
+    refresh_timeout(u);
 }
 
 static void write_more(WorkspaceTransfer *u)
@@ -101,7 +117,8 @@ static void write_more(WorkspaceTransfer *u)
             n = IMG_BLOCK;
         strbuf *p = packet(u, SSH_FXP_WRITE);
         put_string(p, u->handle, u->handle_len);
-        put_uint64(p, u->offset);
+        put_uint64(p, u->position);
+        u->position += n;
         put_string(p, u->payload->u + u->offset, n);
         u->offset += n;
         u->pending[i] = u->serial;
@@ -109,6 +126,10 @@ static void write_more(WorkspaceTransfer *u)
         transmit(u, p);
     }
     if (!u->outstanding) {
+        if (u->op == WS_PUT && u->payload->len) {
+            pause_file(u);
+            return;
+        }
         u->state = IMG_CLOSING;
         strbuf *p = packet(u, SSH_FXP_CLOSE);
         put_string(p, u->handle, u->handle_len);
@@ -123,10 +144,28 @@ static void read_more(WorkspaceTransfer *u, bool close)
                        u->op == WS_LIST ? SSH_FXP_READDIR : SSH_FXP_READ);
     put_string(p, u->handle, u->handle_len);
     if (!close && u->op == WS_GET) {
-        put_uint64(p, u->payload->len);
-        put_uint32(p, IMG_BLOCK);
+        put_uint64(p, u->position);
+        size_t remaining = WS_FRAME_BYTES - u->payload->len;
+        put_uint32(p, remaining < IMG_BLOCK ? remaining : IMG_BLOCK);
     }
     transmit(u, p);
+}
+
+void file_channel_resume(void *stream, ptrlen block, bool cancel)
+{
+    WorkspaceTransfer *u = stream;
+    assert(u->state == IMG_PAUSED);
+    if (cancel || block.len > WS_FRAME_BYTES || (u->op == WS_GET && block.len)) {
+        stop_upload(u, "File transfer cancelled.");
+        return;
+    }
+    refresh_timeout(u);
+    if (u->op == WS_PUT) {
+        put_data(u->payload, block.ptr, block.len);
+        write_more(u);
+    } else {
+        read_more(u, false);
+    }
 }
 
 /* Forward only name, mode and size. Do not use the server's longname. */
@@ -161,7 +200,7 @@ static bool names(WorkspaceTransfer *u, BinarySource *src)
                 get_string(src);
             }
         }
-        if (get_err(src) || u->payload->len + name.len + 16 > WS_FILE_LIMIT)
+        if (get_err(src) || u->payload->len + name.len + 16 > WS_DIRECTORY_BYTES)
             return false;
         put_stringpl(u->payload, name);
         put_uint32(u->payload, mode);
@@ -231,11 +270,15 @@ static void reply(WorkspaceTransfer *u)
             ptrlen block = get_string(src);
             if (get_err(src) || !block.len || block.len > IMG_BLOCK || get_avail(src))
                 goto invalid;
-            if (u->payload->len + block.len > WS_FILE_LIMIT || ++u->reads > 32768) {
-                u->error = WS_LIMIT;
+            if (block.len > WS_FRAME_BYTES - u->payload->len ||
+                UINT64_MAX - u->position < block.len)
                 goto invalid;
-            }
             put_data(u->payload, block.ptr, block.len);
+            u->position += block.len;
+            if (u->payload->len == WS_FRAME_BYTES) {
+                pause_file(u);
+                return;
+            }
         } else {
             goto invalid;
         }
@@ -393,7 +436,10 @@ void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
     u->error = WS_FAILED;
     u->remote = mkstr(path);
     u->payload = strbuf_new_nm();
-    put_data(u->payload, body.ptr, body.len);
+    if (op == WS_GET && body.len == 8)
+        u->position = GET_64BIT_MSB_FIRST(body.ptr);
+    else if (op == WS_PUT)
+        put_data(u->payload, body.ptr, body.len);
     u->rx = strbuf_new();
     u->file_done = cb;
     u->ctx = ctx;

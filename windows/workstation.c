@@ -15,6 +15,7 @@ typedef struct FileBridge {
     WinGuiSeat *seat;
     strbuf *request;
     struct handle *out;
+    void *continuation;
     bool busy, broken;
 } FileBridge;
 
@@ -25,9 +26,14 @@ static void files_sent(struct handle *h, size_t backlog, int err, bool close)
         b->broken = true;
 }
 
-static void file_result(void *ctx, unsigned status, ptrlen body)
+static void file_result(void *ctx, unsigned status, ptrlen body, void *continuation)
 {
     FileBridge *b = ctx;
+    b->continuation = continuation;
+    /* A paused transfer can time out or disconnect while the client is
+     * writing to disk. Do not put an unsolicited reply on the pipe. */
+    if (!b->busy)
+        return;
     b->busy = false;
     if (b->broken)
         return;
@@ -52,8 +58,9 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         return 0;
     size_t path = GET_32BIT_MSB_FIRST(r->u + 1);
     size_t size = GET_32BIT_MSB_FIRST(r->u + 5);
-    if (path > 4096 || size > WS_FILE_LIMIT || r->len > 9 + path + size) {
-        file_result(b, WS_FAILED, make_ptrlen(NULL, 0));
+    if (path > 4096 || size > WS_FRAME_BYTES || r->len > 9 + path + size) {
+        b->busy = true;
+        file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
         b->broken = true;
         return 0;
     }
@@ -62,10 +69,20 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
     b->busy = true;
     WinGuiSeat *wgs = b->seat;
     int logging = conf_get_int(wgs->conf, CONF_logtype);
-    if (wgs->session_closed || logging == LGTYP_PACKETS || logging == LGTYP_SSHRAW ||
-        !ssh_workspace_file(wgs->backend, r->u[0], make_ptrlen(r->u+9, path),
-                            make_ptrlen(r->u+9+path, size), file_result, b))
-        file_result(b, WS_UNAVAILABLE, make_ptrlen(NULL, 0));
+    bool disabled = wgs->session_closed || logging == LGTYP_PACKETS ||
+        logging == LGTYP_SSHRAW;
+    unsigned op = r->u[0];
+    ptrlen body = make_ptrlen(r->u+9+path, size);
+    if (b->continuation) {
+        void *stream = b->continuation;
+        b->continuation = NULL;
+        file_channel_resume(stream, body, disabled || op != WS_NEXT || path != 0);
+    } else if (op == WS_NEXT || op == WS_ABORT) {
+        file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
+    } else if (disabled || !ssh_workspace_file(
+                   wgs->backend, op, make_ptrlen(r->u+9, path), body, file_result, b)) {
+        file_result(b, WS_UNAVAILABLE, make_ptrlen(NULL, 0), NULL);
+    }
     strbuf_free(r);
     b->request = strbuf_new_nm();
     return 0;

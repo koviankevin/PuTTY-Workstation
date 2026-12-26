@@ -1,6 +1,8 @@
 // Included only by Build.ps1 -TestBuild. Never compiled into the user package.
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using ComData=System.Runtime.InteropServices.ComTypes.IDataObject;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -23,7 +25,7 @@ namespace Workstation {
         }while(DateTime.UtcNow<end);
     }
     static void Until(Func<bool> test,string what){
-        for(int i=0;i<140;i++){Pump(70);if(test()){Check(true,what);return;}}
+        for(int i=0;i<470;i++){Pump(70);if(test()){Check(true,what);return;}}
         throw new Exception("Timed out "+what);
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
@@ -70,6 +72,106 @@ namespace Workstation {
     }
     [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
     static extern bool SetProp(IntPtr h,string prop,IntPtr val);
+    [ComImport,Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITestItem {
+        void BindToHandler(IntPtr context,ref Guid bhid,ref Guid iid,[MarshalAs(UnmanagedType.IUnknown)] out object target);
+    }
+    [ComImport,Guid("00000122-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITestTarget {
+        void DragEnter(ComData data,uint keys,long point,ref uint effect);
+        void DragOver(uint keys,long point,ref uint effect);
+        void DragLeave();
+        void Drop(ComData data,uint keys,long point,ref uint effect);
+    }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode,PreserveSig=false)]
+    static extern void SHCreateItemFromParsingName(string path,IntPtr context,ref Guid id,out ITestItem item);
+    static string Digest(string path){
+        using(var file=File.OpenRead(path))
+        using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(file));
+    }
+    static void ShellCopy(Session t,RemoteEntry[] selected){
+        string dest=Directory.CreateDirectory("drop-"+Guid.NewGuid().ToString("N")).FullName;
+        var iid=typeof(ITestItem).GUID;
+        ITestItem item;SHCreateItemFromParsingName(dest,IntPtr.Zero,ref iid,out item);
+        var bhid=new Guid("3981e225-f559-11d3-8e3a-00c04f6837d5");
+        var dropId=typeof(ITestTarget).GUID;
+        object obj;item.BindToHandler(IntPtr.Zero,ref bhid,ref dropId,out obj);
+        var target=(ITestTarget)obj;
+        using(var drag=new RemoteDrag(t,selected)){
+            uint effect=1;
+            target.DragEnter(drag,1,0,ref effect);
+            Check(effect==1&&!drag.Requested,"Windows Shell accepts remote virtual files, no early reads");
+            effect=1;target.DragOver(1,0,ref effect);
+            Check(drag.QueryContinueDrag(false,0)==0x40100,"release as copy");
+            effect=1;target.Drop(drag,0,0,ref effect);
+            Check(effect==1&&!drag.Failed,"Windows Shell drop to isolated local folder");
+            foreach(var f in selected){
+                string file=Path.Combine(dest,f.Name);
+                Until(()=>File.Exists(file)&&(ulong)new FileInfo(file).Length==f.Size,"Shell copied "+f.Size+" bytes");
+                Check(Digest(file)==Digest(f.Name),"Windows Shell download SHA-256 matches input");
+            }
+        }
+    }
+    static void StreamingChecks(Workspace a,Session t){
+        const int length=20*1024*1024+719;
+        const string big="測試 20MiB.bin",small="exact.bin";
+        var rand=new Random(217);
+        var chunk=new byte[65536];
+        using(var f=File.Create(big)){
+            while(f.Position<length){
+                rand.NextBytes(chunk);f.Write(chunk,0,(int)Math.Min(length-f.Position,chunk.Length));
+            }
+        }
+        File.WriteAllBytes(small,new byte[Sftp.Frame]);
+        var incoming=new DataObject();
+        var paths=new[]{Path.GetFullPath(big),Path.GetFullPath(small)};
+        var iid=typeof(ITestItem).GUID;
+        ITestItem item;SHCreateItemFromParsingName(paths[0],IntPtr.Zero,ref iid,out item);
+        var bhid=new Guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");var dataId=typeof(ComData).GUID;
+        object shellData;item.BindToHandler(IntPtr.Zero,ref bhid,ref dataId,out shellData);
+        var shellPaths=LocalPaths(new DataObject(shellData));
+        Check(shellPaths!=null&&shellPaths.Length==1&&shellPaths[0]==paths[0],"accept actual Windows Shell file data object");
+        incoming.SetData(DataFormats.FileDrop,paths,false);
+        var files=LocalPaths(incoming);
+        var names=Destinations(t.Files.Directory,files);
+        Check(files.SequenceEqual(paths)&&names.SequenceEqual(new[]{"./"+big,"./"+small}),"FileDrop multi-file mapping with Unicode and spaces");
+        Check(!RemoteDrag.ValidName("..\\escape")&&!RemoteDrag.ValidName("COM1.txt")&&!RemoteDrag.ValidName("test:ads"),"reject invalid Windows names for drag");
+        a.Request(t,Sftp.Put,names[0],files[0],files);
+        Until(()=>!t.Files.Busy,"multi-file upload >16 MiB completes");
+        Check(!t.Files.Error&&t.Files.Entries.Any(e=>e.Name==big&&e.Size==length),"large file listed "+t.Files.Note);
+        a.Request(t,Sftp.Get,names[0],"download.bin",null,length);
+        Until(()=>!t.Files.Busy,"download >16 MiB completes");
+        Check(!t.Files.Error&&Digest(big)==Digest("download.bin"),"20 MiB + 719 bytes, upload and download SHA-256 match");
+        a.Request(t,Sftp.Get,names[0],"cancel.bin",null,length);
+        Until(()=>t.Files.Progress.Contains("MiB")||!t.Files.Busy,"progress after first frame");
+        t.Files.Cancel=true;
+        Until(()=>!t.Files.Busy,"cancel at frame boundary");
+        Check(!File.Exists("cancel.bin")&&!Directory.GetFiles(".","*.part").Any(),"cancelled download leaves no local file");
+        using(var seek=new Sftp.Reader(t.Engine,names[0])){
+            byte[] block=new byte[719];seek.Seek(20*1024*1024);
+            Check(seek.Read(block,719)==719&&block.SequenceEqual(chunk.Take(719)),"read from nonzero SFTP offset after cancel");
+        }
+        using(var seek=new Sftp.Reader(t.Engine,"./offset64")){
+            byte[] block=new byte[8];seek.Seek(4294967419L);
+            Check(seek.Read(block,8)==4&&System.Text.Encoding.ASCII.GetString(block,0,4)=="test","64-bit read offset past 4 GiB");
+        }
+        a.Request(t,Sftp.Get,"./interrupted","interrupted.bin");
+        Until(()=>!t.Files.Busy,"server read failure");
+        Check(t.Files.Error&&!File.Exists("interrupted.bin")&&!Directory.GetFiles(".","*.part").Any(),"server failure removes partial local output");
+        a.Request(t,Sftp.Put,"./cancel-upload",big);
+        Until(()=>t.Files.Progress.Contains("MiB")||!t.Files.Busy,"upload progress");
+        t.Files.Cancel=true;
+        Until(()=>!t.Files.Busy,"cancel upload, then re-list");
+        Check(t.Files.Entries.Any(f=>f.Name=="cancel-upload"&&f.Size>0&&f.Size<length),"incomplete upload visible on the remote");
+        var entries=new[]{t.Files.Entries.Single(x=>x.Name==big),t.Files.Entries.Single(x=>x.Name==small)};
+        using(var drag=new RemoteDrag(t,entries)){
+            Check(drag.QueryContinueDrag(true,1)==0x40101&&!drag.Requested,"escape before drop skips download");
+            var formats=drag.EnumFormatEtc(System.Runtime.InteropServices.ComTypes.DATADIR.DATADIR_GET);
+            var list=new System.Runtime.InteropServices.ComTypes.FORMATETC[3];
+            Check(formats.Next(3,list,new int[1])==0&&list[0].cfFormat==RemoteDrag.Descriptor&&list[1].cfFormat==RemoteDrag.Contents,"native virtual-file formats");
+        }
+        ShellCopy(t,entries);
+    }
     static int RunChecks(Application app) {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){File.WriteAllText("error.txt",e.ExceptionObject.ToString());};
@@ -177,13 +279,7 @@ namespace Workstation {
             Until(()=>!first.Files.Busy&&!first.Files.Error,"download completed");
             Check(File.ReadAllBytes("return.bin").SequenceEqual(bytes),"round trip 180123 bytes same SSH");
             Snapshot(a,"split");
-            if(!pictures){
-                using(var f=File.Create("limit.bin"))f.SetLength(Sftp.Limit+1);
-                a.Request(first,Sftp.Put,"./limit","limit.bin");
-                Until(()=>!first.Files.Busy&&first.Files.Error,"reject upload over 16 MiB");
-                a.Request(first,Sftp.Get,"./oversize","oversize.bin");
-                Until(()=>!first.Files.Busy&&first.Files.Error&&!File.Exists("oversize.bin"),"reject oversized download without writing");
-            }
+            if(!pictures)StreamingChecks(a,first);
             a.Select(second);
             Check(!a.Get<System.Windows.Controls.Border>("Browser").IsVisible,"isolate browser between panes");
             a.Select(first);a.ToggleFiles(false);

@@ -13,7 +13,7 @@ class Fixture(p.ServerInterface):
         self.ready=threading.Event()
         self.sock=socket.socket()
         self.sock.bind(('127.0.0.1',0));self.port=self.sock.getsockname()[1]
-        self.sock.listen(1);self.sock.settimeout(75)
+        self.sock.listen(1);self.sock.settimeout(175)
         self.t=None;self.fail=None
         self.th=threading.Thread(target=self.run,daemon=True)
         self.th.start()
@@ -64,6 +64,10 @@ class File(p.SFTPHandle):
         assert len(self.data)==off
         self.data.extend(block);return p.SFTP_OK
     def read(self,off,size):
+        if self.path=='./offset64':
+            assert off in (2**32+123,2**32+127)
+            return b'test' if off==2**32+123 else b''
+        if self.path=='./interrupted' and off>=262144:return p.SFTP_FAILURE
         return bytes(self.data[off:off+size])
     def close(self):self.done=True
 class Store(p.SFTPServerInterface):
@@ -92,8 +96,9 @@ class Store(p.SFTPServerInterface):
                 assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT
                 if path in self.owner.files:return p.SFTP_PERMISSION_DENIED
                 f=File(path,self.owner);self.owner.files[path]=f;return f
-            if path=='./oversize':
-                f=File(path,self.owner);f.data=bytes(16*1024*1024+1);return f
+            if path=='./offset64':return File(path,self.owner)
+            if path=='./interrupted':
+                f=File(path,self.owner);f.data=bytes(524288);return f
             if path in self.owner.files:
                 f=File(path,self.owner);f.data=self.owner.files[path].data;return f
             return p.SFTP_NO_SUCH_FILE
