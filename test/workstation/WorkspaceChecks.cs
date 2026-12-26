@@ -235,6 +235,11 @@ namespace Workstation {
         var local=new Tunnel(false,ports[0],"127.0.0.1","18443");
         var reverse=new Tunnel(true,"19091","127.0.0.1",ports[1]);
         var denied=new Tunnel(true,"19092","127.0.0.1",ports[1]);
+        foreach(string input in new[]{"0","65536","invalid"}){
+            bool rejected=false;
+            try{new Tunnel(true,input,"localhost","80");}catch(ArgumentException){rejected=true;}
+            Check(rejected,"reject invalid listener port "+input);
+        }
         Check(local.Apply(t,'+')==1,"open loopback IPv4 listener");
         bool failed=false;try{local.Apply(t,'+');}catch(IOException){failed=true;}
         Check(failed,"duplicate forwarding refused");
@@ -268,6 +273,23 @@ namespace Workstation {
         Until(()=>shown&&!t.Files.Busy,"remote preview dialog opens and closes");
         item.Size=33554433;failed=false;try{FetchPreview(t,item,"./preview.png");}catch(IOException){failed=true;}
         Check(failed,"preview size bound");
+        Check(!Viewable(new RemoteEntry{Name="link.png",Special=true})&&
+              !Viewable(new RemoteEntry{Name="folder.jpg",Folder=true})&&
+              !Viewable(new RemoteEntry{Name="image.txt"}),"do not preview links, folders or text");
+        foreach(string ext in new[]{"bmp","gif","jpg","JPEG"}){
+            string filename="preview."+ext;
+            Sftp.Run(t.Engine,Sftp.Put,"./"+filename,filename);
+            var remote=Sftp.Run(t.Engine,Sftp.List,".",null).Single(x=>x.Name==filename);
+            var decoded=FetchPreview(t,remote,"./"+filename);
+            Check(decoded.PixelWidth==267&&decoded.PixelHeight==194&&decoded.IsFrozen,"preview "+ext+" over SFTP");
+        }
+        Sftp.Run(t.Engine,Sftp.Put,"./broken.png","broken.png");
+        var bad=Sftp.Run(t.Engine,Sftp.List,".",null).Single(x=>x.Name=="broken.png");
+        failed=false;
+        try{FetchPreview(t,bad,"./broken.png");}catch(NotSupportedException){failed=true;}
+        catch(System.IO.FileFormatException){failed=true;}
+        Check(failed,"reject corrupt image");
+        Check(Sftp.Run(t.Engine,Sftp.List,".",null).Any(x=>x.Name=="preview.png"),"same SFTP session usable after corrupt image");
     }
     static void ExtraChecks(Workspace a,Session t){
         Check(Consent.Available(),"Windows Hello interop factory available (no verification request)");
@@ -360,6 +382,19 @@ namespace Workstation {
             var duplicate=loaded.All[0].Copy();blocked=false;
             try{loaded.Update(null,duplicate);}catch(InvalidOperationException){blocked=true;}
             Check(blocked,"duplicate names protected");
+            var isolation=new Catalog(Path.Combine(dir,"conflict"));
+            isolation.Update(null,duplicate);
+            var stale=new Catalog(Path.Combine(dir,"conflict"));stale.Load();
+            var another=loaded.All[1].Copy();
+            isolation.Update(null,another);
+            blocked=false;
+            try{stale.Update(stale.All[0],null);}catch(InvalidOperationException){blocked=true;}
+            var fresh=new Catalog(Path.Combine(dir,"conflict"));fresh.Load();
+            Check(blocked&&fresh.All.Count==2,"other window edits preserved on stale site save");
+            var oldDir=Directory.CreateDirectory(Path.Combine(dir,"upgrade")).FullName;
+            File.WriteAllText(Path.Combine(oldDir,"sites.xml"),"<ArrayOfSite><Site><Name>old</Name><Host>127.0.0.1</Host><User>fixture</User><Port>22</Port></Site></ArrayOfSite>");
+            var upgrade=new Catalog(oldDir);upgrade.Load();
+            Check(upgrade.All.Count==1&&!upgrade.All[0].LegacyArrows&&upgrade.All[0].Paste==1&&upgrade.All[0].ImageDir=="/tmp","old site record defaults and paste confirmation");
             bool pictures=File.Exists("synthetic.png");
             if(pictures){db.All[0].Paste=2;db.All[1].Paste=0;}
             a.Open(db.All[0]);Session first=a.active;

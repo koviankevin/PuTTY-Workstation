@@ -251,7 +251,7 @@ namespace Workstation {
         var updates=Page("更新驗證","只接受簽章有效、憑證受信任且指紋相符的新版套件。舊版會保留，不自動執行。");
         var pin=Input(updates,"發行憑證 SHA-256 指紋",options.Publisher,95);
         var dir=Input(updates,"啟動時自動驗證並解壓的本機資料夾  ·  留空停用",options.Directory,500);
-        updates.Children.Add(Info("自動檢查 PuTTY-Workstation-update.zip 與同名 .zip.p7s。此預覽版未附發行憑證或更新來源。"));
+        updates.Children.Add(Info("自動檢查 PuTTY-Workstation-update.zip 與同名 .zip.p7s。此版本未附發行憑證或更新來源。"));
         updates.Children.Add(Link("手動驗證更新包…",delegate{
             var file=new OpenFileDialog{Filter="有簽章的更新包|*.zip"};
             if(file.ShowDialog(d)==true)CheckUpdate(file.FileName,pin.Text.Replace(" ",""),d);

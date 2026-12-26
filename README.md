@@ -1,8 +1,14 @@
-# PuTTY Workstation 0.4.1 · Windows x64 預覽版
+# PuTTY Workstation 1.0.0 · Windows x64 正式版
+
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.0.0/PuTTY-Workstation-1.0.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+
+請先登入有權讀取此儲存庫的 GitHub 帳號。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
 把 ZIP 完整解壓縮到新資料夾，開啟 `PuTTY-Workstation.exe`。請保留同一目錄的 `PuTTY-Core.exe`。這是以 PuTTY 0.85 修改的非官方版本，兩個執行檔均未簽章。在 Windows 11 x64 測試，需 .NET Framework 4.8 與 Visual C++ v14 x64 執行階段。
 
 [版本紀錄](CHANGELOG.md) · [Windows 測試和安全檢查](WINDOWS-QA.md)
+
+本版在 Windows 11 以測試圖片核對上傳和路徑。受測試環境限制，尚未完成 Windows 系統剪貼簿的端到端驗證。使用前請先以無敏感資料的小圖核對。
 
 ## 連線後只看終端機
 
@@ -98,7 +104,7 @@
 
 - **安全性**　開啟 Windows Hello 前先驗證裝置。可在「⋯」手動鎖定，或在 Windows 閒置 5、10、15、30 分鐘後自動鎖定。只遮蔽本次執行的工作台視窗，連線持續運作。傳統 PuTTY 獨立視窗不在範圍內。離開電腦時請用 Win + L。
 - **備份與還原**　以 Windows DPAPI 加密站台和上次儲存的工作區，產生 `.pwb`，請在原電腦、原 Windows 帳戶還原。還原前會確認取代範圍。不含私鑰檔、Windows Hello、更新信任設定與傳統站台。
-- **更新驗證**　可手動選擇具有同名 `.zip.p7s` 簽章的 ZIP，或指定本機資料夾，在啟動時尋找 `PuTTY-Workstation-update.zip` 及其簽章。須提供可信來源的發行憑證 SHA-256 指紋。驗證成功的較新版本會解壓到 `%LOCALAPPDATA%\PuTTYWorkstation\Updates`，由你選擇何時開啟。本次預覽未附發行憑證或線上更新來源。
+- **更新驗證**　可手動選擇具有同名 `.zip.p7s` 簽章的 ZIP，或指定本機資料夾，在啟動時尋找 `PuTTY-Workstation-update.zip` 及其簽章。須提供可信來源的發行憑證 SHA-256 指紋。驗證成功的較新版本會解壓到 `%LOCALAPPDATA%\PuTTYWorkstation\Updates`，由你選擇何時開啟。本版未附發行憑證或線上更新來源。GitHub Release 的 ZIP 請手動解壓到新資料夾。
 - **本機檔案**　`%LOCALAPPDATA%\PuTTYWorkstation` 下的 `sites.xml`、`workspace.xml` 及 `desktop.xml` 以明文保存站台、工作區和工作台選項，可能含帳號、主機、私鑰路徑和常用指令。程式不記錄登入密碼或私鑰內容。刪除站台不會清除先前的工作區快照。
 - **傳統站台**　「傳統 PuTTY 設定」在獨立視窗開啟完整設定。兩種介面各自保存站台，使用相同的 PuTTY 主機金鑰快取。
 

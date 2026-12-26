@@ -5,7 +5,7 @@
 ```powershell
 cmake -S . -B qa/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release
 cmake --build qa/build --target putty
-& ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./focus/PuTTY-Workstation
+& ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./stable/PuTTY-Workstation
 ```
 
 ## 本機回歸測試
@@ -26,6 +26,8 @@ python test/workstation/windows/workspace_test.py --images
 
 方向鍵測試核對一般及應用程式游標模式。另可在已安裝 tmux 的 Ubuntu 執行 `python3 test/workstation/windows/tmux_arrow_test.py`。它使用獨立的臨時 socket 與空白設定重播按鍵，不會連入現有工作階段。工作區測試另會檢查本機及遠端 TCP 轉送的建立、取消與資料收發，並用合成的 PNG 檔驗證 SFTP 圖片預覽。
 
+選用的 Ubuntu 整合測試可在 WSLg 環境使用一般使用者執行 `python3 test/workstation/windows/wsl_session_test.py tmux x11`，也可只列出一項。需安裝 tmux、script、OpenSSH、xauth、xdpyinfo 及 libX11。測試使用隔離的 tmux 及臨時的回環 SSH 伺服器，金鑰和信任紀錄只放在家目錄下的測試暫存資料夾。圖形測試會建立並銷毀一個不顯示的 X11 視窗。
+
 一般分頁測試使用原生正式核心及含測試入口的工作台，並另外開啟、關閉實際套件。圖片測試專用的 `QA-test.exe` 在編譯時以合成圖取代剪貼簿讀取 API，使用原本的按鍵、PNG、WIC、SSH 與 SFTP 程式碼。這個目標不會由正常建置自動產生，也不隨套件配送。測試截圖與測試用 XML 位於 `qa/run-*`。真實桌面擷取、IME、跨螢幕 DPI 和公司環境須另外實測。
 
 工作區回歸測試使用四個短期的本機 SSH 測試站。前兩個測試站用於切換、調整分割、收合連線欄、傳檔、分頁重排及跨視窗移動。還原測試以新的兩個本機埠代入快照，確認工作區的排列和輸入路由。只有測試核心會在測試目錄產生終端擷取用的 BMP，並由測試工作台與 WPF 畫面一起輸出為 split.png。
@@ -36,9 +38,26 @@ python test/workstation/windows/workspace_test.py --images
 
 Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)，自動測試只取得介面，不要求驗證。備份使用 [ProtectedData](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8.1) 的 CurrentUser 範圍。
 
+## 發行 Windows 版本
+
+每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [私人 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
+
+1. 更新 `version.h`、工作台組件版本、README 下載連結、CHANGELOG.md 與 WINDOWS-QA.md。版本紀錄使用 `## vX.Y.Z-preview` 或 `## vX.Y.Z` 標題。完成上方建置與回歸測試後提交，推送 main 與對應標籤。
+2. 指定剛建立的版本標籤和 ZIP 路徑。用 `--pack-from` 指向已測試的兩個執行檔所在目錄。腳本只收錄指定的兩個 x64 執行檔、標籤中的授權、使用說明、測試報告、版本紀錄、快速入門和截圖，並計算包內每個檔案的校驗值。若已打包，省略 `--pack-from` 即可單獨檢查既有 ZIP。
+3. 確定本機檢查通過後使用 `--publish`。腳本會核對私人儲存庫和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
+
+```powershell
+$tag = 'v1.0.0'
+$zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
+python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
+python windows/publish_release.py $tag $zip --publish
+```
+
+發布後確認輸出包含 `VERIFIED`，交付 Release 和 Windows ZIP 連結。校驗檔用於核對下載內容，發行人簽章另依下節處理。
+
 ## 選用的更新包簽署
 
-供發行人操作。請以自己的受信任程式碼簽章憑證簽署完成打包的 ZIP。ZIP 內需有 `PuTTY-Workstation/` 子目錄，包含兩個執行檔及 LICENCE。切勿分發簽章私鑰。預覽版沒有隨附憑證，也沒有線上更新來源。
+供發行人操作。請以自己的受信任程式碼簽章憑證簽署完成打包的 ZIP。ZIP 內需有 `PuTTY-Workstation/` 子目錄，包含兩個執行檔及 LICENCE。切勿分發簽章私鑰。本版沒有隨附憑證，也沒有線上更新來源。
 
 ```powershell
 & ./test/workstation/windows/Sign-Update.ps1 -Package ./PuTTY-Workstation-update.zip -Thumbprint $certificate.Thumbprint

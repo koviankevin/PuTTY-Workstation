@@ -153,6 +153,7 @@ Makefile
 /stream/
 /compact/
 /focus/
+/stable/
 *.pwb
 *.ppk
 *.pfx

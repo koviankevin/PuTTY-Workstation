@@ -1,0 +1,171 @@
+"""Validate a tested Windows ZIP and publish it to the private GitHub release."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "koviankevin/PuTTY-Workstation"
+GH_REPO = f"github.com/{REPO}"
+APP = "PuTTY-Workstation"
+CORE = "PuTTY-Core.exe"
+GUI = APP + ".exe"
+MANIFEST = "SHA256SUMS.txt"
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def make_package(package, commit, directory):
+    """Use the tested executable pair and only allowlisted files from the tag."""
+    files = {name: (directory / name).read_bytes() for name in (CORE, GUI)}
+    for name in ("LICENCE", "README.md", "CHANGELOG.md", "WINDOWS-QA.md"):
+        files[name] = git("show", f"{commit}:{name}")
+    files["START.txt"] = git("show", f"{commit}:windows/workspace/START.txt")
+    entries = git("ls-tree", "-r", "--name-only", commit, "--", "screenshots").decode()
+    for name in entries.splitlines():
+        if re.fullmatch(r"screenshots/[a-zA-Z0-9_-]+\.png", name):
+            files[name] = git("show", f"{commit}:{name}")
+    files["README.md"] = files["README.md"].replace(
+        b"](test/workstation/windows/README.md)",
+        f"](https://github.com/{REPO}/blob/{commit}/test/workstation/windows/README.md)".encode())
+    files[MANIFEST] = "".join(f"{digest(files[k])}  {k}\n" for k in sorted(files)).encode("ascii")
+    with zipfile.ZipFile(package, "x", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name in sorted(files):
+            z.writestr(f"{APP}/{name}", files[name])
+
+
+def check_package(tag, package, pack_from=None):
+    require(re.fullmatch(r"v\d+\.\d+\.\d+(?:-preview)?", tag), "Invalid version tag")
+    version = tag[1:].split("-")[0]
+    require(package.name == f"{APP}-{tag[1:]}-win64.zip", "ZIP name does not match tag")
+    commit = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip()
+    if pack_from:
+        make_package(package, commit, pack_from)
+
+    def source(name):
+        return git("show", f"{commit}:{name}")
+
+    log = source("CHANGELOG.md")
+    heading = re.search(rf"(?m)^## {re.escape(tag)}(?:[ \t].*)?$", log.decode())
+    require(heading, "Missing changelog section")
+    changes = log.decode()[heading.end():].split("\n## ", 1)[0].strip()
+    require(changes, "Empty changelog section")
+    require(f'Workstation {version} (' in source("version.h").decode(), "Wrong source version")
+    required = {CORE, GUI, "LICENCE", "README.md", "WINDOWS-QA.md", "CHANGELOG.md", MANIFEST}
+    files = {}
+    with zipfile.ZipFile(package) as z:
+        for item in z.infolist():
+            prefix = APP + "/"
+            name = item.filename.removeprefix(prefix)
+            require(item.filename.startswith(prefix) and name not in files and
+                    (name in required or name == "START.txt" or
+                     re.fullmatch(r"screenshots/[a-zA-Z0-9_-]+\.png", name)),
+                    f"Unexpected or duplicate ZIP entry: {item.filename}")
+            files[name] = z.read(item)
+    require(required <= files.keys(), f"Missing ZIP entries: {required - files.keys()}")
+    sums = files.pop(MANIFEST).decode("ascii").splitlines()
+    require(sorted(sums) == sorted(f"{digest(data)}  {name}" for name, data in files.items()),
+            "Internal checksums do not match the package")
+    for name in files:
+        if name in {"CHANGELOG.md", "LICENCE", "WINDOWS-QA.md"} or name.startswith("screenshots/"):
+            require(files[name] == source(name), f"ZIP differs from tagged source: {name}")
+    core, gui = files[CORE], files[GUI]
+    require(f"Workstation {version} (".encode() in core and
+            (version + ".0\0").encode("utf-16le") in gui, "Wrong executable version")
+    require(digest(core).upper().encode("utf-16le") in gui, "Mismatched core and GUI")
+    for binary in (core, gui):
+        offset = int.from_bytes(binary[60:64], "little")
+        require(binary[:2] == b"MZ" and binary[offset:offset+6] == b"PE\0\0\x64\x86",
+                "Expected Windows x64 executables")
+        for marker in ("WS_TEST_FORMAT", "results.txt", "synthetic.png"):
+            require(all(marker.encode(enc) not in binary for enc in ("ascii", "utf-16le")),
+                    "Test binary detected")
+    return commit, changes, "兩個執行檔均未簽章" in files["README.md"].decode("utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag")
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--pack-from", type=Path, help="Create a new ZIP from tested executables")
+    parser.add_argument("--gh", default="gh", help="GitHub CLI path")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--publish", action="store_true", help="Create a new release")
+    mode.add_argument("--verify", action="store_true", help="Check an existing release")
+    args = parser.parse_args()
+    tag, package = args.tag, args.package.resolve()
+    commit, changes, unsigned = check_package(tag, package, args.pack_from)
+    sha = digest(package.read_bytes())
+    print(f"Checked {commit}  {package.name}  {sha}", flush=True)
+    if not (args.publish or args.verify):
+        return
+
+    def gh(*cmd):
+        return subprocess.check_output([args.gh, *cmd]).decode("utf-8")
+
+    def check_remote():
+        def api(path):
+            return json.loads(gh("api", "--hostname", "github.com", f"repos/{REPO}" + path))
+        repo = api("")
+        require(repo["full_name"] == REPO and repo["private"] and repo["id"] == 1512207090,
+                "Destination is not the expected private repository")
+        require(api(f"/commits/{tag}")["sha"] == commit, "Remote tag mismatch")
+
+    check_remote()
+    preview = tag.endswith("-preview")
+    signature = "兩個執行檔均未簽章。" if unsigned else ""
+    base = f"https://github.com/{REPO}/blob/{tag}/"
+    changes = changes.replace("](WINDOWS-QA.md)", f"]({base}WINDOWS-QA.md)")
+    notes = (
+        f"請下載 **{package.name}** 並完整解壓縮。開啟 **{GUI}**，請保留同一目錄的 **{CORE}**。\n\n"
+        f"這是基於 PuTTY 的非官方 Windows x64 版本。{signature}[使用說明]({base}README.md) · "
+        f"[測試範圍及限制]({base}WINDOWS-QA.md)\n\n"
+        f"### 本版更新\n\n{changes}\n\n### ZIP 的 SHA-256\n\n    {sha}\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="putty-release-") as temp:
+        out = Path(temp)
+        manifest = out / MANIFEST
+        manifest.write_bytes(f"{sha}  {package.name}\n".encode("ascii"))
+        repo_args = ["--repo", GH_REPO]
+        if args.publish:
+            notes_file = out / "release.md"
+            notes_file.write_text(notes, encoding="utf-8")
+            flags = ["--prerelease", "--latest=false"] if preview else []
+            print(gh("release", "create", tag, str(package), str(manifest), *repo_args,
+                     "--verify-tag", "--title", f"PuTTY Workstation {tag} · Windows x64",
+                     "--notes-file", str(notes_file), *flags).strip(), flush=True)
+        release = json.loads(gh("release", "view", tag, *repo_args, "--json",
+                                "tagName,isDraft,isPrerelease,assets,url"))
+        require(release["tagName"] == tag and not release["isDraft"] and
+                release["isPrerelease"] == preview, "Unexpected release state")
+        expected = {package.name: sha, MANIFEST: digest(manifest.read_bytes())}
+        require(expected.keys() <= {a["name"] for a in release["assets"]}, "Missing assets")
+        dest = out / "download"
+        dest.mkdir()
+        gh("release", "download", tag, *repo_args, "--dir", str(dest),
+           "--pattern", package.name, "--pattern", MANIFEST)
+        for name, checksum in expected.items():
+            require(digest((dest / name).read_bytes()) == checksum, f"Download differs: {name}")
+        check_remote()
+        print("VERIFIED", release["url"], "private", "prerelease" if preview else "stable",
+              "downloaded ZIP and checksum match")
+
+
+if __name__ == "__main__":
+    main()

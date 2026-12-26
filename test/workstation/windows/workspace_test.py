@@ -34,7 +34,9 @@ listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(4)
 with socket.socket() as candidate:
     candidate.bind(('127.0.0.1',0));port=candidate.getsockname()[1]
 (run/'ports').write_text(str(port)+'\n'+str(listener.getsockname()[1]))
-Image.new('RGB',(267,194),(35,96,128)).save(run/'preview.png')
+for ext in ['png','bmp','gif','jpg','JPEG']:
+    Image.new('RGB',(267,194),(35,96,128)).save(run/('preview.'+ext))
+(run/'broken.png').write_bytes(b'Not an image')
 def exercise_tunnels():
     wait(lambda:(run/'listening').exists() or a.done(),110,'live listeners')
     assert not a.done() and one.reverse and one.cancelled
@@ -151,9 +153,9 @@ try:
 finally:
     listener.close();one.close();two.close();three.close();four.close()
 if not pictures and (run/'results.txt').read_text(encoding='utf-8').strip().endswith('DONE'):
-    folder=ROOT/'focus/PuTTY-Workstation'
+    folder=ROOT/'stable/PuTTY-Workstation'
     with App(folder/'PuTTY-Workstation.exe') as app:
         hwnd=wait(lambda:next((x for x in app.windows() if cls(x).startswith('HwndWrapper') and txt(x).startswith('PuTTY Workstation')),None),10,'actual packaged executable')
         ok(api(U,'PostMessageW',I,H,D,L,L)(hwnd,16,0,0))
-        wait(app.done,5,'preview exit')
-        print('PASS standalone preview startup and close')
+        wait(app.done,5,'release exit')
+        print('PASS standalone release startup and close')
