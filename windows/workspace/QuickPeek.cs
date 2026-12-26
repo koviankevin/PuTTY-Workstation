@@ -59,13 +59,12 @@ namespace Workstation {
     // Coordinates refer to the visible window, never to PuTTY scrollback.
     internal string[] Directories(Site site,byte[] panes){
         if(Scrolled)return new string[0];
-        string name=site.Launch==1?"workstation":site.Launch==4?"herdr":site.Launch==5?"codex":null;
         var result=new List<string>();
         foreach(var line in Encoding.UTF8.GetString(panes).Split('\n')){
             var f=line.TrimEnd('\r').Split(new[]{'|'},12);
             if(f.Length!=12||f[2]!="1"||!Absolute(f[11])||!Regex.IsMatch(f[0],@"^\$[0-9]+$")||
                !Regex.IsMatch(f[1],@"^[0-9]+$")||!Regex.IsMatch(f[3],@"^%[0-9]+$"))continue;
-            if(!String.IsNullOrEmpty(site.Attach)?site.Attach!=f[0].Substring(1)+"."+f[1]:name!=null&&f[10]!=name)continue;
+            if((site.Attach!=null||site.TmuxName!=null)&&!site.AttachedTo(f[0].Substring(1)+"."+f[1],f[10]))continue;
             int x,y,width,height,cols,rows;
             if(!Int32.TryParse(f[4],out x)||!Int32.TryParse(f[5],out y)||!Int32.TryParse(f[6],out width)||
                !Int32.TryParse(f[7],out height)||!Int32.TryParse(f[8],out cols)||!Int32.TryParse(f[9],out rows)||
@@ -99,7 +98,7 @@ namespace Workstation {
                 catch(IOException){ /* tmux is optional */ }
             }
             if(!Live(t,epoch)||active!=t||!w.IsEnabled)return;
-            bool attached=t.Target.Attach!=null||t.Target.Launch==1||t.Target.Launch==4||t.Target.Launch==5;
+            bool attached=t.Target.Attach!=null||t.Target.TmuxName!=null;
             if(!hit.Scrolled&&FilePick.Suggest(hit.Name)==hit.Name&&
                (hit.Name.StartsWith("/")||(attached&&dirs.Length==1))){
                 var path=RemotePath(dirs.FirstOrDefault()??".",hit.Name);

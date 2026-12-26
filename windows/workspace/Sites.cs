@@ -32,7 +32,7 @@ namespace Workstation {
             throw new ArgumentException("帳號可使用英文字母、數字、點、底線與連字號，也可以留空。");
         if (String.IsNullOrWhiteSpace(Name) || Name.Length>64 || Regex.IsMatch(Name,@"[\p{Cc}\p{Cf}]"))
             throw new ArgumentException("請使用 1 到 64 個可見字元作為站台名稱。");
-        if(Paste<0 || Paste>2 || Launch<0 || Launch>5)
+        if(Paste<0 || Paste>2 || Launch<0 || Launch>7)
             throw new ArgumentException("請選擇登入和貼圖設定。");
     }
     public void CheckExtras(){
@@ -49,7 +49,17 @@ namespace Workstation {
         if(Snippets==null||Snippets.Length>12000||Snippets.Split('\n').Length>6||
            Snippets.Split('\n').Any(line=>line.Length>1800||Regex.IsMatch(line.TrimEnd('\r'),@"[\p{Cc}\p{Cf}]")))
             throw new ArgumentException("最多 6 行常用指令，每行限 1800 個一般字元。");
-        if(Attach!=null&&!Regex.IsMatch(Attach,@"\A[0-9]{1,10}(?:\.[0-9]{1,12})?\z"))throw new InvalidDataException();
+        if(Attach!=null&&!Regex.IsMatch(Attach,@"\A[0-9]{1,10}\z")&&!ValidTarget(Attach))throw new InvalidDataException();
+    }
+    internal static bool ValidTarget(string key){
+        return Regex.IsMatch(key,@"\A[0-9]{1,10}\.[0-9]{1,12}(?:\.[0-9]{1,10}\.[0-9]{1,10})?\z");
+    }
+    internal string TmuxName {
+        get{return Launch==1?"workstation":Launch==4?"herdr":Launch==5?"codex":Launch==7?"claude":null;}
+    }
+    internal bool AttachedTo(string key,string name){
+        return !String.IsNullOrEmpty(Attach)?Attach==key||Attach.StartsWith(key+".",StringComparison.Ordinal):
+            TmuxName!=null&&TmuxName==name;
     }
     public string Arguments() {
         Check();

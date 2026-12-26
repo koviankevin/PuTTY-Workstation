@@ -26,7 +26,7 @@ namespace Workstation {
         for(int i=0;i<Tabs.Count;i++){
             if(Tmux.Count!=0){
                 var key=Tmux[i];
-                if(!String.IsNullOrEmpty(key)&&!System.Text.RegularExpressions.Regex.IsMatch(key,@"\A[0-9]{1,10}\.[0-9]{1,12}\z"))
+                if(!String.IsNullOrEmpty(key)&&!Site.ValidTarget(key))
                     throw new InvalidDataException("無效的 tmux 工作階段。");
                 Tabs[i].Attach=String.IsNullOrEmpty(key)?null:key;
             }
@@ -260,11 +260,16 @@ namespace Workstation {
             var result=(List<WindowLayout>)layouts.Deserialize(reader);Validate(result);return result;
         }
     }
+    string RestoreLabel(Site s){
+        if(s.Attach==null)return launchOptions[s.Launch];
+        var ids=s.Attach.Split('.');
+        return "tmux $"+ids[0]+(ids.Length==4?"   選取 @"+ids[2]+"  %"+ids[3]:"");
+    }
     void Restore(){
         try{
             var items=Saved();
             string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint+"   /   "+
-                (s.Attach==null?launchOptions[s.Launch]:"tmux $"+s.Attach.Split('.')[0])));
+                RestoreLabel(s)));
             if(!Ask("還原 "+items.Count+" 個視窗並重新登入下列 SSH 連線？\n自動貼圖將改為首次確認。\n\n"+targets))return;
             ApplyLayouts(items);
         }catch(Exception e){Warn("無法完整還原工作區。\n"+e.Message);}

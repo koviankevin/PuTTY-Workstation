@@ -14,7 +14,10 @@ namespace Workstation {
     internal Session Source;
     internal int Epoch;
     internal string Id,Created,Name,Count;
-    internal string Key {get{return Id+"."+Created;}}
+    internal string WindowId,PaneId,Command,Hint;
+    internal bool Current,Dead,Detached;
+    internal string SessionKey {get{return Id+"."+Created;}}
+    internal string Key {get{return PaneId==null?SessionKey:SessionKey+"."+WindowId+"."+PaneId;}}
     internal Site Destination(){
         var site=Source.Target.Copy();site.Attach=Key;site.Launch=1;
         site.Check();return site;
@@ -30,27 +33,41 @@ namespace Workstation {
     string pane,lastState,lastCommand;
     int previousHash,unchanged;
     bool changed;
+    internal WorkState State=WorkState.Idle;
+    internal static bool Shell(string command){
+        return Regex.IsMatch(command??"", @"^(?:bash|zsh|fish|dash|ksh|sh|tcsh)$");
+    }
     // Only transitions are reported. Retain no pane contents between polls.
     internal string Observe(PaneSnapshot frame){
         string text=frame.Text.TrimEnd();
         if(text.Length>1700)text=text.Substring(text.Length-1700);
         var tail=String.Join("\n",text.Split('\n').Reverse().Take(9).Reverse());
+        string recent=String.Join("\n",tail.Split('\n').Reverse().Take(5).Reverse());
         string state=Regex.IsMatch(tail,@"(?i)would you like to (run|proceed|allow|make)|do you want to (proceed|allow|run|make|create|edit|write|apply|continue)|yes,? and don.t ask|enter to (confirm|select)|requires approval|是否允許|是否要繼續|等待確認|確認執行|\[[yY]/[nN]\]")?"ask":
             Regex.IsMatch(tail,@"(?i)esc to (interrupt|cancel|stop)|ctrl\+c to interrupt|正在執行|正在思考|working\s*[\(…]|thinking…")?"busy":
+            Regex.IsMatch(recent,@"(?im)^\s*(?:[●■✕×!]\s*)?(?:(?:API |stream |connection |fatal )?error\s*[:：]|fatal:|connection (lost|failed)|authentication failed|rate limit exceeded|工作失敗|連線中斷|錯誤[:：])")?"error":
             Regex.IsMatch(tail,@"(?m)^\s*[›❯>]\s*")?"prompt":"other";
+        WorkState previous=State;
+        State=state=="ask"?WorkState.Approval:state=="busy"?WorkState.Running:
+            state=="error"?WorkState.Error:WorkState.Idle;
         string result=null;
         int hash=text.GetHashCode();
         if(lastState==null||pane!=frame.Pane){changed=false;unchanged=0;}
         else{
             if(hash!=previousHash){unchanged=0;changed=true;}else unchanged++;
-            bool shell=Regex.IsMatch(frame.Command,@"^(?:ba|z|fi|da|k)?sh$");
+            bool shell=Shell(frame.Command);
             if(state=="ask"&&lastState!="ask")result="可能需要確認";
-            else if((lastState=="busy"&&state=="prompt")||
-                    (shell&&!String.IsNullOrEmpty(lastCommand)&&lastCommand!=frame.Command))
-                result="工作可能已完成";
+            else if(state=="error"&&lastState!="error")result="工作可能出現異常";
+            else if(state!="error"&&state!="ask"&&state!="busy"&&
+                    ((lastState=="busy"&&state=="prompt")||
+                    (shell&&!String.IsNullOrEmpty(lastCommand)&&!Shell(lastCommand)))){
+                State=WorkState.Complete;result="工作可能已完成";
+            }else if(State==WorkState.Idle&&previous==WorkState.Complete&&hash==previousHash)
+                State=WorkState.Complete;
             else if(state=="prompt"&&changed&&unchanged==2)result="可能正在等你輸入";
             else if(state=="other"&&changed&&unchanged==4)result="畫面已停止更新";
             if(result!=null)changed=false;
+            if(State==WorkState.Idle&&changed&&unchanged<2&&state=="other")State=WorkState.Running;
         }
         pane=frame.Pane;lastCommand=frame.Command;lastState=state;previousHash=hash;
         return result;
@@ -91,6 +108,7 @@ namespace Workstation {
         var f=raw.Substring(0,at).TrimEnd('\r').Split(new[]{'|'},5);
         if(f.Length!=5||f[0]!="$"+row.Id||f[1]!=row.Created||!Regex.IsMatch(f[2],@"^%[0-9]{1,10}$")||
            Regex.IsMatch(f[3]+f[4],@"[\p{Cc}\p{Cf}]"))throw new IOException("工作階段已變更，請重新整理。");
+        if(row.PaneId!=null&&f[2]!="%"+row.PaneId)throw new IOException("窗格已變更。");
         return new PaneSnapshot{Pane=f[2],Command=f[3],Directory=f[4],
             Text=CleanText(raw.Substring(at+1)).TrimEnd()};
     }
@@ -98,6 +116,7 @@ namespace Workstation {
         return Regex.Replace(s,@"(?![\r\n\t])[\p{Cc}\p{Cf}]","");
     }
     static async Task<PaneSnapshot> CaptureTmux(TmuxRow row){
+        if(row.PaneId!=null)return ParseFrame(row,await Query(row.Source,row.Epoch,Sftp.AiCapture,row.Key));
         return ParseFrame(row,await Query(row.Source,row.Epoch,14,row.Id));
     }
     static void Pin(TmuxRow row){
@@ -115,15 +134,18 @@ namespace Workstation {
         t.Watches.Add(watch);
     }
     static string AgentName(PaneSnapshot frame){
-        if(Regex.IsMatch(frame.Command,@"(?i)^claude(?:-code)?$")||
-           frame.Text.IndexOf("Claude Code",StringComparison.OrdinalIgnoreCase)>=0)return "Claude Code";
-        if(Regex.IsMatch(frame.Command,@"(?i)^codex$")||
-           frame.Text.IndexOf("OpenAI Codex",StringComparison.OrdinalIgnoreCase)>=0)return "Codex";
-        return "";
+        string cmd=frame.Command??"";
+        if(Regex.IsMatch(cmd,@"(?i)^claude(?:-code)?$"))return "Claude Code";
+        if(Regex.IsMatch(cmd,@"(?i)^codex(?:-linux)?$"))return "Codex";
+        string text=frame.Text??"";
+        int c=text.LastIndexOf("Claude Code",StringComparison.OrdinalIgnoreCase);
+        int o=text.LastIndexOf("OpenAI Codex",StringComparison.OrdinalIgnoreCase);
+        return c>o?"Claude Code":o>=0?"Codex":"";
     }
-    static string HistoryTail(byte[] data){
-        int count=Math.Min(8192,data.Length);
-        return CleanText(Encoding.Unicode.GetString(data,data.Length-count,count)).TrimEnd();
+    static async Task<PaneSnapshot> TabFrame(Session t,int epoch){
+        var bytes=await Query(t,epoch,Sftp.Screen);
+        return new PaneSnapshot{Pane="tab",Command=t.Target.Launch==3?"codex":t.Target.Launch==6?"claude":"",
+            Directory=null,Text=CleanText(Encoding.Unicode.GetString(bytes)).TrimEnd()};
     }
     async void WatchTick(Session t){
         if(locked||t.Retrying||t.Files.Busy||!t.Docked||t.Watches.Count==0)return;
@@ -134,13 +156,13 @@ namespace Workstation {
         watch.Due=now.AddSeconds(5);
         try{
             var row=watch.Row;
-            var frame=row!=null?await CaptureTmux(row):new PaneSnapshot{Pane="tab",Command="",
-                Text=HistoryTail(await Query(t,epoch,Sftp.History))};
+            var frame=row!=null?await CaptureTmux(row):await TabFrame(t,epoch);
             if(!Live(t,epoch)||!t.Watches.Contains(watch))return;
             watch.Failures=0;
             string result=watch.Observe(frame);
             if(result!=null){
-                string label=t.Target.Name+(row==null?"":"    ·    tmux $"+row.Id);
+                string label=t.Target.Name+(row==null?"":"    ·    tmux $"+row.Id+
+                    (row.PaneId==null?"":" / %"+row.PaneId));
                 string agent=AgentName(frame);
                 Notify(result,agent==""?label:label+"    ·    "+agent);
             }

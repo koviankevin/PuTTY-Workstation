@@ -1381,7 +1381,9 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
     ConnectionLayer *cl = workspace_connection(be);
     if (!cl || !(op == WS_LIST || op == WS_GET || op == WS_PUT ||
                  op == WS_MKDIR || op == WS_CLEAN || op == WS_INSPECT ||
-                 op == WS_SESSIONS || op == WS_CAPTURE || op == WS_PANES) ||
+                 op == WS_SESSIONS || op == WS_CAPTURE || op == WS_PANES ||
+                 op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS) ||
+        ((op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS) && body.len) ||
         !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||

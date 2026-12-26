@@ -61,6 +61,7 @@ namespace Workstation {
         Menu(menu,"所有分頁…    Ctrl+Tab",ChooseTab);
         Menu(menu,RailOpen?"收起管理介面    Ctrl+Shift+B":"顯示分頁和連線欄    Ctrl+Shift+B",ToggleRail);
         menu.Items.Add(new Separator());
+        Menu(menu,"AI 工作台    Codex · Claude Code",AiPanel);
         Menu(menu,"tmux 工作台    所有主機",TmuxPanel);
         Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.Files.Open?"關閉 SFTP":"SFTP 檔案總管",()=>{if(t==active)ToggleFiles(!t.Files.Open);});

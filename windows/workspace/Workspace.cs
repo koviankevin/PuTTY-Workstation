@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.2.0.0")]
+[assembly:AssemblyVersion("1.3.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -24,7 +24,7 @@ namespace Workstation {
     readonly List<Session> tabs=new List<Session>();
     readonly DispatcherTimer timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(150)};
     readonly string[] imageOptions={"關閉貼圖","每次連線首次確認","自動上傳"};
-    readonly string[] launchOptions={"登入 Shell","tmux","Herdr","Codex CLI","tmux + Herdr","tmux + Codex CLI"};
+    readonly string[] launchOptions={"登入 Shell","tmux","Herdr","Codex CLI","tmux + Herdr","tmux + Codex CLI","Claude Code","tmux + Claude Code"};
     Site editing;
     Session active;
     bool closing,quiet;

@@ -368,8 +368,24 @@ static void opened(Channel *chan)
     if (u->state == IMG_FINISHED)
         return;
     u->state = IMG_SUBSYSTEM;
-    /* Fixed read-only queries, explicitly requested from the tools panel.
-     * Neither a host label nor server output is inserted into the command. */
+    /* Selecting an existing pane requires an explicit user action. */
+    if (u->op == WS_AI_LIST) {
+        sshfwd_start_command(u->sc, true,
+            "tmux list-panes -a -F '#{session_id}|#{session_created}|#{window_id}|#{pane_id}|"
+            "#{window_active}|#{pane_active}|#{pane_dead}|#{session_attached}|#{pane_current_command}|"
+            "#{session_name}|#{window_name}|#{pane_title}' 2>/dev/null");
+        return;
+    }
+    if (u->op == WS_AI_CAPTURE || u->op == WS_AI_FOCUS) {
+        char *cmd = ws_pane_command(u->remote, u->op);
+        if (!cmd) {
+            stop_upload(u, "Invalid tmux pane identity.");
+            return;
+        }
+        sshfwd_start_command(u->sc, true, cmd);
+        sfree(cmd);
+        return;
+    }
     if (u->op == WS_SESSIONS) {
         sshfwd_start_command(u->sc, true,
             "tmux list-sessions -F '#{session_id}|#{session_windows}|#{session_created}|#{session_name}' 2>/dev/null");
@@ -423,7 +439,9 @@ static void response(Channel *chan, bool ok)
         stop_upload(u, "This SSH server refused the SFTP subsystem.");
         return;
     }
-    if (u->op == WS_INSPECT || u->op == WS_SESSIONS || u->op == WS_CAPTURE || u->op == WS_PANES) {
+    if (u->op == WS_INSPECT || u->op == WS_SESSIONS || u->op == WS_CAPTURE ||
+        u->op == WS_PANES || u->op == WS_AI_LIST || u->op == WS_AI_CAPTURE ||
+        u->op == WS_AI_FOCUS) {
         u->state = IMG_INSPECT;
         return;
     }

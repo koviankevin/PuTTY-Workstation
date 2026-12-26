@@ -1,0 +1,104 @@
+// TEST_BUILD only. Synthetic CLI output on isolated loopback sessions.
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace Workstation {
+ internal partial class Workspace {
+    static void AiChecks(Workspace a,Workspace b,Session first,Session second){
+        var watch=new TmuxWatch();
+        var frame=new PaneSnapshot{Pane="%4",Command="claude",Text="❯ "};
+        Check(watch.Observe(frame)==null&&watch.State==WorkState.Idle,"AI idle baseline");
+        frame.Text="Working (esc to interrupt)";watch.Observe(frame);
+        Check(watch.State==WorkState.Running,"AI busy spinner");
+        frame.Text="API Error: timeout";
+        Check(watch.Observe(frame)!=null&&watch.State==WorkState.Error&&watch.Observe(frame)==null,"AI error reported once");
+        frame.Text="是否允許執行這個操作？";
+        Check(watch.Observe(frame)!=null&&watch.State==WorkState.Approval,"AI approval in Chinese");
+        frame.Pane="%5";frame.Text="❯ ";
+        Check(watch.Observe(frame)==null&&watch.State==WorkState.Idle,"pane switch resets previous state");
+        Check(!Site.ValidTarget("1.2.3")&&!Site.ValidTarget("1.2.3.4;")&&Site.ValidTarget("1.2.3.4"),"pane key grammar");
+        Check(!AiPanes(first,first.Epoch,Encoding.ASCII.GetBytes("$7|10|@5|%1a|1|0|0|1|codex|x|x|x\n")).Any(),"invalid tmux identifier ignored");
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+        var limit=DateTime.UtcNow.AddSeconds(20);
+        Exception fail=null;int stage=0;AiJob approval=null;
+        timer.Tick+=delegate{
+            var d=b.w.OwnedWindows.Cast<Window>().FirstOrDefault(x=>x.Title=="AI 工作台"&&x.IsVisible);
+            if(d==null)return;
+            timer.Stop();
+            try{
+                var list=ChildrenOf<ListBox>(d).Single();
+                Func<ListBoxItem[]> items=()=>list.Items.Cast<ListBoxItem>().Where(x=>x.Tag is AiJob).ToArray();
+                var jobs=items().Select(x=>(AiJob)x.Tag).ToList();
+                if(DateTime.UtcNow>limit)throw new Exception("Timed out AI stage "+stage+" "+String.Join(",",jobs.Select(j=>j.Key+" "+j.Agent+" "+j.State+" "+j.Issue)));
+                if(!ActionButton(d,"重新整理").IsEnabled||jobs.Count!=5){timer.Start();return;}
+                var combo=ChildrenOf<ComboBox>(d).First();
+                if(stage==0){
+                    Check(jobs.Count(j=>j.Agent=="Codex")==3&&jobs.Count(j=>j.Agent=="Claude Code")==2,"classify Codex, Claude, node banner and direct tab");
+                    Check(jobs.Any(j=>j.Tab==second&&j.Row==null&&j.State==WorkState.Idle),"local visible terminal capture without scrollback");
+                    Check(jobs.Count(j=>j.Key=="7.1700000000.2.1")==2,"same pane ids remain independent across hosts");
+                    approval=jobs.Single(j=>j.State==WorkState.Approval);
+                    Check(approval.Row.PaneId=="2"&&!approval.Row.Current&&approval.Frame.Directory=="/work/demo","inactive Claude approval paired with pane directory");
+                    Check(ChildrenOf<TextBox>(d).Single(x=>x.IsReadOnly).Text.Contains("core.sv"),"AI preview selects pending approval");
+                    Check(ExistingTab(approval)==first&&ExistingTab(jobs.Single(j=>j.Row==null))==second,"resolve active sessions across windows");
+                    Check(ExistingTab(jobs.Single(j=>j.Key=="8.1700000001.4.3"))==null,"unattached job requires new tab");
+                    combo.SelectedIndex=1;Check(items().Length==1,"filter approvals");
+                    combo.SelectedIndex=2;Check(items().Length==1,"filter errors");
+                    combo.SelectedIndex=3;Check(items().Length==3,"filter Codex");
+                    combo.SelectedIndex=4;Check(items().Length==2,"filter Claude Code");
+                    combo.SelectedIndex=0;
+                    list.SelectedItem=items().Single(x=>x.Tag==approval);
+                    Click(d,"還原時接回");
+                    Check(Saved().SelectMany(x=>x.Tabs).Any(x=>x.Attach==approval.Key),"save precise AI workspace pane");
+                    Click(d,"取消指定");
+                    Check(!Saved().SelectMany(x=>x.Tabs).Any(x=>x.Attach==approval.Key),"remove AI pane restore target");
+                    var text=ChildrenOf<TextBox>(d).Single(x=>x.IsReadOnly);
+                    text.Select(text.Text.IndexOf("Read(core.sv)",StringComparison.Ordinal),"Read(core.sv)".Length);
+                    bool correct=false;
+                    var closer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
+                    closer.Tick+=delegate{
+                        var p=d.OwnedWindows.Cast<Window>().FirstOrDefault(x=>x.IsVisible);
+                        if(p==null)return;
+                        closer.Stop();correct=ChildrenOf<TextBox>(p).Any(x=>x.Text=="/work/demo/core.sv");
+                        p.Close();
+                    };
+                    closer.Start();Click(d,"預覽檔案");closer.Stop();text.Select(0,0);
+                    Check(correct,"AI file selection carries pane directory without terminal input");
+                    stage=1;timer.Start();return;
+                }
+                if(stage==1){
+                    if(!jobs.Any(j=>j.State==WorkState.Complete)){timer.Start();return;}
+                    Check(jobs.Select(j=>j.State).Distinct().Count()==5,"all five status lights after automatic refresh");
+                    Check(((ListBoxItem)list.SelectedItem).Tag==approval,"AI refresh preserves selected task");
+                    Screen(d,"ai");Click(d,"暫停更新");
+                    Check(ActionButton(d,"繼續更新").IsEnabled,"pause live updates");
+                    list.SelectedItem=items().Single(x=>((AiJob)x.Tag).Tab==first&&((AiJob)x.Tag).Row.Current);
+                    stage=2;Click(d,"切到工作");timer.Start();return;
+                }
+                timer.Start();
+            }catch(Exception ex){fail=ex;d.Close();}
+        };
+        timer.Start();b.ShowAi(ConnectedTabs());timer.Stop();
+        if(fail!=null)throw fail;
+        Check(stage==2&&a.active==first&&b.active==second&&!first.Files.Busy,"jump without a new connection");
+        var focus=FocusPane(approval.Row);Until(()=>focus.IsCompleted,"switch exact pane by SSH channel");focus.GetAwaiter().GetResult();
+        ToggleWatch(first,approval.Row,approval.Frame);
+        var subscribed=Watching(first,approval.Row);subscribed.Due=DateTime.UtcNow;
+        a.WatchTick(first);Until(()=>!first.Files.Busy,"poll subscribed AI pane");
+        Check(subscribed.Failures==0&&subscribed.State==WorkState.Approval,"watch stays on the selected inactive pane");
+        ToggleWatch(first,approval.Row,null);
+        Check(Watching(first,approval.Row)==null,"clear AI notification");
+        var stale=new TmuxRow{Source=first,Epoch=first.Epoch,Id="7",Created="1699999999",WindowId="2",PaneId="2",Name="codex"};
+        var query=ResolvePane(stale);Until(()=>query.IsCompleted,"verify stale target");
+        bool rejected=false;try{query.GetAwaiter().GetResult();}catch(IOException){rejected=true;}
+        Check(rejected,"reject reused tmux session before switching");
+        stale.Created="1700000000";stale.Detached=true;
+        Check(ExistingTab(new AiJob{Tab=first,Epoch=first.Epoch,Row=stale})==null,"detached tmux cannot use previous tab");
+        Check(ExistingTab(new AiJob{Tab=first,Epoch=first.Epoch-1})==null,"reconnected tab cannot use stale target");
+    }
+ }
+}

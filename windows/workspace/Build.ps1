@@ -34,8 +34,9 @@ try {
         $options+='/define:TEST_BUILD'
         $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')
         $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\PreviewChecks.cs')
+        $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\AiChecks.cs')
     }
-    & "$framework\csc.exe" @options $stamp "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs" "$PSScriptRoot\Layout.cs" "$PSScriptRoot\Files.cs" "$PSScriptRoot\FileDrag.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Folders.cs" "$PSScriptRoot\Security.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Tmux.cs" "$PSScriptRoot\QuickPeek.cs" "$PSScriptRoot\PdfPreview.cs" "$PSScriptRoot\PreviewData.cs" "$PSScriptRoot\PreviewFormats.cs" "$PSScriptRoot\TextPreview.cs"
+    & "$framework\csc.exe" @options $stamp "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs" "$PSScriptRoot\Layout.cs" "$PSScriptRoot\Files.cs" "$PSScriptRoot\FileDrag.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Folders.cs" "$PSScriptRoot\Security.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Tmux.cs" "$PSScriptRoot\QuickPeek.cs" "$PSScriptRoot\PdfPreview.cs" "$PSScriptRoot\PreviewData.cs" "$PSScriptRoot\PreviewFormats.cs" "$PSScriptRoot\TextPreview.cs" "$PSScriptRoot\AiPanel.cs"
     if($LASTEXITCODE -ne 0){throw 'Workspace compilation failed'}
     Copy-Item -LiteralPath "$PSScriptRoot\..\..\LICENCE" -Destination $dest -Force
     Get-FileHash -LiteralPath $exe,$coreOut | Select-Object Hash,Path

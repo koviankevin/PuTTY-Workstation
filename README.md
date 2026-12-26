@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.2.0 · Windows x64 正式版
+# PuTTY Workstation 1.3.0 · Windows x64 正式版
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.2.0/PuTTY-Workstation-1.2.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.3.0/PuTTY-Workstation-1.3.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 請先登入有權讀取此儲存庫的 GitHub 帳號。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
@@ -20,6 +20,20 @@
 
 - 換連線用 Ctrl + Tab。按 Ctrl + Shift + B 可以叫出分頁、工具列、連線欄與狀態列，再按一次收起。分割時保留兩邊的主機名稱。
 - **Shift + ←** 預設傳出 `ESC [ 1 ; 2 D`，遠端切到應用程式游標模式時仍會保留 Shift。若舊工具需要傳統行為，在「進階設定 → 指令與快捷鍵 → Shift／Ctrl／Alt ＋ 方向鍵」選「PuTTY 傳統模式」，儲存並重新連線。遠端程式和 tmux 仍可自訂按鍵。參考 [PuTTY Keyboard 設定](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-sharrow)。
+
+## AI 工作台
+
+![AI 工作台顯示兩個站台的五項模擬工作](screenshots/ai.png)
+
+1. 在站台的「進階設定 → 登入後啟動」選 **Codex CLI、Claude Code** 或各自的 **tmux** 模式。也可以自行在遠端啟動。需要跨次連線接回原工作時，請用 tmux。
+2. 連線後按 **Ctrl + Shift + P → AI 工作台**，確認列出的主機。平常沒有常駐側欄。左側按站台列出工作，可篩選等待確認、異常、Codex 或 Claude Code。右側預覽近期輸出，預覽時不會切換 tmux 窗格或送出按鍵。
+3. 選取輸出的檔名，例如 `Read(core.sv)`，按「預覽檔案」。有 tmux 目錄時會帶入該窗格的路徑，請核對後再按「預覽」。直接連線可能需要手動指定路徑。
+4. 雙擊工作或按 Enter 切到現有分頁。要改變 tmux 的作用中窗格或另開 SSH 分頁接回時會先詢問。選取窗格或還原工作區會影響共用該 tmux 工作階段的其他用戶端。
+5. 選「開啟通知」可單獨監看這個窗格或直接連線的分頁。選「還原時接回」會立即儲存目前工作區，每個來源分頁可指定一個 tmux 窗格。接回時比對工作階段編號、建立時間、視窗和窗格。已結束的工作無法復原。
+
+工作台約每 5 秒讀取開啟面板時已連線的分頁，選取預覽文字時暫停自動更新，也可按 F5 手動更新。關閉面板會停止掃描，另開的通知會繼續。只在本機依啟動模式、程式名、標題和畫面推測 **等待確認、異常、執行中、已完成、閒置**。未使用 AI 服務 API，不會代你核准或輸入指令。看到「已完成」時請回到終端核對結果。
+
+直接連線讀取當下終端畫面的末端，tmux 透過 SSH 命令通道查詢預設伺服器，每個分頁每輪最多讀取 64 個候選窗格。候選範圍包含 Node、Bun 等程式，可能讀到其他工作內容。畫面可能含敏感資訊，請只在允許查看的連線上開啟。手動切換工作階段、提示文字變更、程式使用相同標題或兩次更新之間完成的工作都可能漏判或誤判。
 
 ## tmux 工作台
 
@@ -71,7 +85,7 @@
 
 1. 輸入主機名稱或 IP，預設使用 SSH 連接埠 22。使用者名稱留空時，PuTTY 會在連線時詢問。站台名稱預設使用主機名稱。
 2. 按「連線」可直接開啟分頁。核對 SSH 主機指紋後再登入。需要保留設定時，按「儲存站台」。
-3. 點左欄的站台可編輯、另存或刪除，點右側箭頭可連線。搜尋欄可查站名、群組、帳號或主機。右鍵點站台可切換收藏、開啟設定，或單次改用 tmux、Herdr、Codex CLI 登入。
+3. 點左欄的站台可編輯、另存或刪除，點右側箭頭可連線。搜尋欄可查站名、群組、帳號或主機。右鍵點站台可切換收藏、開啟設定，或單次改用 tmux、Herdr、Codex CLI 或 Claude Code 登入。
 4. 連線後自動收起管理介面。要拖曳分頁或編輯站台，按 Ctrl + Shift + B 展開。
 
 ## 進階設定
@@ -82,7 +96,7 @@
 
 | 分類 | 可以調整的項目 |
 |---|---|
-| 連線與登入 | 登入 Shell、tmux、Herdr、Codex CLI 或兩種 tmux 組合。可挑選本機 `.ppk`、允許或停用 Pageant 驗證。代理程式轉送預設關閉。選用自動重連時，已登入連線異常中斷會在 5 秒後嘗試一次，仍會驗證主機與帳號。 |
+| 連線與登入 | 登入 Shell、tmux、Herdr、Codex CLI、Claude Code 或三種 tmux 組合。可挑選本機 `.ppk`、允許或停用 Pageant 驗證。代理程式轉送預設關閉。選用自動重連時，已登入連線異常中斷會在 5 秒後嘗試一次，仍會驗證主機與帳號。 |
 | 站台與分頁 | 設定群組、收藏和六種分頁顏色。標記為正式機會顯示紅色警示，開新連線時會要求確認。 |
 | 終端外觀 | 四種等寬字型，8 至 32 pt，午夜藍、白晝、綠磷光或暖琥珀配色。視窗不透明度 70% 至 100%，跟隨作用中分頁。 |
 | 貼圖與清理 | 設定 Ctrl + V 貼圖策略、預覽裁切、遠端圖片目錄與清理時間。更改主機、帳號或連接埠時，自動貼圖會回到首次確認。 |
@@ -207,11 +221,12 @@ Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼
 |---|---|
 | Login shell | 保留正常 SSH 登入 |
 | tmux | 建立或接回名為 `workstation` 的工作階段 |
-| Herdr 或 Codex | 直接啟動對應的遠端程式 |
+| Herdr、Codex 或 Claude Code | 直接啟動對應的遠端程式 |
 | tmux + Herdr | 建立或接回 `herdr` 工作階段，新建時執行 `herdr` |
 | tmux + Codex | 建立或接回 `codex` 工作階段，新建時執行 `codex` |
+| tmux + Claude Code | 建立或接回 `claude` 工作階段，新建時執行 `claude` |
 
-這些選項會呼叫 Linux 工作站上的程式。請先確認所需的 `tmux`、`herdr` 或 `codex` 已安裝，且可在 SSH 遠端指令環境的 PATH 中找到。程式結束後會回到登入 shell。自訂 SSH Remote command 優先，停用 PTY 時不套用啟動選項。tmux 預設可按 Ctrl+B 再按 D 離開並保留工作階段。Herdr 本身也能管理終端工作區，可以單獨啟動。
+這些選項會呼叫 Linux 工作站上的程式。請先確認所需的 `tmux`、`herdr`、`codex` 或 `claude` 已安裝，且可在 SSH 遠端指令環境的 PATH 中找到。程式結束後會回到登入 shell。自訂 SSH Remote command 優先，停用 PTY 時不套用啟動選項。tmux 預設可按 Ctrl+B 再按 D 離開並保留工作階段。Herdr 本身也能管理終端工作區，可以單獨啟動。
 
 ## 上傳限制與故障排除
 

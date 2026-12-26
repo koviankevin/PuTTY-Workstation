@@ -37,7 +37,7 @@ static void configure_tab(Conf *conf)
         !*port || strlen(port) > 5 || strspn(port, "0123456789") != strlen(port) ||
         atoi(port) < 1 || atoi(port) > 65535 ||
         strlen(paste) != 1 || !strchr("012", *paste) ||
-        strlen(launch) != 1 || !strchr("012345", *launch))
+        strlen(launch) != 1 || !strchr("01234567", *launch))
         cmdline_error("Invalid workspace connection parameters");
 
     load_open_settings(NULL, conf);

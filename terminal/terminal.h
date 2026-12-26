@@ -623,6 +623,7 @@ enum {
 
 termline *term_get_line(Terminal *term, int y);
 void term_copy_row(Terminal *term, int y, int columns, int destination);
+void term_copy_screen(Terminal *term, int destination);
 void term_release_line(termline *line);
 
 #endif

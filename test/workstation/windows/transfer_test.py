@@ -30,6 +30,8 @@ class Fixture(p.ServerInterface):
             shell.send(b'\x1b[1;36mPuTTY Workstation\x1b[0m  /  SSH local test\r\n'
                        b'Connected to 127.0.0.1:'+str(self.port).encode()+b'\r\n'
                        b'\x1b[32mfixture\x1b[0m  ~  $ ')
+            if getattr(self,'agent',False):
+                shell.sendall(b'Claude Code   |   Workspace\r\n> ')
             if getattr(self,'pick',False):
                 shell.sendall(b'\x1b[5;1Hpreview.png   notes.txt\r\n')
             while t.is_active():
@@ -50,11 +52,31 @@ class Fixture(p.ServerInterface):
         return True
     def check_channel_shell_request(self,c):self.ready.set();return True
     def check_channel_exec_request(self,c,command):
-        if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ',b'tmux display-message ',b'tmux list-panes ')):
+        if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ',b'tmux display-message ',b'tmux list-panes ',b'[ "$(tmux display-message ')):
             self.queries.append(command)
             def answer():
                 time.sleep(.08)
-                if command.startswith(b'tmux list-sessions '):
+                if command.startswith(b'tmux list-panes ') and b'#{pane_dead}' in command:
+                    self.scans=getattr(self,'scans',0)+1
+                    if getattr(self,'agent',False):
+                        answer=b'$7|1700000000|@2|%1|1|1|0|1|codex|simulation|tests|worker\n'
+                    else:
+                        answer=(b'$7|1700000000|@2|%1|1|1|0|1|codex|codex|rtl|agent\n'
+                                b'$7|1700000000|@2|%2|1|0|0|1|claude|codex|rtl|agent\n'
+                                b'$8|1700000001|@4|%3|0|1|0|0|node|timing|report|build\n'
+                                b'$9|1700000001|@5|%4|0|1|0|1|bash|dev|shell|shell\n')
+                elif command.startswith(b'[ "$(tmux display-message '):
+                    if b"tmux select-pane" in command:
+                        answer=b'OK\n' if b"$7:@2.%2" in command else b''
+                    elif b"$7:@2.%1" in command:
+                        if getattr(self,'agent',False):answer=b'$7|1700000000|%1|codex|/home/lab/regression\nError: connection lost\n'
+                        else:answer=b'$7|1700000000|%1|codex|/work/rtl\nOpenAI Codex\nWorking (esc to interrupt)\n'
+                    elif b"$7:@2.%2" in command:
+                        answer=('$7|1700000000|%2|claude|/work/demo\nClaude Code\n\n❯ Review the timing report and update the simulation.\n\n● Read(core.sv)\n● Read(stats.csv)\n\n  The setup checks passed on both paths.\n  I can update the testbench and rerun the checks.\n\n  Do you want to proceed?\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm · Esc to cancel\n').encode()
+                    elif b"$8:@4.%3" in command:
+                        answer=b'$8|1700000001|%3|node|/work/timing\nOpenAI Codex\n'+(b'Working (esc to interrupt)\n' if self.scans==1 else 'Report ready\n› '.encode())
+                    else:answer=b''
+                elif command.startswith(b'tmux list-sessions '):
                     answer=b'$7|3|1700000000|'+getattr(self,'label',b'builds')+b'\n'
                 elif command.startswith(b'tmux display-message '):
                     answer=b'$7|1700000000|%1|claude|/work/demo\n$ ls\npreview.png   notes.txt\n$ claude\nReady\n'

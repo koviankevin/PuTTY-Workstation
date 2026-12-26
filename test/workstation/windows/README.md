@@ -42,6 +42,8 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 
 預覽回歸測試會自動跟著兩輪 workspace_test.py 執行。測試用 SFTP 站提供 5 GiB 的虛擬 log、20,000 行的分段範例、可追加與輪替的 log、UTF-8 跨區段字串、兩頁 PDF、原始碼、Markdown、CSV 和無效資料。測試程式記錄實際讀取位移，檢查 Windows 預覽控制項、翻頁像素與關閉後的連線狀態。測試資料和擷取的畫面僅在本機 QA 目錄產生。
 
+兩輪 workspace_test.py 均包含 AI 工作台。Windows 以兩條回環 SSH 連線模擬直接啟動、同編號的 tmux 窗格、Claude Code 確認提示與 Codex 輸出。檢查狀態、篩選、預覽路徑、通知訂閱、失效目標與還原指令。wsl_session_test.py tmux 另在獨立 tmux 驗證非作用中窗格擷取、跨視窗選取及原 shell 保留。測試無需 AI 服務帳號，不能取代各版本 CLI 的實測。
+
 ## 發行 Windows 版本
 
 每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [私人 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
@@ -51,7 +53,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 3. 確定本機檢查通過後使用 `--publish`。腳本會核對私人儲存庫和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.2.0'
+$tag = 'v1.3.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
 python windows/publish_release.py $tag $zip --publish

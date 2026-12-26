@@ -31,6 +31,7 @@ class TunnelFixture(Fixture):
 one,two,three,four=TunnelFixture(),Fixture(),Fixture(),Fixture()
 one.pick=True
 two.label=b'analysis'
+two.agent=True
 pdf=io.BytesIO()
 Image.new('RGB',(440,240),(45,105,160)).save(pdf,'PDF',save_all=True,append_images=[Image.new('RGB',(440,240),(52,164,123))])
 one.reports={
@@ -142,6 +143,13 @@ try:
             assert four.received==(b'g' if pictures else b'gh')
             assert len(four.commands)==(1 if pictures else 2)
             assert all(b'tmux attach-session -t \'$7\'' in c and b'$7.1700000000' in c for c in four.commands)
+            assert len(three.commands)==1 and three.commands[0].startswith(b'claude; ' if pictures else b'tmux new-session -A -s claude claude; ')
+            if pictures:assert b"select-pane -t '$7:@2.%2'" in four.commands[0]
+            assert any(b"select-pane -t '$7:@2.%2'" in q for q in one.queries)
+            assert any(b"capture-pane -p -t '$8:@4.%3'" in q for q in one.queries)
+            assert not any(b"capture-pane -p -t '$9:@5.%4'" in q for q in one.queries)
+            assert not any(b"send-keys" in q for q in one.queries+two.queries)
+            print("PASS exact inactive pane snapshot and focus, Claude launch, no injected keys")
             assert not two.files and not two.listed and one.listed
             assert any(q.startswith(b'tmux list-sessions ') for q in two.queries)
             assert any(q.startswith(b'tmux list-panes ') for q in one.queries)

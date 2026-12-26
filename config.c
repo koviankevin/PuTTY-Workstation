@@ -2029,7 +2029,9 @@ void setup_config_box(struct controlbox *b, bool midsession,
                               "Login shell", I(WS_SHELL), "tmux", I(WS_TMUX),
                               "Herdr", I(WS_HERDR), "Codex", I(WS_CODEX),
                               "tmux + Herdr", I(WS_TMUX_HERDR),
-                              "tmux + Codex", I(WS_TMUX_CODEX));
+                              "tmux + Codex", I(WS_TMUX_CODEX),
+                              "Claude Code", I(WS_CLAUDE),
+                              "tmux + Claude", I(WS_TMUX_CLAUDE));
             ctrl_text(s, "Requires tools on the remote PATH. A custom SSH "
                       "command takes priority. Save the site in Session.",
                       HELPCTX(no_help));

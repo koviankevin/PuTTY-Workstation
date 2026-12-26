@@ -54,6 +54,35 @@ def tmux(root):
         assert same_session(sid+'.'+created)=='match'
         assert same_session(sid+'.'+str(int(created)-1))=='stale'
         print('PASS session identity guard, pane preview and two-pane coordinates, path with spaces')
+        fmt='#{session_id}|#{session_created}|#{window_id}|#{pane_id}|#{window_active}|#{pane_active}|#{pane_dead}|#{session_attached}|#{pane_current_command}|#{session_name}|#{window_name}|#{pane_title}'
+        jobs=call('list-panes','-a','-F',fmt).splitlines()
+        assert len(jobs)==2
+        row=next(x for x in jobs if x.split('|')[5]=='0').split('|',11)
+        assert row[4:8]==['1','0','0','1'] and row[9]=='workstation'
+        win,pane=row[2:4]
+        target=sid+':'+win+'.'+pane
+        fmt_id='#{session_id}.#{session_created}.#{window_id}.#{pane_id}'
+        assert call('display-message','-p','-t',target,fmt_id)=='.'.join([sid,created,win,pane])
+        call('send-keys','-t',pane,'printf "CLAUDE_%s\\n" PANE_OK','Enter')
+        wait(lambda:'CLAUDE_PANE_OK' in call('capture-pane','-p','-t',target,'-S','-50'))
+        assert call('display-message','-p','-t',sid+':','#{pane_pid}')==pid
+        call('select-window','-t',sid+':'+win)
+        call('select-pane','-t',target)
+        assert call('display-message','-p','-t',sid+':','#{pane_id}')==pane
+        call('select-pane','-t',jobs[0].split('|')[3])
+        assert call('display-message','-p','-t',sid+':','#{pane_pid}')==pid
+        print('PASS exact tmux pane addressing, inactive preview, explicit focus and return',target)
+        other=call('new-window','-d','-P','-F','#{window_id}.#{pane_id}','-t',sid+':')
+        dest=sid+':'+other
+        assert call('display-message','-p','-t',dest,fmt_id)=='.'.join([sid,created,other])
+        assert call('display-message','-p','-t',dest,'#{window_active}')=='0'
+        call('select-window','-t',sid+':'+other.split('.')[0])
+        call('select-pane','-t',dest)
+        assert call('display-message','-p','-t',sid+':','#{window_id}.#{pane_id}')==other
+        call('select-window','-t',sid+':'+win)
+        assert call('display-message','-p','-t',sid+':','#{pane_pid}')==pid
+        call('kill-window','-t',sid+':'+other.split('.')[0])
+        print('PASS exact cross-window selection and return to original shell')
         call('detach-client','-s',sid)
         assert client.wait(4)==0
         assert call('display-message','-p','-t',sid,'#{session_attached}')=='0'

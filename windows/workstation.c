@@ -92,6 +92,14 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         else
             file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
         strbuf_free(row);
+    } else if (op == WS_SCREEN && !disabled && !wgs->ws_history) {
+        wgs->ws_history = strbuf_new_nm();
+        term_copy_screen(wgs->term, WS_HISTORY_CLIP);
+        strbuf *screen = wgs->ws_history;
+        wgs->ws_history = NULL;
+        size_t skip = screen->len > 65536 ? screen->len - 65536 : 0;
+        file_result(b, WS_OK, make_ptrlen(screen->u + skip, screen->len - skip), NULL);
+        strbuf_free(screen);
     } else if (op == WS_HISTORY) {
         int dest = WS_HISTORY_CLIP;
         wgs->ws_history = strbuf_new_nm();
@@ -332,9 +340,15 @@ Conf *workstation_launch_conf(Conf *conf)
         conf_get_bool(conf, CONF_ssh_subsys) ||
         conf_get_bool(conf, CONF_ssh_no_shell) || conf_get_bool(conf, CONF_nopty))
         return out;
-    char session[32];
+    char session[64];
     DWORD n = GetEnvironmentVariableA("PW_TMUX", session, sizeof(session));
     if (workstation_tab && n && n < sizeof(session)) {
+        char *pane = ws_pane_command(session, WS_AI_RESTORE);
+        if (pane) {
+            conf_set_str(out, CONF_remote_cmd, pane);
+            sfree(pane);
+            return out;
+        }
         size_t digits = strspn(session, "0123456789");
         if (digits && digits <= 10 && session[digits] == '.' &&
             n > digits + 1 && n <= digits + 13 &&
@@ -365,6 +379,8 @@ Conf *workstation_launch_conf(Conf *conf)
       case WS_CODEX: cmd = "codex"; break;
       case WS_TMUX_HERDR: cmd = "tmux new-session -A -s herdr herdr"; break;
       case WS_TMUX_CODEX: cmd = "tmux new-session -A -s codex codex"; break;
+      case WS_CLAUDE: cmd = "claude"; break;
+      case WS_TMUX_CLAUDE: cmd = "tmux new-session -A -s claude claude"; break;
       default: return out;
     }
     char *remote = dupprintf("%s; exec \"${SHELL:-/bin/sh}\" -l", cmd);

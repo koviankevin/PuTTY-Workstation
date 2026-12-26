@@ -6834,6 +6834,17 @@ void term_copy_row(Terminal *term, int y, int columns, int destination)
     clipme(term, start, end, true, false, &destination, 1, false);
 }
 
+/* Read the live terminal, independent of the user's scrollback position. */
+void term_copy_screen(Terminal *term, int destination)
+{
+    pos top, bottom;
+    top.x = 0;
+    top.y = term->rows > 100 ? term->rows - 100 : 0;
+    bottom.y = find_last_nonempty_line(term, term->screen);
+    bottom.x = term->cols;
+    clipme(term, top, bottom, false, false, &destination, 1, true);
+}
+
 void term_copyall(Terminal *term, const int *clipboards, int n_clipboards)
 {
     pos top;

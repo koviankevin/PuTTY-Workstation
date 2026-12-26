@@ -163,6 +163,7 @@ namespace Workstation {
         Menu(menu,"以 tmux 連線",()=>LaunchAs(s,1));
         Menu(menu,"以 Herdr 連線",()=>LaunchAs(s,2));
         Menu(menu,"以 Codex CLI 連線",()=>LaunchAs(s,3));
+        Menu(menu,"以 Claude Code 連線",()=>LaunchAs(s,6));
         menu.PlacementTarget=b;menu.IsOpen=true;
     }
     void LaunchAs(Site site,int mode){

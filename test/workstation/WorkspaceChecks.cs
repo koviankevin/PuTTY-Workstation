@@ -516,6 +516,7 @@ namespace Workstation {
             Workspace b=windows.Last();
             Check(a!=b&&b.active==second&&a.active==first&&second.Docked&&Terminal.Owns(second),"detach without new process");
             Stroke(second,'C',46);
+            AiChecks(a,b,first,second);
             HubChecks(a,first,second);
             b.Remember(false);var dual=Saved();
             Check(dual.Count==2&&dual.All(x=>x.Tabs.Count==1),"persist two windows with independent session lists");
@@ -595,6 +596,8 @@ namespace Workstation {
             layout=Saved();
             layout[0].Tabs[0].Port=Int32.Parse(args[3]);layout[0].Tabs[1].Port=Int32.Parse(args[4]);
             layout[0].Tabs[0].Paste=2;
+            layout[0].Tabs[0].Launch=pictures?6:7;
+            if(pictures)layout[0].Tmux[1]="7.1700000000.2.2";
             layout[0].Tabs[1].Retry=!pictures;
             if(pictures){layout[0].Tabs[0].ImageDir="/images";layout[0].Tabs[0].Preview=true;layout[0].Tabs[0].Expire=1;}
             a.ApplyLayouts(layout);
