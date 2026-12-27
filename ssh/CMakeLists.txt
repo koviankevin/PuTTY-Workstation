@@ -24,6 +24,18 @@ add_library(sshcommon OBJECT
 
 add_library(sftpcommon OBJECT sftpcommon.c)
 
+# Embed the two fixed SSH queries at build time. Client-provided data
+# is passed as a separate encoded argument, never as Python or shell text.
+foreach(query IN ITEMS agents diff)
+  set(src "${CMAKE_CURRENT_SOURCE_DIR}/ws-${query}.py")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${src}")
+  file(READ "${src}" script)
+  string(REPLACE "\\" "\\\\" script "${script}")
+  string(REPLACE "\"" "\\\"" script "${script}")
+  string(REPLACE "\n" "\\n\"\n\"" script "${script}")
+  configure_file(ws-query.inc.in "ws-${query}.inc" @ONLY)
+endforeach()
+
 add_library(sshclient STATIC
   agentf.c
   connection1-client.c
@@ -37,6 +49,7 @@ add_library(sshclient STATIC
   $<TARGET_OBJECTS:sshcommon>
   $<TARGET_OBJECTS:all-backends>
   $<TARGET_OBJECTS:logging>)
+target_include_directories(sshclient PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 add_library(sshserver STATIC
   connection1-server.c

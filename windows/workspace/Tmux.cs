@@ -29,6 +29,7 @@ namespace Workstation {
  internal sealed class TmuxWatch {
     internal TmuxRow Row;
     internal DateTime Due;
+    internal string AgentKey;
     internal int Failures;
     string pane,lastState,lastCommand;
     int previousHash,unchanged;
@@ -124,7 +125,7 @@ namespace Workstation {
         savedClosing=false;
     }
     static TmuxWatch Watching(Session t,TmuxRow row){
-        return t.Watches.FirstOrDefault(x=>row==null?x.Row==null:x.Row!=null&&x.Row.Key==row.Key);
+        return t.Watches.FirstOrDefault(x=>x.AgentKey==null&&(row==null?x.Row==null:x.Row!=null&&x.Row.Key==row.Key));
     }
     static void ToggleWatch(Session t,TmuxRow row,PaneSnapshot initial){
         var old=Watching(t,row);
@@ -155,6 +156,12 @@ namespace Workstation {
         int epoch=t.Epoch;
         watch.Due=now.AddSeconds(5);
         try{
+            if(watch.AgentKey!=null){
+                AgentReport report=null;
+                try{report=await ReadAgents(t,epoch);}catch(Exception){}
+                if(Live(t,epoch))NotifyAgents(t,report);
+                return;
+            }
             var row=watch.Row;
             var frame=row!=null?await CaptureTmux(row):await TabFrame(t,epoch);
             if(!Live(t,epoch)||!t.Watches.Contains(watch))return;
@@ -287,7 +294,7 @@ namespace Workstation {
         reload.Click+=delegate{load();};
         foot.Children.Add(reload);
         foot.Children.Add(Link("儲存工作區",()=>{if(!locked){Remember(false);status.Text="已要求儲存所有視窗與分頁。";}}));
-        foot.Children.Add(Link("停止所有通知",()=>{foreach(var t in hosts)t.Watches.Clear();state();status.Text="已停止本次面板中各分頁的畫面監看。";}));
+        foot.Children.Add(Link("停止所有通知",()=>{foreach(var t in hosts)t.Watches.Clear();state();status.Text="已停止這些分頁的狀態和畫面監看。";}));
         foot.Children.Add(Link("關閉",()=>d.Close()));
         d.ContentRendered+=delegate{load();};
         d.Closed+=delegate{generation++;output.Clear();displayed=null;};

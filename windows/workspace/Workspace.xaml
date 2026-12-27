@@ -87,7 +87,7 @@
      <Button x:Name="Classic" ToolTip="在獨立視窗開啟舊版站台與完整進階設定" HorizontalContentAlignment="Left" Foreground="#B5C3D4">
       <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="傳統 PuTTY 設定"/></StackPanel>
      </Button>
-     <TextBlock Text="Workstation   1.3.0" Foreground="#879AB1" FontSize="11.5" Margin="10,7,0,0"/>
+     <TextBlock Text="Workstation   1.4.0" Foreground="#879AB1" FontSize="11.5" Margin="10,7,0,0"/>
     </StackPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Sites"/></ScrollViewer>
    </DockPanel>

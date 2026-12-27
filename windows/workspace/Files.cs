@@ -71,7 +71,7 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11,Sessions=12;
-    internal const int AiList=17,AiCapture=18,AiFocus=19,Screen=20;
+    internal const int AiList=17,AiCapture=18,AiFocus=19,Screen=20,AgentStatus=22,GitDiff=23;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>8192)throw new InvalidDataException();

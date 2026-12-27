@@ -331,7 +331,9 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
     if (err)
         return 0;
     if (u->state == IMG_INSPECT) {
-        if (len > 65536 - u->payload->len)
+        size_t limit = (u->op == WS_AGENT_STATUS || u->op == WS_GIT_DIFF) ?
+            WS_FRAME_BYTES : 65536;
+        if (len > limit - u->payload->len)
             stop_upload(u, "Too much status output.");
         else
             put_data(u->payload, data, len);
@@ -362,6 +364,32 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
     return 0;
 }
 
+static void start_query(WorkspaceTransfer *u)
+{
+    static const char agents[] =
+#include "ws-agents.inc"
+        ;
+    static const char diff[] =
+#include "ws-diff.inc"
+        ;
+    const char *script = u->op == WS_GIT_DIFF ? diff : agents;
+    strbuf *cmd = strbuf_new();
+    put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
+    for (; *script; script++) {
+        if (*script == '\'')
+            put_datapl(cmd, PTRLEN_LITERAL("'\\''"));
+        else
+            put_byte(cmd, *script);
+    }
+    put_byte(cmd, '\'');
+    if (u->op == WS_GIT_DIFF) {
+        put_byte(cmd, ' ');
+        base64_encode_bs(BinarySink_UPCAST(cmd), ptrlen_from_asciz(u->remote), 0);
+    }
+    sshfwd_start_command(u->sc, true, cmd->s);
+    strbuf_free(cmd);
+}
+
 static void opened(Channel *chan)
 {
     WorkspaceTransfer *u = upload(chan);
@@ -369,6 +397,10 @@ static void opened(Channel *chan)
         return;
     u->state = IMG_SUBSYSTEM;
     /* Selecting an existing pane requires an explicit user action. */
+    if (u->op == WS_AGENT_STATUS || u->op == WS_GIT_DIFF) {
+        start_query(u);
+        return;
+    }
     if (u->op == WS_AI_LIST) {
         sshfwd_start_command(u->sc, true,
             "tmux list-panes -a -F '#{session_id}|#{session_created}|#{window_id}|#{pane_id}|"
@@ -441,7 +473,7 @@ static void response(Channel *chan, bool ok)
     }
     if (u->op == WS_INSPECT || u->op == WS_SESSIONS || u->op == WS_CAPTURE ||
         u->op == WS_PANES || u->op == WS_AI_LIST || u->op == WS_AI_CAPTURE ||
-        u->op == WS_AI_FOCUS) {
+        u->op == WS_AI_FOCUS || u->op == WS_AGENT_STATUS || u->op == WS_GIT_DIFF) {
         u->state = IMG_INSPECT;
         return;
     }

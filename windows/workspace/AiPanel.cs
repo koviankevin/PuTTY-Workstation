@@ -12,7 +12,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Workstation {
- internal enum WorkState { Approval, Error, Running, Complete, Idle }
+ internal enum WorkState { Approval, Error, Running, Complete, Idle, Input, Stopped, Unknown }
 
  internal sealed class AiJob {
     internal Session Tab;
@@ -20,9 +20,10 @@ namespace Workstation {
     internal TmuxRow Row;
     internal PaneSnapshot Frame;
     internal string Agent,Issue;
+    internal AgentRecord Record;
     internal readonly TmuxWatch Signals=new TmuxWatch();
-    internal string Key {get{return Row==null?"tab":Row.Key;}}
-    internal WorkState State {get{return Issue!=null?WorkState.Error:Signals.State;}}
+    internal string Key {get{return Record!=null?Record.Identity:Row==null?"tab":Row.Key;}}
+    internal WorkState State {get{return Issue!=null?WorkState.Unknown:Record!=null?Record.State:Signals.State;}}
     internal string Project {
         get {
             string path=Frame==null?"":(Frame.Directory??"").TrimEnd('/');
@@ -37,8 +38,8 @@ namespace Workstation {
     }
  }
  internal partial class Workspace {
-    static readonly string[] workLabels={"等待確認","異常","執行中","已完成","閒置"};
-    static readonly string[] workColors={"#F5C36F","#FF8985","#66DEB5","#80B8FF","#A3B1C4"};
+    static readonly string[] workLabels={"等待確認","異常","執行中","已完成","閒置","等待回答","已停止","未知"};
+    static readonly string[] workColors={"#F5C36F","#FF8985","#66DEB5","#80B8FF","#A3B1C4","#FFA470","#CCB3FF","#8C98AC"};
 
     static IEnumerable<TmuxRow> AiPanes(Session t,int epoch,byte[] data){
         foreach(string line in Encoding.UTF8.GetString(data).Split('\n')){
@@ -65,6 +66,7 @@ namespace Workstation {
     }
     static Session ExistingTab(AiJob job){
         if(!Live(job.Tab,job.Epoch))return null;
+        if(job.Record!=null)return null;
         if(job.Row==null)return job.Tab;
         if(job.Row.Detached)return null;
         return ConnectedTabs().Where(t=>SameLogin(t,job.Tab)&&
@@ -94,6 +96,28 @@ namespace Workstation {
         internal List<AiJob> Jobs=new List<AiJob>();
         internal string Note;
         internal AiHost(Session tab){Tab=tab;Epoch=tab.Epoch;}
+        internal async Task ReadOfficial(Func<bool> open){
+            if(!Live(Tab,Epoch)){Note="連線已變更，請重開工作台";Jobs.Clear();return;}
+            if(Tab.Files.Busy){Note="忙碌中，稍後重試";return;}
+            try{
+                var report=await ReadAgents(Tab,Epoch);
+                if(!open())return;
+                NotifyAgents(Tab,report);
+                Note=report.Note;
+                var updated=new List<AiJob>();
+                foreach(var record in report.jobs){
+                    var job=Jobs.FirstOrDefault(x=>x.Key==record.Identity)??new AiJob{Tab=Tab,Epoch=Epoch};
+                    job.Record=record;job.Agent=record.Name;
+                    job.Frame=new PaneSnapshot{Directory=record.cwd,Text=record.Details};
+                    updated.Add(job);
+                }
+                Jobs=updated;
+            }catch(Exception){
+                if(!open())return;
+                Note="狀態不可用 · 檢查 Python 與 CLI";Jobs.Clear();
+                if(Live(Tab,Epoch))Tab.RecentAgents=new AgentRecord[0];
+            }
+        }
         internal async Task Read(Func<bool> open){
             if(!Live(Tab,Epoch)){
                 Note="連線已變更，請重新開啟工作台";
@@ -152,9 +176,18 @@ namespace Workstation {
         }
     }
 
-    void AiPanel(){
+    void AiPanel(){AgentPanel(false,null);}
+    void AgentPanel(bool pending,string preferred){
         if(closing||locked)return;
-        var tabsNow=ConnectedTabs();
+        var hosts=ConnectedTabs();
+        if(hosts.Length==0){Warn("請先連線到 SSH 主機。");return;}
+        if(!Ask("查詢 AI 工作狀態？\n透過 SSH 在以下主機執行內建 Python 3 查詢，讀取 Codex App Server 和 Claude Code 的工作狀態、代號和目錄。每 5 秒更新，不擷取終端畫面。\n\n"+
+            String.Join("\n",hosts.Select(t=>t.Target.Endpoint).Distinct())))return;
+        ShowAi(hosts,true,pending,preferred);
+    }
+    void ScreenPanel(Session[] tabsNow){
+        if(closing||locked)return;
+        tabsNow=tabsNow.Where(t=>Live(t,t.Epoch)).ToArray();
         if(tabsNow.Length==0){Warn("請先連線到 SSH 主機。");return;}
         if(!Ask("開啟 AI 工作台？\n每 5 秒從以下連線讀取終端畫面、tmux 清單與可能的 AI 窗格，在本機推測狀態。可能誤判。關閉面板即停止，另開的通知會繼續。\n\n"+
             String.Join("\n",tabsNow.Select(t=>t.Target.Endpoint).Distinct())))return;
@@ -168,24 +201,28 @@ namespace Workstation {
         DockPanel.SetDock(lamp,Dock.Right);row.Children.Add(lamp);
         var title=Label(j.Agent,"#EFF4FB",15);title.FontWeight=FontWeights.SemiBold;
         row.Children.Add(title);box.Children.Add(row);
-        string source=j.Row==null?"直接連線":j.Row.Name+"   %"+j.Row.PaneId;
+        string source=j.Record!=null?j.Record.ShortId:j.Row==null?"直接連線":j.Row.Name+"   %"+j.Row.PaneId;
         string name=j.Project+(j.Project==source?"":"    ·    "+source);
         var project=Label(name,"#9DB4CC",12);project.Margin=new Thickness(0,3,0,0);
         box.Children.Add(project);return box;
     }
-    void ShowAi(Session[] tabsNow){
+    void ShowAi(Session[] tabsNow,bool official=false,bool pending=false,string preferred=null){
         var hosts=tabsNow.Select(t=>new AiHost(t)).ToArray();
-        var d=Sheet("AI 工作台",1040,650);d.MinWidth=760;d.MinHeight=430;
+        var d=Sheet("AI 工作台",1070,650);d.MinWidth=860;d.MinHeight=430;
         var root=Body(d);
         var top=new DockPanel{Margin=new Thickness(0,0,0,14)};
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var filters=new StackPanel{Orientation=Orientation.Horizontal};
         DockPanel.SetDock(filters,Dock.Right);top.Children.Add(filters);
-        var filter=new ComboBox{ItemsSource=new[]{"全部工作","等待確認","異常","Codex","Claude Code"},
-            Width=144,Height=34,SelectedIndex=0,Margin=new Thickness(0,0,10,0)};
+        var filter=new ComboBox{ItemsSource=new[]{"全部工作","等待確認","異常","Codex","Claude Code","待處理","等待回答"},
+            Width=124,Height=34,SelectedIndex=pending?5:0,Margin=new Thickness(0,0,10,0)};
         var pause=PeekAction("暫停更新",delegate{});var reload=PeekAction("重新整理",delegate{});
+        var next=PeekAction("下一項  F8",delegate{});
+        var screen=PeekAction("窗格模式",delegate{});
+        screen.Visibility=Vis(official);
+        filters.Children.Add(screen);filters.Children.Add(next);
         filters.Children.Add(filter);filters.Children.Add(pause);filters.Children.Add(reload);
-        var heading=Label("AI 工作台","#F0F6FC",22);heading.FontWeight=FontWeights.SemiBold;
+        var heading=Label(official?"AI 工作台":"AI 窗格","#F0F6FC",22);heading.FontWeight=FontWeights.SemiBold;
         heading.Margin=new Thickness(0,0,20,0);top.Children.Add(heading);
         var total=Label("正在讀取連線…","#9AB1CC",13);top.Children.Add(total);
 
@@ -193,7 +230,8 @@ namespace Workstation {
         DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var done=PeekAction("關閉",()=>d.Close());
         DockPanel.SetDock(done,Dock.Right);bottom.Children.Add(done);
-        var note=Label("狀態依畫面推測    ·    雙擊或按 Enter 切換工作","#99B0C8",12);bottom.Children.Add(note);
+        string hint=official?"官方狀態    ·    F8 選下一項待處理工作    ·    需要查看終端時請選「尋找窗格」":"狀態依畫面推測    ·    雙擊或按 Enter 切換工作";
+        var note=Label(hint,"#99B0C8",12);bottom.Children.Add(note);
 
         var list=new ListBox{Width=278,Background=ColorOf("#101823"),BorderThickness=new Thickness(0),
             ItemContainerStyle=PreviewItemStyle(),Margin=new Thickness(0,0,18,0)};
@@ -210,7 +248,8 @@ namespace Workstation {
         var preview=PeekAction("預覽檔案",delegate{});var bell=PeekAction("開啟通知",delegate{});
         var pin=PeekAction("還原時接回",delegate{});var go=Link("切到工作",delegate{},true);
         go.Padding=new Thickness(14,6,14,6);
-        foreach(var b in new[]{preview,bell,pin,go})actions.Children.Add(b);
+        var diff=PeekAction("Git Diff",delegate{});
+        foreach(var b in new[]{preview,diff,bell,pin,go})actions.Children.Add(b);
         var output=ReadOnlyText();detail.Children.Add(output);
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
         AiJob selected=null;bool closed=false,loading=false,paused=false,rebuilding=false,moving=false;
@@ -221,19 +260,19 @@ namespace Workstation {
             actions.IsEnabled=valid&&!moving;
             pin.Visibility=Vis(j!=null&&j.Row!=null);
             pin.Content=valid&&j.Row!=null&&(j.Tab.ResumeKey??j.Tab.Target.Attach)==j.Key?"取消指定":"還原時接回";
-            bell.Content=valid&&Watching(j.Tab,j.Row)!=null?"停止通知":"開啟通知";
-            go.Content=valid&&ExistingTab(j)==null?"在新分頁接回":"切到工作";
+            bell.Content=valid&&JobWatch(j)!=null?"停止通知":"開啟通知";
+            go.Content=official?"尋找窗格":valid&&ExistingTab(j)==null?"在新分頁接回":"切到工作";
             go.IsEnabled=!loading;
         };
         Action<AiJob> show=j=>{
             bool switched=j!=selected;selected=j;buttons();
             if(j==null){
                 output.Clear();title.Text="工作預覽";light.Text="";
-                path.Text=loading?"讀取中…":"沒有符合的工作。可從站台進階設定啟動 Codex 或 Claude Code。";
+                path.Text=loading?"讀取中…":filter.SelectedIndex!=0?"沒有符合篩選的工作。":official?"未取得工作。檢查遠端 CLI，或選「窗格模式」查看終端。":"沒有符合的工作。可從站台進階設定啟動 Codex 或 Claude Code。";
                 return;
             }
             int state=(int)j.State;
-            title.Text=j.Agent+"    ·    "+j.Project;
+            title.Text=j.Agent+"    ·    "+j.Project+(official?"":"    ·    畫面推測");
             light.Text="●  "+workLabels[state];light.Foreground=ColorOf(workColors[state]);
             path.Text=j.Tab.Target.Endpoint+(j.Row==null?"":"    ·    "+j.Row.Name+"   @"+j.Row.WindowId+"   %"+j.Row.PaneId)+
                 (j.Frame==null||String.IsNullOrEmpty(j.Frame.Directory)?"":"    ·    "+j.Frame.Directory);
@@ -249,20 +288,22 @@ namespace Workstation {
             list.Items.Clear();
             var jobs=new List<AiJob>();
             foreach(var host in hosts)foreach(var j in host.Jobs){
-                if(j.Row!=null&&jobs.Any(old=>old.Key==j.Key&&SameLogin(old.Tab,j.Tab)))continue;
+                if((j.Row!=null||j.Record!=null)&&jobs.Any(old=>old.Key==j.Key&&SameLogin(old.Tab,j.Tab)))continue;
                 jobs.Add(j);
             }
-            int awaiting=jobs.Count(j=>j.State==WorkState.Approval);
-            total.Text=jobs.Count+" 個工作    ·    "+awaiting+" 個待確認";
+            int awaiting=jobs.Count(j=>NeedsAction(j.State));next.IsEnabled=awaiting>0;
+            total.Text=jobs.Count+" 個工作    ·    "+awaiting+" 個待處理";
             total.Foreground=ColorOf(awaiting>0?"#F5C36F":"#9AB1CC");
             var visible=jobs.Where(j=>filter.SelectedIndex==0||
                 (filter.SelectedIndex==1&&j.State==WorkState.Approval)||
                 (filter.SelectedIndex==2&&j.State==WorkState.Error)||
                 (filter.SelectedIndex==3&&j.Agent=="Codex")||
-                (filter.SelectedIndex==4&&j.Agent=="Claude Code")).ToList();
+                (filter.SelectedIndex==4&&j.Agent=="Claude Code")||
+                (filter.SelectedIndex==5&&NeedsAction(j.State))||
+                (filter.SelectedIndex==6&&j.State==WorkState.Input)).ToList();
             ListBoxItem choice=null,first=null;
             foreach(var host in hosts){
-                var group=visible.Where(j=>j.Tab==host.Tab).OrderBy(j=>j.State).ThenBy(j=>j.Project).ToArray();
+                var group=visible.Where(j=>j.Tab==host.Tab).OrderByDescending(j=>NeedsAction(j.State)).ThenBy(j=>j.State).ThenBy(j=>j.Project).ToArray();
                 if(group.Length==0&&host.Note==null)continue;
                 var name=Label(Tag(host.Tab.Target),"#A6BED8",13);name.FontWeight=FontWeights.SemiBold;
                 name.Margin=new Thickness(10,12,8,5);
@@ -275,10 +316,14 @@ namespace Workstation {
                     var item=new ListBoxItem{Content=JobLine(job),Tag=job,ToolTip=host.Tab.Target.Endpoint};
                     list.Items.Add(item);
                     if(first==null||(job.State==WorkState.Approval&&((AiJob)first.Tag).State!=WorkState.Approval))first=item;
-                    if(job==before)choice=item;
+                    if(job==before||(preferred!=null&&job.Key==preferred))choice=item;
                 }
             }
-            choice=choice??first;list.SelectedItem=choice;rebuilding=false;
+            if(preferred!=null&&choice==null&&before==null){
+                note.Text="找不到選取的工作，請重新選擇。";
+            }else choice=choice??first;
+            if(!loading)preferred=null;
+            list.SelectedItem=choice;rebuilding=false;
             show(choice==null?null:(AiJob)choice.Tag);
             if(choice!=null){list.ScrollIntoView(choice);if(focus)choice.Focus();}
         };
@@ -286,9 +331,9 @@ namespace Workstation {
             if(!open()||moving||loading)return;
             loading=true;reload.IsEnabled=false;buttons();
             try{
-                await Task.WhenAll(hosts.Select(h=>h.Read(open)));
+                await Task.WhenAll(hosts.Select(h=>official?h.ReadOfficial(open):h.Read(open)));
                 if(!open())return;
-                note.Text=DateTime.Now.ToString("HH:mm:ss")+" 更新    ·    狀態依畫面推測    ·    雙擊或按 Enter 切換工作";
+                note.Text=DateTime.Now.ToString("HH:mm:ss")+" 更新    ·    "+hint;
             }catch(Exception){note.Text="讀取未完成，請重新整理。";}
             finally{
                 loading=false;reload.IsEnabled=true;
@@ -302,16 +347,28 @@ namespace Workstation {
         filter.SelectionChanged+=delegate{render();};
         pause.Click+=delegate{paused=!paused;pause.Content=paused?"繼續更新":"暫停更新";if(!paused)refresh();};
         reload.Click+=delegate{refresh();};
+        Action advance=delegate{
+            if(!next.IsEnabled||moving)return;
+            var current=selected;filter.SelectedIndex=5;
+            var items=list.Items.Cast<ListBoxItem>().Where(x=>x.Tag is AiJob).ToList();
+            if(items.Count==0)return;
+            var item=items[(items.FindIndex(x=>x.Tag==current)+1)%items.Count];
+            list.SelectedItem=item;list.ScrollIntoView(item);item.Focus();
+        };
+        next.Click+=delegate{advance();};
+        screen.Click+=delegate{d.Close();ScreenPanel(hosts.Where(h=>Live(h.Tab,h.Epoch)).Select(h=>h.Tab).ToArray());};
+        diff.Click+=delegate{var j=selected;if(usable(j))Changes(d,j.Tab,j.Frame.Directory);};
         preview.Click+=delegate{
             var j=selected;if(!usable(j))return;
-            FilePrompt(d,j.Tab,output.SelectedText.Trim(),j.Frame.Directory);
+            string suggestion=official?(FilePick.Absolute(j.Frame.Directory)?j.Frame.Directory.TrimEnd('/')+"/":""):output.SelectedText.Trim();
+            FilePrompt(d,j.Tab,suggestion,j.Frame.Directory);
         };
         bell.Click+=delegate{
             var j=selected;if(!usable(j))return;
-            if(Watching(j.Tab,j.Row)==null&&MessageBox.Show(d,
-                "每 5 秒讀取這項工作的畫面，關閉面板後繼續通知，斷線時停止。通知只含狀態和工作識別資訊。","開啟通知",
+            if(JobWatch(j)==null&&MessageBox.Show(d,
+                official?"每 5 秒查詢此站台的官方工作狀態，僅通知選取工作的變化。關閉面板後繼續，斷線時停止。":"每 5 秒讀取這項工作的畫面，關閉面板後繼續通知，斷線時停止。通知只含狀態和工作識別資訊。","開啟通知",
                 MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            if(usable(j)){ToggleWatch(j.Tab,j.Row,j.Frame);buttons();}
+            if(usable(j)){Monitor(j);buttons();}
         };
         pin.Click+=delegate{
             var j=selected;if(!usable(j)||j.Row==null)return;
@@ -321,6 +378,7 @@ namespace Workstation {
         Action activate=async delegate{
             var j=selected;
             if(!usable(j)||loading||moving||!open())return;
+            if(official){d.Close();ScreenPanel(new[]{j.Tab});return;}
             moving=true;list.IsEnabled=filters.IsEnabled=false;buttons();
             try{
                 if(j.Row!=null){
@@ -357,10 +415,11 @@ namespace Workstation {
         d.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
             if(e.Key==Key.Enter&&!filter.IsKeyboardFocusWithin&&!output.IsKeyboardFocusWithin&&
                 !(Keyboard.FocusedElement is Button)){e.Handled=true;activate();}
+            if(e.Key==Key.F8){e.Handled=true;advance();}
             if(e.Key==Key.F5){e.Handled=true;refresh();}
         };
         timer.Tick+=delegate{
-            if(!paused&&!filter.IsDropDownOpen&&output.SelectionLength==0)refresh();
+            if(!paused&&!filter.IsDropDownOpen&&output.SelectionLength==0&&d.OwnedWindows.Count==0)refresh();
         };
         d.ContentRendered+=delegate{refresh();timer.Start();};
         d.Closed+=delegate{

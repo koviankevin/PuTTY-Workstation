@@ -12,8 +12,12 @@ def tmux(root):
     def call(*args):
         return run(['/usr/bin/tmux','-f','/dev/null',*args],env=env)
     def wait(predicate):
-        for _ in range(50):
-            if predicate(): return
+        for _ in range(120):
+            try:
+                if predicate(): return
+            except sp.CalledProcessError:
+                if client.poll() is not None:
+                    raise
             time.sleep(.05)
         raise RuntimeError('tmux session did not reach expected state')
     def attach(*args):
@@ -22,7 +26,8 @@ def tmux(root):
                         stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
     client=attach('new-session','-A','-s','workstation')
     try:
-        time.sleep(.4)
+        # Do not issue the first query before the isolated server has bound.
+        wait(lambda:(root / ("tmux-%d" % os.getuid()) / "default").is_socket())
         wait(lambda:call('display-message','-p','-t','workstation','#{session_attached}')=='1')
         rows = call('list-sessions','-F','#{session_id}|#{session_windows}|#{session_created}|#{session_name}')
         sid, count, stamp, name = rows.split('|')
@@ -99,7 +104,11 @@ def tmux(root):
         print('PASS tmux new-session -A resumed original pane')
     finally:
         sp.run(['/usr/bin/tmux','-f','/dev/null','kill-server'],env=env,timeout=5,check=False)
-        client.wait(5)
+        try:
+            client.wait(5)
+        except sp.TimeoutExpired:
+            client.terminate()
+            client.wait(5)
 
 def check_display():
     import ctypes as c

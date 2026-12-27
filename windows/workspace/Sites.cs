@@ -12,6 +12,8 @@ namespace Workstation {
  public class Site {
     public string Name, Host, User;
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
+    public bool PassSpace;
+    public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
     public int Accent, Font, TextSize=12, Theme, Opacity=100, Expire;
     [XmlIgnore] public string Attach;
@@ -46,6 +48,9 @@ namespace Workstation {
         if(ImageDir==null||ImageDir.Length>220||!Regex.IsMatch(ImageDir,@"\A(?:/[a-zA-Z0-9._-]+)+\z")||
            ImageDir.Split('/').Any(p=>p=="."||p==".."))
             throw new ArgumentException("圖片目錄請使用絕對路徑，如 /tmp 或 /home/me/images，僅接受英文、數字、點、底線及連字號。");
+        if(Bookmarks==null||Bookmarks.Length>4096||Bookmarks.Split('\n').Length>12||
+           Bookmarks.Split('\n').Any(path=>path!=""&&(!FilePick.Absolute(path)||Regex.IsMatch(path,@"[\p{Cc}\p{Cf}]"))))
+            throw new ArgumentException("目錄書籤最多 12 行，每行使用絕對路徑。");
         if(Snippets==null||Snippets.Length>12000||Snippets.Split('\n').Length>6||
            Snippets.Split('\n').Any(line=>line.Length>1800||Regex.IsMatch(line.TrimEnd('\r'),@"[\p{Cc}\p{Cf}]")))
             throw new ArgumentException("最多 6 行常用指令，每行限 1800 個一般字元。");

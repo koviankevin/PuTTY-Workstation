@@ -447,7 +447,7 @@ namespace Workstation {
             a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
             a.Field("Alias").Text="資料分析";a.Field("Port").Text=args[1];
             a.draft.Group="平台工程";a.draft.Favorite=true;a.draft.Accent=1;
-            a.draft.Snippets="pwd\nls -la";a.draft.Launch=5;a.SaveSite();
+            a.draft.Snippets="pwd\nls -la";a.draft.Launch=5;a.draft.Bookmarks="/work/rtl";a.SaveSite();
             a.Edit(null);a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
             a.Field("Alias").Text="Build Server";a.Field("Port").Text=args[2];a.draft.Group="開發環境";a.draft.Accent=2;a.draft.LegacyArrows=true;a.SaveSite();
             Check(db.All.Count==2,"save two profiles");
@@ -516,6 +516,7 @@ namespace Workstation {
             Workspace b=windows.Last();
             Check(a!=b&&b.active==second&&a.active==first&&second.Docked&&Terminal.Owns(second),"detach without new process");
             Stroke(second,'C',46);
+            OfficialChecks(a,b,first,second);
             AiChecks(a,b,first,second);
             HubChecks(a,first,second);
             b.Remember(false);var dual=Saved();

@@ -9,6 +9,85 @@ using System.Windows.Threading;
 
 namespace Workstation {
  internal partial class Workspace {
+    static void PanelCheck(Workspace a,string title,Action start,Func<Window,bool> inspect){
+        var time=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
+        var until=DateTime.UtcNow.AddSeconds(12);
+        Exception fail=null;bool done=false;
+        time.Tick+=delegate{
+            var d=a.w.OwnedWindows.Cast<Window>().FirstOrDefault(v=>v.IsVisible&&v.Title==title);
+            if(d==null)return;
+            time.Stop();
+            try{
+                if(DateTime.UtcNow>until)throw new Exception("Timed out "+title+" "+String.Join(" ",ChildrenOf<TextBlock>(d).Take(14).Select(x=>x.Text)));
+                done=inspect(d);
+            }catch(Exception ex){fail=ex;}
+            if(fail!=null||done)d.Close();else time.Start();
+        };
+        time.Start();start();time.Stop();
+        if(fail!=null)throw fail;
+        Check(done,"open and close "+title);
+    }
+    static void OfficialChecks(Workspace a,Workspace b,Session first,Session second){
+        bool rejected=false;
+        try{ReadChanges(Encoding.UTF8.GetBytes("{\"root\":\"/work\",\"files\":[{\"kind\":\"A\",\"area\":\"work\",\"name\":\"../secret\"}]}"));}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"reject parent paths in change records");
+        var watch=new TmuxWatch{State=WorkState.Running};
+        Check(AgentTransition(watch,WorkState.Input)!=null&&AgentTransition(watch,WorkState.Input)==null,"notify only on changed input state");
+        Check(AgentTransition(watch,WorkState.Approval)!=null&&AgentTransition(watch,WorkState.Stopped)!=null,"approval and interruption distinct");
+        PanelCheck(b,"AI 工作台",()=>b.ShowAi(ConnectedTabs(),true),d=>{
+            if(!ActionButton(d,"重新整理").IsEnabled)return false;
+            var list=ChildrenOf<ListBox>(d).Single();
+            Func<AiJob[]> jobs=()=>list.Items.Cast<ListBoxItem>().Select(x=>x.Tag as AiJob).Where(x=>x!=null).ToArray();
+            if(jobs().Length!=5)return false;
+            Check(jobs().All(j=>j.Record!=null&&j.Row==null)&&jobs().Select(j=>j.State).Distinct().Count()==5,"five official session reports across hosts");
+            Check(jobs().Count(j=>j.Key=="codex.2d86ec19")==2,"official id scoped to SSH identity");
+            Check(ChildrenOf<TextBox>(d).Single(x=>x.IsReadOnly).Text.Contains("Claude Code CLI"),"show exact status origin");
+            var job=(AiJob)((ListBoxItem)list.SelectedItem).Tag;
+            Check(job.State==WorkState.Approval&&job.Frame.Directory=="/work/timing","official approval and cwd");
+            Check(ExistingTab(job)==null,"no unsafe mapping from project directory to pane");
+            Monitor(job);Check(JobWatch(job)!=null&&Watching(job.Tab,null)==null,"official watch isolated from tab watch");
+            Monitor(job);Check(JobWatch(job)==null,"clear official watch");
+            Screen(d,"agents");
+            Click(d,"下一項  F8");
+            Check(jobs().Length==3&&jobs().All(x=>NeedsAction(x.State))&&((ListBoxItem)list.SelectedItem).Tag!=job,"pending queue cycles");
+            ChildrenOf<ComboBox>(d).First().SelectedIndex=6;
+            Check(jobs().Length==1&&jobs()[0].State==WorkState.Input,"distinguish user input from approvals");
+            return true;
+        });
+        Check(first.RecentAgents.Length==3&&second.RecentAgents.Length==2,"per-connection recent report");
+        PanelCheck(a,"快速搜尋",()=>Stroke(first,32,57,true,true),d=>{
+            var search=ChildrenOf<TextBox>(d).Single();
+            var list=ChildrenOf<ListBox>(d).Single();
+            Func<string,string,bool> found=(text,type)=>{
+                search.Text=text;
+                return list.Items.Cast<ListBoxItem>().Any(x=>((JumpResult)x.Tag).Type==type);
+            };
+            Check(found("pwd","指令")&&found("rtl","書籤")&&found("build","站台")&&found("build","分頁"),"native palette covers commands, bookmarks, sites and tabs");
+            Check(found("codeX rtl","AI")&&list.Items.Count==1,"case independent multi-token query");
+            Check(found("待處理","AI")&&list.Items.Count>=3,"pending agent search");
+            search.Text="";Screen(d,"jump");return true;
+        });
+        var tricky=Query(first,first.Epoch,Sftp.GitDiff,"/work/rtl '$(no)");
+        Until(()=>tricky.IsCompleted,"read diff with quoted argument");Check(ReadChanges(tricky.GetAwaiter().GetResult()).files.Length==3,"special characters remain path data");
+        int phase=0;
+        PanelCheck(a,"Git Diff",()=>a.Changes(a.w,first,"/work/rtl"),d=>{
+            var list=ChildrenOf<ListBox>(d).Single();
+            if(phase++==0){
+                Check(list.Items.Count==0,"diff waits for explicit request");
+                Click(d,"讀取變更");return false;
+            }
+            if(list.Items.Count!=3)return false;
+            var f=(ChangedPath)((ListBoxItem)list.SelectedItem).Tag;
+            Check(f.name=="src/core.sv"&&f.Stats.Contains("+2")&&f.Stats.Contains("−1"),"unified patch counts exclude headers");
+            Check(ChildrenOf<RichTextBox>(d).Single().IsReadOnly,"diff is read-only");
+            Screen(d,"changes");
+            list.SelectedIndex=1;
+            Check(((ChangedPath)((ListBoxItem)list.SelectedItem).Tag).Area=="已暫存","staged file");
+            list.SelectedIndex=2;
+            Check(((ChangedPath)((ListBoxItem)list.SelectedItem).Tag).Area=="未追蹤","untracked file");
+            return true;
+        });
+    }
     static void AiChecks(Workspace a,Workspace b,Session first,Session second){
         var watch=new TmuxWatch();
         var frame=new PaneSnapshot{Pane="%4",Command="claude",Text="❯ "};

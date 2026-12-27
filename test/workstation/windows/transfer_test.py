@@ -52,6 +52,37 @@ class Fixture(p.ServerInterface):
         return True
     def check_channel_shell_request(self,c):self.ready.set();return True
     def check_channel_exec_request(self,c,command):
+        if command.startswith(b"python3 -I -c '# ws-"):
+            import shlex, json
+            parts=shlex.split(command.decode())
+            script=parts[3]
+            name='ws-agents.py' if script.startswith('# ws-agents-v1') else 'ws-diff.py'
+            src=ROOT/'ssh'/name
+            if not src.exists():src=ROOT/'source'/'ssh'/name
+            assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
+            self.queries.append(command)
+            if name=='ws-agents.py':
+                assert len(parts)==4
+                if getattr(self,'agent',False):
+                    jobs=[dict(tool='claude',key='5af9cdd0',cwd='/work/testbench',state='input'),
+                          dict(tool='codex',key='2d86ec19',cwd='/work/build',state='error')]
+                else:
+                    jobs=[dict(tool='codex',key='2d86ec19',cwd='/work/rtl',state='running'),
+                          dict(tool='claude',key='4e21ef16',cwd='/work/timing',state='approval'),
+                          dict(tool='codex',key='bc6bd57c',cwd='/work/report',state='done')]
+                data=dict(version=1,codex=True,claude=True,jobs=jobs)
+            else:
+                assert len(parts)==5 and base64.b64decode(parts[4],validate=True) in (b"/work/rtl '$(no)", b"/work/rtl")
+                data=dict(root='/work/rtl',branch='feature/timing',head='4b01e29',files=[
+                    dict(kind='M',area='work',name='src/core.sv',
+                         patch="diff --git a/src/core.sv b/src/core.sv\n--- a/src/core.sv\n+++ b/src/core.sv\n@@ -17,6 +17,7 @@ module core\n     always_ff @(posedge clk) begin\n-        valid <= request;\n+        valid <= request && ready;\n+        pending <= request && !ready;\n     end\n endmodule\n"),
+                    dict(kind='A',area='staged',name='test/check.sv',patch='@@ -0,0 +1 @@\n+module check;\n'),
+                    dict(kind='?',area='new',name='notes.txt',patch='')])
+            def reply():
+                time.sleep(.06)
+                c.sendall(json.dumps(data).encode());c.send_exit_status(0);c.shutdown_write();c.close()
+            threading.Thread(target=reply,daemon=True).start()
+            return True
         if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ',b'tmux display-message ',b'tmux list-panes ',b'[ "$(tmux display-message ')):
             self.queries.append(command)
             def answer():

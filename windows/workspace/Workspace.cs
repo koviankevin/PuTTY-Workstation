@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.3.0.0")]
+[assembly:AssemblyVersion("1.4.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -324,6 +324,7 @@ namespace Workstation {
     }
     void Command(int key) {
         if(closing||locked)return;
+        if(key==32){QuickJump();return;}
         if(key=='P'&&active!=null){QuickMenu();return;}
         if(key=='F'&&active!=null){SearchOutput(active);return;}
         if(key>='1'&&key<='6'&&active!=null){Snippet(active,key-'1');return;}
@@ -365,7 +366,7 @@ namespace Workstation {
         } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
             Command(mod==ModifierKeys.Control?1:2);e.Handled=true;
         } else if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&
-            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P)){
+            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P||e.Key==Key.Space)){
             Command(KeyInterop.VirtualKeyFromKey(e.Key));e.Handled=true;
         }else if(e.Key==Key.Enter&&mod==ModifierKeys.None&&active==null&&e.OriginalSource is TextBox&&e.OriginalSource!=Field("Search")){
             e.Handled=true;ConnectEditor();

@@ -2,6 +2,14 @@
 
 基於 PuTTY 0.85 的非官方 Windows 版本。每個標籤對應一份原始碼。0.2.0 至 0.4.0 的提交依保留的原始碼封存檔補建，提交時間是整理紀錄的時間。
 
+## v1.4.0 · 2026-12-27
+
+- Ctrl + Shift + P → AI 工作台。透過遠端 Python 3 查詢共用 Codex App Server 和 Claude Code CLI 的工作狀態。預設不讀取終端畫面。保留需另行確認的窗格預覽模式。
+- 待處理工作集中列出等待核准、等待回答及異常。按 F8 循環選取，可單獨開啟狀態通知。核准操作仍由你在 CLI 完成。
+- Ctrl + Shift + Space 搜尋跨視窗分頁、站台、常用指令、目錄書籤、工具與 AI 工作。選「查詢遠端」可加入 tmux 清單。可在站台設定將按鍵留給遠端。
+- Git Diff 可查看工作區的分支、提交簡碼、已暫存和未暫存差異，以及未追蹤檔名。核對路徑後可透過 SFTP 預覽工作檔。
+- 以隔離的 Codex App Server 驗證閒置工作，另測 Ubuntu Git、tmux、Windows 介面及模擬的 CLI 狀態。尚未實測公司主機、真實 Claude Code、模型執行中的狀態、桌面通知及系統剪貼簿。詳見 [Windows 測試紀錄](WINDOWS-QA.md)。
+
 ## v1.3.0 · 2026-12-27
 
 - 按 Ctrl + Shift + P → AI 工作台，集中查看多台主機的 Codex 和 Claude Code。平常只顯示終端機。

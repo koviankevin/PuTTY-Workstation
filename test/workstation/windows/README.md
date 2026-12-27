@@ -44,6 +44,10 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 
 兩輪 workspace_test.py 均包含 AI 工作台。Windows 以兩條回環 SSH 連線模擬直接啟動、同編號的 tmux 窗格、Claude Code 確認提示與 Codex 輸出。檢查狀態、篩選、預覽路徑、通知訂閱、失效目標與還原指令。wsl_session_test.py tmux 另在獨立 tmux 驗證非作用中窗格擷取、跨視窗選取及原 shell 保留。測試無需 AI 服務帳號，不能取代各版本 CLI 的實測。
 
+1.4.0 的工作台測試另涵蓋原生 Ctrl + Shift + Space、兩個主機的官方狀態範例、待處理工作和 Git Diff。回環站台比對收到的固定查詢與 ssh/ws-agents.py、ssh/ws-diff.py，不執行來自網路的程式。CMake 在建置時將兩份腳本編入 SSH 核心。
+
+在 Ubuntu 執行 `python3 test/workstation/windows/status_test.py`。它會在臨時目錄建立 Git 儲存庫、模擬 Codex App Server 通訊和 Claude CLI，包含二進位檔案、多語言路徑、外部過濾器、超大變更、分段傳輸、未安裝 CLI 及不相容的回覆。不需要登入或呼叫模型。
+
 ## 發行 Windows 版本
 
 每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [私人 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
@@ -53,7 +57,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 3. 確定本機檢查通過後使用 `--publish`。腳本會核對私人儲存庫和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.3.0'
+$tag = 'v1.4.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
 python windows/publish_release.py $tag $zip --publish

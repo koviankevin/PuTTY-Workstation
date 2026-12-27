@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.3.0 · Windows x64 正式版
+# PuTTY Workstation 1.4.0 · Windows x64 正式版
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.3.0/PuTTY-Workstation-1.3.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.4.0/PuTTY-Workstation-1.4.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 請先登入有權讀取此儲存庫的 GitHub 帳號。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
@@ -21,12 +21,33 @@
 - 換連線用 Ctrl + Tab。按 Ctrl + Shift + B 可以叫出分頁、工具列、連線欄與狀態列，再按一次收起。分割時保留兩邊的主機名稱。
 - **Shift + ←** 預設傳出 `ESC [ 1 ; 2 D`，遠端切到應用程式游標模式時仍會保留 Shift。若舊工具需要傳統行為，在「進階設定 → 指令與快捷鍵 → Shift／Ctrl／Alt ＋ 方向鍵」選「PuTTY 傳統模式」，儲存並重新連線。遠端程式和 tmux 仍可自訂按鍵。參考 [PuTTY Keyboard 設定](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-sharrow)。
 
+## 快速搜尋
+
+按 **Ctrl + Shift + Space** 搜尋本程式各視窗的分頁、站台、工具、已連線站台的常用指令和目錄書籤，以及上次取得的 AI 狀態。輸入多個關鍵字可縮小範圍。用 ↑ ↓ 選擇，Enter 開啟，Esc 關閉。指令要先確認才會填入，不會自動按 Enter。選「查詢遠端」並確認後，可透過 SSH 加入 tmux 工作階段和更新 AI 清單。
+
+![快速搜尋](screenshots/jump.png)
+
+在「進階設定 → 指令與快捷鍵」可設定 12 個目錄書籤，每行一個遠端絕對路徑。書籤和指令以明文保存在站台設定中，請勿填寫密碼。若遠端工具需要 Ctrl + Shift + Space，可勾選「將 Ctrl + Shift + Space 留給遠端程式」，儲存再重新連線。仍可用 Ctrl + Shift + P 開啟快速搜尋。
+
 ## AI 工作台
+
+按 **Ctrl + Shift + P → AI 工作台** 並確認主機。預設透過 SSH 在遠端執行隨程式內建的查詢，約每 5 秒更新，不擷取終端畫面。按 F5 手動更新。按 **F8** 會篩選出等待確認、等待回答和異常，並循環選取。也可從選單直接開啟「待處理工作」。核准和回覆都由你在原本的 CLI 操作。
+
+![官方狀態模式，使用測試資料](screenshots/agents.png)
+
+需要 Linux 主機允許 SSH 命令通道，且非互動登入的 PATH 可找到 Python 3（測試使用 3.8）及要查詢的 CLI。無需額外開啟 TCP 連接埠。已連線的帳號可能還有其他工作，請只查詢允許檢視的主機。
+
+- [Codex App Server](https://learn.chatgpt.com/docs/app-server) 透過 `codex app-server proxy` 查詢同一帳號預設共用伺服器已載入的工作、狀態和最近一輪的結果。只執行讀取請求，不啟動或接管工作。未連上共用伺服器的獨立 CLI、自訂端點或已卸載的工作可能不在清單中。若無法取得最近一輪結果，閒置不代表完成。
+- [Claude Code](https://code.claude.com/docs/en/agent-view) 透過 `claude agents --json --all` 查詢。互動工作可提供忙碌、等待或閒置，背景工作另有完成、失敗和停止等結果。等待回答也包含需處理的對話框。
+- 每個連線每套工具最多列出 32 項。只回傳工具名、工作代號、狀態、目錄與查詢是否成功。工作清單暫存在本次連線的記憶體。選取一項可開啟個別通知，關閉面板後仍會查詢該站台，連續三次找不到工作或斷線即停止。輪詢可能錯過短暫狀態。
+- 工作代號和 tmux 窗格不一定能一對一配對。選「尋找窗格」查看該連線的候選工作，或選「窗格模式」查看所有連線。會另行詢問是否讀取終端。工具版本太舊、官方介面不可用時也可用這個方式。
+
+### 窗格模式
 
 ![AI 工作台顯示兩個站台的五項模擬工作](screenshots/ai.png)
 
 1. 在站台的「進階設定 → 登入後啟動」選 **Codex CLI、Claude Code** 或各自的 **tmux** 模式。也可以自行在遠端啟動。需要跨次連線接回原工作時，請用 tmux。
-2. 連線後按 **Ctrl + Shift + P → AI 工作台**，確認列出的主機。平常沒有常駐側欄。左側按站台列出工作，可篩選等待確認、異常、Codex 或 Claude Code。右側預覽近期輸出，預覽時不會切換 tmux 窗格或送出按鍵。
+2. 在 AI 工作台按「窗格模式」，確認列出的主機。平常沒有常駐側欄。左側按站台列出工作，可篩選等待確認、異常、Codex 或 Claude Code。右側預覽近期輸出，預覽時不會切換 tmux 窗格或送出按鍵。
 3. 選取輸出的檔名，例如 `Read(core.sv)`，按「預覽檔案」。有 tmux 目錄時會帶入該窗格的路徑，請核對後再按「預覽」。直接連線可能需要手動指定路徑。
 4. 雙擊工作或按 Enter 切到現有分頁。要改變 tmux 的作用中窗格或另開 SSH 分頁接回時會先詢問。選取窗格或還原工作區會影響共用該 tmux 工作階段的其他用戶端。
 5. 選「開啟通知」可單獨監看這個窗格或直接連線的分頁。選「還原時接回」會立即儲存目前工作區，每個來源分頁可指定一個 tmux 窗格。接回時比對工作階段編號、建立時間、視窗和窗格。已結束的工作無法復原。
@@ -34,6 +55,16 @@
 工作台約每 5 秒讀取開啟面板時已連線的分頁，選取預覽文字時暫停自動更新，也可按 F5 手動更新。關閉面板會停止掃描，另開的通知會繼續。只在本機依啟動模式、程式名、標題和畫面推測 **等待確認、異常、執行中、已完成、閒置**。未使用 AI 服務 API，不會代你核准或輸入指令。看到「已完成」時請回到終端核對結果。
 
 直接連線讀取當下終端畫面的末端，tmux 透過 SSH 命令通道查詢預設伺服器，每個分頁每輪最多讀取 64 個候選窗格。候選範圍包含 Node、Bun 等程式，可能讀到其他工作內容。畫面可能含敏感資訊，請只在允許查看的連線上開啟。手動切換工作階段、提示文字變更、程式使用相同標題或兩次更新之間完成的工作都可能漏判或誤判。
+
+## Git Diff
+
+在 AI 工作台選取工作後按 **Git Diff**，或使用 Ctrl + Shift + P → Git Diff。確認遠端目錄後按「讀取變更」。從一般選單開啟時預設使用 SFTP 瀏覽位置，`.` 表示 SSH 登入目錄。僅在信任的 Git 工作區使用，需要 Python 3 和 Git。
+
+![Git 變更檢視](screenshots/changes.png)
+
+查看分支、提交簡碼、已暫存與未暫存的紅綠差異，以及未追蹤檔名。同一檔案可能有兩筆變更。按「預覽工作檔」會顯示可核對的 SFTP 路徑，開啟的是磁碟上當前的內容。此檢視涵蓋整個 Git 工作區，未將修改歸屬於某項 AI 工作。
+
+查詢不會暫存、提交或還原檔案。外部差異工具和文字轉換已停用，有內容過濾器套用到追蹤檔案時停止讀取。重新命名可能拆成刪除與新增，略過子模組。最多列出 240 筆，超過容量時可能只列檔名。單份差異最多顯示 3,000 行，每行 1,600 字，完整內容請用終端確認。
 
 ## tmux 工作台
 
@@ -172,6 +203,8 @@
 |---|---|
 | Ctrl + Tab ／ Ctrl + Shift + Tab | 下一個或上一個連線分頁 |
 | Ctrl + Shift + P | 常用操作選單 |
+| Ctrl + Shift + Space | 快速搜尋，可在站台設定保留給遠端 |
+| F8 | 僅在 AI 工作台選取下一項待處理工作 |
 | Ctrl + Shift + B | 展開或收起管理介面 |
 | Ctrl + Shift + T ／ N | 新增連線或視窗 |
 | Ctrl + Shift + D ／ W | 移到新視窗或確認關閉分頁 |
