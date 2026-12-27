@@ -147,6 +147,7 @@ try:
             if pictures:assert b"select-pane -t '$7:@2.%2'" in four.commands[0]
             assert any(b"ws-agents-v1" in q for q in one.queries) and any(b"ws-diff-v1" in q for q in one.queries)
             assert any(b"ws-agents-v1" in q for q in two.queries)
+            assert any(b"ws-studio-v1" in q and q.endswith(b" studio") for q in one.queries)
             assert any(q.startswith(b'# pw-health-v1') for q in one.queries)
             assert '/tmp/sample.txt' in one.files and one.files['/tmp/sample.txt'].data.startswith(b'first')
             print("PASS embedded AI and Git queries match checked-in Python and path argument")

@@ -379,7 +379,13 @@ static void start_query(WorkspaceTransfer *u)
     static const char diff[] =
 #include "ws-diff.inc"
         ;
-    const char *script = u->op == WS_GIT_DIFF ? diff : agents;
+    static const char studio[] =
+#include "ws-agents.inc"
+        "\n"
+#include "ws-studio.inc"
+        ;
+    const char *script = u->op == WS_STUDIO ? studio :
+        u->op == WS_GIT_DIFF ? diff : agents;
     strbuf *cmd = strbuf_new();
     put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
     for (; *script; script++) {
@@ -395,7 +401,9 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" claude"));
     if (u->op == WS_SUMMARY)
         put_datapl(cmd, PTRLEN_LITERAL(" summary"));
-    if (u->op != WS_AGENT_STATUS) {
+    if (u->op == WS_STUDIO)
+        put_datapl(cmd, PTRLEN_LITERAL(" studio"));
+    else if (u->op != WS_AGENT_STATUS) {
         put_byte(cmd, ' ');
         base64_encode_bs(BinarySink_UPCAST(cmd), ptrlen_from_asciz(u->remote), 0);
     }
@@ -488,6 +496,8 @@ static void response(Channel *chan, bool ok)
         u->op == WS_PANES || u->op == WS_AI_LIST || u->op == WS_AI_CAPTURE ||
         u->op == WS_AI_FOCUS || ws_query(u->op)) {
         u->state = IMG_INSPECT;
+        if (u->op == WS_STUDIO)
+            sshfwd_write(u->sc, u->rx->s, u->rx->len);
         return;
     }
     u->state = IMG_VERSION;
@@ -564,7 +574,11 @@ void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
         u->position = GET_64BIT_MSB_FIRST(body.ptr);
     else if (op == WS_PUT)
         put_data(u->payload, body.ptr, body.len);
-    u->rx = strbuf_new();
+    u->rx = strbuf_new_nm();
+    if (op == WS_STUDIO) {
+        put_data(u->rx, body.ptr, body.len);
+        put_byte(u->rx, '\n');
+    }
     u->file_done = cb;
     u->ctx = ctx;
     u->sc = ssh_session_open(cl, &u->chan);

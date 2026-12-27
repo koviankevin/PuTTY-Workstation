@@ -233,6 +233,8 @@ namespace Workstation {
         DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var done=PeekAction("關閉",()=>d.Close());
         DockPanel.SetDock(done,Dock.Right);bottom.Children.Add(done);
+        var history=PeekAction("工作歷史",delegate{});history.Visibility=Vis(official);
+        DockPanel.SetDock(history,Dock.Right);bottom.Children.Add(history);
         string hint=official?"官方狀態    ·    F8 選下一項待處理工作    ·    雙擊可切至已綁定的工作":"狀態依畫面推測    ·    雙擊或按 Enter 切換工作";
         var note=Label(hint,"#99B0C8",12);bottom.Children.Add(note);
 
@@ -252,9 +254,10 @@ namespace Workstation {
         var pin=PeekAction("還原時接回",delegate{});var go=Link("切到工作",delegate{},true);
         go.Padding=new Thickness(14,6,14,6);
         var diff=PeekAction("Git Diff",delegate{});
+        var reportButton=PeekAction("完成報告",delegate{});reportButton.Visibility=Vis(official);
         var bind=PeekAction("綁定與名稱",delegate{});var summary=PeekAction("摘要",delegate{});
         bind.Visibility=summary.Visibility=Vis(official);
-        foreach(var b in new[]{preview,diff,summary,bind,bell,pin,go})actions.Children.Add(b);
+        foreach(var b in new[]{preview,diff,summary,reportButton,bind,bell,pin,go})actions.Children.Add(b);
         var output=ReadOnlyText();detail.Children.Add(output);
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
         AiJob selected=null;bool closed=false,loading=false,paused=false,rebuilding=false,moving=false;
@@ -268,7 +271,7 @@ namespace Workstation {
             bell.Content=valid&&JobWatch(j)!=null?"停止通知":"開啟通知";
             var mapping=valid&&official?Linked(j.Tab,j.Key):null;
             go.Content=official?(mapping!=null&&(mapping.Direct!=null||mapping.Pane!="")?"切到工作":"尋找窗格"):valid&&ExistingTab(j)==null?"在新分頁接回":"切到工作";
-            go.IsEnabled=launch.IsEnabled=bind.IsEnabled=summary.IsEnabled=!loading;
+            go.IsEnabled=reportButton.IsEnabled=launch.IsEnabled=bind.IsEnabled=summary.IsEnabled=!loading;
         };
         Action<AiJob> show=j=>{
             bool switched=j!=selected;selected=j;buttons();
@@ -352,6 +355,13 @@ namespace Workstation {
             var item=list.SelectedItem as ListBoxItem;show(item==null?null:item.Tag as AiJob);
         };
         filter.SelectionChanged+=delegate{render();};
+        history.Click+=delegate{
+            var t=selected==null?hosts.Select(h=>h.Tab).FirstOrDefault():selected.Tab;
+            if(t!=null&&Live(t,t.Epoch))HistoryPanel(d,t);
+        };
+        reportButton.Click+=delegate{
+            var j=selected;if(usable(j)&&j.Record!=null)Activity(d,j.Tab,j.Epoch,j.Record.tool,j.Record.key,j.Record.cwd);
+        };
         bind.Click+=delegate{var j=selected;if(!usable(j))return;EditLink(d,j);if(open())render();};
         summary.Click+=delegate{
             var j=selected;

@@ -345,6 +345,12 @@ namespace Workstation {
         Check(denied.Apply(t,'+')==2,"request unapproved port on fixture");
         Until(()=>denied.Apply(t,'?')==0,"server refusal cleared remote rule");
         t.Tunnels.Add(local);t.Tunnels.Add(reverse);
+        var plan=CapturePlan(t);
+        Check(plan.Rules.Count==2&&local.Apply(t,'-')==0&&reverse.Apply(t,'-')==0,"capture active forward pair");
+        t.Tunnels.Clear();Pump(220);
+        var task=RestoreRules(t,t.Epoch,plan);Until(()=>task.IsCompleted,"reapply bidirectional forwarding preset");
+        task.GetAwaiter().GetResult();
+        Check(t.Tunnels.Count==2&&t.Tunnels.All(x=>!x.Pending),"both preset listeners restored");
         DialogCheck(a,()=>a.Tunnels(t),"forwarding");
         File.WriteAllText("listening","ok");
         Until(()=>File.Exists("sent"),"forwarded traffic through SSH");
@@ -612,7 +618,10 @@ namespace Workstation {
             if(pictures)layout[0].Tmux[1]="7.1700000000.2.2";
             layout[0].Tabs[1].Retry=!pictures;
             if(pictures){layout[0].Tabs[0].ImageDir="/images";layout[0].Tabs[0].Preview=true;layout[0].Tabs[0].Expire=1;}
-            a.ApplyLayouts(layout);
+            var captured=ReadProjects().Single();
+            a.ApplyLayouts(layout,new Queue<SessionPlan>(captured.Plans),false);
+            Check(a.tabs[0].ProjectBranch=="feature/timing"&&a.tabs[0].Files.Directory=="/work/rtl"&&a.tabs[0].PendingPlan==null,
+                  "project restores Git and SFTP paths with forwarding opt-out");
             first=a.tabs[0];second=a.tabs[1];
             File.WriteAllText("pid3",first.Engine.Id.ToString());File.WriteAllText("pid4",second.Engine.Id.ToString());
             Until(()=>first.Docked&&second.Docked&&File.Exists("ready3")&&File.Exists("ready4"),"reconnect restored tabs");

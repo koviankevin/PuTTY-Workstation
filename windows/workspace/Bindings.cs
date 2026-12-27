@@ -14,6 +14,9 @@ namespace Workstation {
  public class JobLink {
     public string Endpoint,Identity,Name="",Group="",Pane="";
     public int Accent;
+    public bool Star;
+    public string Root="",Base="";
+    internal JobLink Clone(){return (JobLink)MemberwiseClone();}
     [XmlIgnore] internal Session Direct;
     [XmlIgnore] internal int Epoch;
     [XmlIgnore] internal Session Scope;
@@ -131,7 +134,7 @@ namespace Workstation {
             if(!Live(t,j.Epoch)||target.SelectedIndex<0)return;
             try{
                 var obj=targets[target.SelectedIndex];
-                SaveLink(t,j.Key,new JobLink{Name=name.Text.Trim(),Group=group.Text.Trim(),Accent=accent.SelectedIndex,
+                SaveLink(t,j.Key,new JobLink{Star=old!=null&&old.Star,Base=old==null?"":old.Base,Root=old==null?"":old.Root,Name=name.Text.Trim(),Group=group.Text.Trim(),Accent=accent.SelectedIndex,
                     Direct=obj as Session,Pane=obj as string??""});
                 d.Close();
             }catch(Exception e){note.Text="無法儲存。"+e.Message;}
@@ -141,7 +144,7 @@ namespace Workstation {
         }));
         foot.Children.Add(Link("取消",()=>d.Close()));foot.Children.Add(save);d.ShowDialog();
     }
-    static async Task<Site> StartLinked(Session t,int epoch,bool claude,string directory,string name){
+    static async Task<Site> StartLinked(Session t,int epoch,bool claude,string directory,string name,StudioRow baseline=null){
         if(!FilePick.Absolute(directory)&&directory!=".")throw new IOException("目錄需為絕對路徑或 .");
         if(name.Length>55||Regex.IsMatch(name,@"[\p{Cc}\p{Cf}]"))throw new IOException("工作名稱無效。");
         var result=ReadReport<StartResult>(await Query(t,epoch,claude?Sftp.StartClaude:Sftp.StartCodex,directory));
@@ -150,20 +153,26 @@ namespace Workstation {
            !Site.ValidTarget(result.pane)||result.pane.Split('.').Length!=4)
             throw new IOException("無法確認啟動結果。請檢查 tmux、CLI 與 Codex 共用服務，重試前請先核對遠端工作。");
         string key=(claude?"claude.":"codex.")+result.key;
-        SaveLink(t,key,new JobLink{Name=name,Pane=result.pane,Accent=claude?2:0});
+        SaveLink(t,key,new JobLink{Name=name,Pane=result.pane,Accent=claude?2:0,
+            Root=baseline==null?"":baseline.path,Base=baseline==null?"":baseline.key});
         var site=t.Target.Copy();site.Attach=result.pane;site.Launch=1;site.Check();
         return site;
     }
-    void LaunchJob(Window owner,Session[] source){
+    void LaunchJob(Window owner,Session[] source,string folder=null){
         var tabs=source.Where(t=>Live(t,t.Epoch)).ToArray();
         if(tabs.Length==0)return;
         var epochs=tabs.Select(t=>t.Epoch).ToArray();
-        var d=Sheet("啟動並綁定",600,545);d.Owner=owner;var root=Body(d);var footer=Footer(root);
+        var d=Sheet("啟動並綁定",660,682);d.Owner=owner;var root=Body(d);var footer=Footer(root);
         var page=Page("啟動並綁定","建立新的 tmux 工作階段並在新 SSH 分頁接回。請選擇信任的主機與專案。");
         var dest=Choice(page,"連線",tabs.Select(t=>Tag(t.Target)+"    "+t.Target.Endpoint).ToArray(),0);
         var tool=Choice(page,"工具",new[]{"Codex","Claude Code"},0);
-        var dir=Input(page,"專案絕對路徑  ·  . 代表登入目錄",".",4096);
+        var dir=Input(page,"專案絕對路徑  ·  . 代表登入目錄",folder??".",4096);
         var name=Input(page,"工作名稱  ·  選填","",55);
+        var capture=Flag(page,"記錄乾淨的 Git 起點，供完成報告比對",folder!=null);
+        var create=Flag(page,"先從 HEAD 新建獨立 worktree，自動記錄起點",false);
+        var extra=new StackPanel{Visibility=Visibility.Collapsed};page.Children.Add(extra);
+        var branch=Input(extra,"新分支","",120);var path=Input(extra,"新工作目錄絕對路徑","",4096);
+        create.Click+=delegate{extra.Visibility=Vis(create.IsChecked==true);};
         var note=Info("需要 Python 3、tmux 和對應的 CLI。Codex 需共用 App Server，會先在遠端命名空工作。");
         page.Children.Add(note);root.Children.Add(Scroll(page));
         var start=Link("建立工作",delegate{},true);
@@ -173,10 +182,29 @@ namespace Workstation {
             int i=dest.SelectedIndex;if(i<0||busy||!Live(tabs[i],epochs[i]))return;
             busy=true;start.IsEnabled=cancel.IsEnabled=page.IsEnabled=false;note.Text="正在建立工作…";
             try{
-                var site=await StartLinked(tabs[i],epochs[i],tool.SelectedIndex==1,dir.Text,name.Text.Trim());
+                string destination=dir.Text;StudioRow baseline=null;
+                if(create.IsChecked==true){
+                    var current=await Studio(tabs[i],epochs[i],"trees",destination);
+                    if(!Confirm(d,"新增 worktree",tabs[i].Target.Endpoint+"\n從 "+current.branch+"   "+Brief(current.key)+
+                        " 建立 "+branch.Text+" 並在新目錄啟動 AI？若啟動失敗，工作目錄會保留。\n"+path.Text))return;
+                    var created=await Studio(tabs[i],epochs[i],"create",current.path,current.key,current.branch,path.Text,branch.Text,"");
+                    if(created.path!=path.Text||created.key!=current.key)throw new IOException("請核對工作目錄。");
+                    destination=created.path;
+                }
+                if(capture.IsChecked==true||create.IsChecked==true){
+                    baseline=await Studio(tabs[i],epochs[i],"baseline",destination);
+                    if(!FilePick.Absolute(baseline.path)||!ObjectId(baseline.key))throw new InvalidDataException();
+                }
+                var site=await StartLinked(tabs[i],epochs[i],tool.SelectedIndex==1,destination,name.Text.Trim(),baseline);
                 busy=false;if(!d.IsVisible||!Live(tabs[i],epochs[i]))return;
                 d.Close();if(owner.IsVisible)owner.Close();
-                if(!closing&&!locked)Open(site);
+                if(!closing&&!locked){
+                    var before=active;Open(site);
+                    if(active!=null&&active!=before){
+                        if(FilePick.Absolute(destination))active.Files.Directory=destination;
+                        if(baseline!=null){active.ProjectDirectory=baseline.path;active.ProjectBranch=baseline.branch;}
+                    }
+                }
             }catch(Exception ex){note.Text="請先核對遠端 tmux 工作清單。"+ex.Message;}
             finally{busy=false;start.IsEnabled=cancel.IsEnabled=page.IsEnabled=true;}
         };

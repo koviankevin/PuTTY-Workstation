@@ -4701,6 +4701,8 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
                            wParam == 'D' || wParam == 'B' || wParam == 'F' ||
                            wParam == 'P' || wParam == 'J' ||
+                           ((wParam == 'A' || wParam == 'G' || wParam == 'E') &&
+                            !GetEnvironmentVariableA("PW_PASS_STUDIO", NULL, 0)) ||
                            (wParam == VK_SPACE &&
                             !GetEnvironmentVariableA("PW_PASS_SPACE", NULL, 0)) ||
                            (wParam >= '1' && wParam <= '6'))) ||

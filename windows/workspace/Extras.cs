@@ -108,6 +108,8 @@ namespace Workstation {
                    MessageBoxResult.No)==MessageBoxResult.Yes)change(rule,'+');
             }catch(Exception e){note.Text=e.Message;}
         };
+        footer.Children.Add(PeekAction("偵測網址",()=>{if(!waiting)Services(d,t);}));
+        footer.Children.Add(PeekAction("轉送組合",()=>{if(!waiting){timer.Stop();try{Projects(d,t);}finally{render();if(d.IsVisible)timer.Start();}}}));
         footer.Children.Add(Link("關閉",()=>d.Close()));footer.Children.Add(add);
         timer.Tick+=delegate{
             if(expired||waiting||locked)return;

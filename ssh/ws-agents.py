@@ -114,7 +114,7 @@ class Channel:
 
 def initialize(channel):
     channel.call("initialize", {"clientInfo": {"name": "putty_workstation",
-                 "title": "PuTTY Workstation", "version": "1.5.0"}})
+                 "title": "PuTTY Workstation", "version": "1.6.0"}})
     channel.send(1, b'{"method":"initialized"}')
 
 
@@ -219,7 +219,7 @@ def main():
     sys.stdout.buffer.write(json.dumps(report, ensure_ascii=False).encode())
 
 
-def launch(tool, directory):
+def launch(tool, directory, resume=None):
     """Create an explicitly requested session, never reuse a named pane."""
     import re
     import shutil
@@ -236,13 +236,15 @@ def launch(tool, directory):
         fmt = "#{session_id}.#{session_created}.#{window_id}.#{pane_id}"
         # Multiple argv entries request tmux's direct exec form, not a shell string.
         args = ([tool, "resume", "--remote", "unix://", key] if tool == "codex"
-                else [tool, "--session-id", key])
+                else [tool, "--resume" if resume else "--session-id", key])
         address = output(["tmux", "new-session", "-d", "-s", name, "-P",
                           "-F", fmt, "-c", os.getcwd(), *args]).decode().strip()
         match = re.fullmatch(r"\$(\d+)\.(\d+)\.@(\d+)\.%(\d+)", address)
         if not match:
             raise ValueError()
         return dict(key=key, pane=".".join(match.groups()), name=name)
+    if resume:
+        return create(resume)
     if tool == "claude":
         return create(str(uuid.uuid4()))
     with child(["codex", "app-server", "proxy"]) as proc:
@@ -285,7 +287,7 @@ def explicit_query():
     print(json.dumps(data))
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1:] != ["studio"]:
     if len(sys.argv) == 1:
         main()
     else:

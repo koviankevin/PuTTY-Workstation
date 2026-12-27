@@ -274,7 +274,7 @@ namespace Workstation {
             ApplyLayouts(items);
         }catch(Exception e){Warn("無法完整還原工作區。\n"+e.Message);}
     }
-    void ApplyLayouts(List<WindowLayout> items){
+    void ApplyLayouts(List<WindowLayout> items,Queue<SessionPlan> plans=null,bool forward=false){
         Validate(items);
         foreach(var item in items){
             var v=tabs.Count==0&&!closing?this:OpenWindow();
@@ -289,7 +289,12 @@ namespace Workstation {
             try{
                 foreach(var saved in item.Tabs){
                     var site=saved.Copy();if(site.Paste==2)site.Paste=1;
-                    v.tabs.Add(new Session(site));
+                    var tab=new Session(site);v.tabs.Add(tab);
+                    if(plans!=null){
+                        var plan=plans.Dequeue();tab.Files.Directory=plan.Directory;
+                        tab.ProjectBranch=plan.Branch;tab.ProjectDirectory=plan.Root;
+                        if(forward&&plan.Rules.Count>0)tab.PendingPlan=plan;
+                    }
                 }
             }catch{
                 if(v.tabs.Count>0)v.Select(v.tabs[0]);

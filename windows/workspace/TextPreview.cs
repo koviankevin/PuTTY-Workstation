@@ -170,8 +170,10 @@ namespace Workstation {
             query.Clear();find.Visibility=Visibility.Collapsed;raw=!raw;
             if(!raw&&(md||csv)&&page.Start>0)read(Slice.First,false);else draw();
         };
+        bar.Children.Insert(bar.Children.Count-1,PeekAction("編輯   F2",()=>{if(!reading){track(false);EditRemote(d,t,path);}}));
         d.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
-            if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;showFind();}
+            if(e.Key==Key.F2&&!reading){e.Handled=true;track(false);EditRemote(d,t,path);}
+            else if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;showFind();}
             else if(e.Key==Key.F3||e.Key==Key.Enter&&query.IsKeyboardFocusWithin){
                 e.Handled=true;if(find.IsVisible)move(Keyboard.Modifiers==ModifierKeys.Shift?-1:1);else showFind();
             }

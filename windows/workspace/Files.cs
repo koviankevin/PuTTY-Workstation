@@ -71,10 +71,10 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11,Sessions=12;
-    internal const int AiList=17,AiCapture=18,AiFocus=19,Screen=20,AgentStatus=22,GitDiff=23,Health=24,StartCodex=25,StartClaude=26,Summary=27;
+    internal const int AiList=17,AiCapture=18,AiFocus=19,Screen=20,AgentStatus=22,GitDiff=23,Health=24,StartCodex=25,StartClaude=26,Summary=27,Studio=28,KeyTest=29,Ready=30;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
-        if(body.Length>8192)throw new InvalidDataException();
+        if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();
         var answer=Exchange(engine,op,path,body,body.Length,out extra);
         if(extra){Cancel(engine);throw new IOException("回應不完整。");}
         return answer;
@@ -244,6 +244,9 @@ namespace Workstation {
             if(row!=null&&row.IsSelected)EnterEntry();
         };
         Entries.PreviewKeyDown+=delegate(object o,KeyEventArgs e){
+            if(e.Key==Key.F2&&Entries.SelectedItems.Count==1&&active!=null&&Previewable(Chosen)&&!Chosen.Folder){
+                e.Handled=true;EditRemote(w,active,Sftp.Join(active.Files.Directory,Chosen.Name));return;
+            }
             if(e.Key==Key.Space&&Entries.SelectedItems.Count==1&&active!=null&&Previewable(Chosen)){
                 e.Handled=true;PreviewEntry(active,Chosen);return;
             }

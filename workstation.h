@@ -13,10 +13,10 @@ enum { WS_LIST = 1, WS_GET, WS_PUT, WS_NEXT, WS_ABORT, WS_MKDIR, WS_CLEAN, WS_PA
        WS_INSPECT, WS_HISTORY, WS_PREVIEW, WS_SESSIONS, WS_FORWARD, WS_CAPTURE,
        WS_PICK, WS_PANES, WS_AI_LIST, WS_AI_CAPTURE, WS_AI_FOCUS, WS_SCREEN,
        WS_AI_RESTORE, WS_AGENT_STATUS, WS_GIT_DIFF, WS_HEALTH, WS_LAUNCH_CODEX,
-       WS_LAUNCH_CLAUDE, WS_SUMMARY };
+       WS_LAUNCH_CLAUDE, WS_SUMMARY, WS_STUDIO, WS_KEYTEST, WS_READY };
 static inline bool ws_query(unsigned op)
 {
-    return op >= WS_AGENT_STATUS && op <= WS_SUMMARY;
+    return op >= WS_AGENT_STATUS && op <= WS_STUDIO;
 }
 
 /* Names, paths, titles and captured output never enter the shell. Check

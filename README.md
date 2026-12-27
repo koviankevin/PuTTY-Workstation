@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.5.0 · Windows x64 正式版
+# PuTTY Workstation 1.6.0 · Windows x64 正式版
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.5.0/PuTTY-Workstation-1.5.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.6.0/PuTTY-Workstation-1.6.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 請先登入有權讀取此儲存庫的 GitHub 帳號。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
@@ -21,9 +21,67 @@
 - 換連線用 Ctrl + Tab。按 Ctrl + Shift + B 可以叫出分頁、工具列、連線欄與狀態列，再按一次收起。分割時保留兩邊的主機名稱。
 - **Shift + ←** 預設傳出 `ESC [ 1 ; 2 D`，遠端切到應用程式游標模式時仍會保留 Shift。若舊工具需要傳統行為，在「進階設定 → 指令與快捷鍵 → Shift／Ctrl／Alt ＋ 方向鍵」選「PuTTY 傳統模式」，儲存並重新連線。遠端程式和 tmux 仍可自訂按鍵。參考 [PuTTY Keyboard 設定](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-sharrow)。
 
+## 1.6 專案與平行開發
+
+連線後仍以終端機為主。按 **Ctrl + Shift + A** 開 AI 工作台、**Ctrl + Shift + G** 開 Git 工作台、**Ctrl + Shift + E** 切換 SFTP。站台的「進階設定 → 指令與快捷鍵」可把這三組按鍵一併留給遠端，儲存並重新連線後生效。也可用 Ctrl + Shift + P 或快速搜尋。
+
+### Git worktree
+
+1. 在「Git 工作台」輸入受信任的儲存庫目錄，按「列出工作目錄」。`.` 表示本次 SSH 的登入目錄。選目標後可看 Git Diff、比較提交、開 SFTP 或在此啟動 AI。
+2. 填新分支和全新的絕對路徑，例如 `feature/timing` 和 `/work/timing`，按「新增 worktree」。新目錄從目前 HEAD 建立，未提交的內容留在原處。也可從 AI 工作台的「啟動並綁定」勾選先建 worktree，依序指定工具、新分支及路徑。啟動失敗仍保留工作目錄。
+3. 要整合時，從接收變更的主目錄列出工作目錄，選取來源分支。先比較提交，再確認「快轉合併」。只接受可快轉的提交，分歧時請自行整合。程式不會自動提交或推送。
+4. 停止使用目錄的工具，確認內容已合併後，才能選「移除工作目錄」。會重新核對提交與分支，拒絕未合併、已鎖定或含有未提交、未追蹤或忽略檔案的目錄。保留 Git 分支。操作需要遠端 Git 和 Python 3，內容過濾器、舊版 Git 或權限限制可能使操作停止。
+
+![Git 工作台](screenshots/trees.png)
+
+### AI 歷史與接續
+
+從「AI 工作台 → 工作歷史」讀取所選工作的主機，也可從目前分頁的快速搜尋開啟。按「讀取最近工作」才會查詢目錄、分支、工作標題和對話開頭。輸入多個關鍵字可搜尋這次載入的紀錄。星號收藏和綁定一起保存在 Windows。若 SSH 帳號留空，只保留到這次連線結束。
+
+- Codex 透過 [App Server](https://learn.chatgpt.com/docs/app-server) 的 `thread/list` 及已載入的工作清單去重。Claude Code 查看遠端登入帳號的 `~/.claude/projects` 或 `CLAUDE_CONFIG_DIR/projects` 中的工作紀錄。格式不同或不保留歷史時，清單可能不完整。每套工具最多取 80 項，合併顯示最近 100 項。
+- 工作仍在執行時用「接回窗格」，比對原本的 tmux 目標。工作已結束時，按「Resume」並確認主機、目錄和代號，另建 tmux 工作階段，以 Codex resume 或 [Claude Code --resume](https://code.claude.com/docs/en/cli-reference) 接續並更新綁定。若舊窗格仍在操作同一工作，先取消以免重複執行。
+
+![工作歷史](screenshots/history.png)
+
+### 完成報告
+
+啟動時可勾選「記錄乾淨的 Git 起點」，或搭配新 worktree 自動記錄。此時專案不可有未提交或未追蹤變更。日後按「完成報告」，確認後才會讀取指令及輸出節錄、最後回覆、工具可取得的用量，以及相對起點的變更清單。清單最多列 400 筆，包含其他人或工具在同一目錄的修改，沒有記錄起點時仍可查看目前的 Git Diff。
+
+Codex 讀最近一輪，若本機工作紀錄有 token_count 才列累計用量和上下文剩餘估計。Claude Code 顯示最近可讀訊息的用量。只讀取紀錄尾段，輸出可能截短。測試結果以實際指令輸出為準。這些內容可能包含敏感資料，僅在受信任的主機和環境開啟。
+
+![完成報告](screenshots/report.png)
+
+### 遠端編輯
+
+在 SFTP 選取文字檔或開啟文字預覽後按 **F2**。內建行號、搜尋取代、同步語法預覽。按 **Ctrl + S** 先看差異，按「確認寫回遠端」才更新。遠端檔案變動時拒絕寫回，請保留編輯內容並重新比對。選擇 VS Code 時會建立本機暫存副本，儲存並關閉該檔後才載回編輯器。VS Code 需安裝在標準位置，可能另保留本機歷史。
+
+讀寫使用目前 SSH 的 Python 3 命令通道。相對路徑以 SSH 登入目錄為準，若 SFTP 和 shell 的根目錄不同，請核對編輯器顯示的絕對路徑和內容。檔案內容經標準輸入送出，不放入命令列。限 112 KiB 以內、換行一致的 UTF-8 自有可寫一般檔。拒絕符號連結、硬連結、延伸屬性及特殊權限檔。保留 BOM、換行、群組及一般權限，在同目錄以暫存檔替換。差異過大時請改用原生工具。檔案鎖具協作性，無法阻止不遵循鎖定的程式同時修改。
+
+![遠端編輯](screenshots/editor.png)
+
+### 開發服務與雙向轉送
+
+「連接埠轉送 → 偵測網址」可讀取目前畫面中的 localhost 和 127.0.0.1 網址。自動偵測預設關閉，開啟後每 5 秒檢查作用中分頁的可見文字，同一埠只提示一次。使用者確認後才建立 SSH 轉送並開啟瀏覽器。若原本的本機埠被占用，會建議可用埠。已有對應規則就沿用。
+
+先建立並確認所需的本機和遠端轉送，再按「轉送組合」為這些規則命名。可在其他分頁預覽、核對主機並套用。適合手機開發時成組恢復雙向通道。若部分失敗，已生效的規則仍保留，請回面板檢查。
+
+### 鍵盤與滑鼠診斷
+
+在快速搜尋輸入「診斷」。點擊測試區後按方向鍵，可加 Shift、Ctrl、Alt，也可測試滑鼠按鈕和滾輪。顯示 PuTTY 核心依目前模式產生的方向鍵序列，以及滑鼠由本機或遠端接收。「測試遠端與 tmux」只把該序列交給遠端 Python 及獨立的 tmux 測試窗格，不會對目前工作送鍵。測試不載入個人 tmux 設定，原工作若有自訂綁定仍需單獨核對。PuTTY、tmux、Codex、Vim 設定可存到目前站台，重新連線後生效。
+
+![鍵盤與滑鼠診斷](screenshots/diagnose.png)
+
+### 專案工作區
+
+按「Ctrl + Shift + P → 專案工作區」儲存目前視窗，也可包含所有視窗。保留分割、站台、已指定的 tmux 目標、SFTP 目錄與已生效的轉送。從 Git 工作台選「記住分支」可保留 Git 目錄與當時的分支名稱，供下次核對，不會自動 checkout。
+
+開啟前核對目標清單，重新登入各分頁。轉送需另外勾選，登入後才套用，斷線後不自動重新啟動。「專案工作區」和「轉送組合」共用以 Windows 帳戶 DPAPI 加密的 `projects.dat`，最多 64 組，獨立於一般工作區及站台備份。
+
+![專案工作區](screenshots/projects.png)
+
 ## 智慧終端機
 
-- **Ctrl + 左鍵** 點同一行的 HTTP 或 HTTPS 網址。核對完整網址後才會開啟預設瀏覽器。遇到 localhost 或 127.0.0.1，確認後會使用同一 SSH 分頁建立或沿用相同埠的 IPv4 本機轉送。埠已被占用或規則不符時，改用「連接埠轉送」。轉送會持續到手動關閉或斷線。
+- **Ctrl + 左鍵** 點同一行的 HTTP 或 HTTPS 網址。核對完整網址後才會開啟預設瀏覽器。遇到 localhost 或 127.0.0.1，確認後會使用同一 SSH 分頁建立或沿用 IPv4 本機轉送。埠已被占用時，會建議替代的本機埠。轉送會持續到手動關閉或斷線。
 - **Ctrl + Shift + 左鍵** 點 `src/core.sv:123:4`、`main.py#L27` 或 Python 的 `File "demo.py", line 8`。可定位 UTF-8 文字行號，最多從檔頭掃描 8 MiB。目錄不確定時會先請你確認路徑。
 - **拖入檔案** 把 1 至 32 個本機一般檔拖至終端，確認主機、分頁與遠端絕對目錄。透過 SFTP 建新檔，不覆寫。全部成功後可填入經 POSIX shell 引號處理的路徑，不送出 Enter。若目標是其他應用程式，可取消勾選填入路徑。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
 - **選字浮動選單** 預設關閉。可在「進階設定 → 指令與快捷鍵」勾選，儲存後重新連線。PuTTY 本機完成短文字拖選時，可複製、搜尋或預覽檔案與連結。tmux 接收的選取動作仍由 tmux 處理。
@@ -85,7 +143,7 @@
 
 ## Git Diff
 
-在 AI 工作台選取工作後按 **Git Diff**，或使用 Ctrl + Shift + P → Git Diff。確認遠端目錄後按「讀取變更」。從一般選單開啟時預設使用 SFTP 瀏覽位置，`.` 表示 SSH 登入目錄。僅在信任的 Git 工作區使用，需要 Python 3 和 Git。
+在 AI 工作台選取工作後按 **Git Diff**，或使用 Ctrl + Shift + G 列出工作目錄後選 Git Diff。確認遠端目錄後按「讀取變更」。從一般選單開啟時預設使用 SFTP 瀏覽位置，`.` 表示 SSH 登入目錄。僅在信任的 Git 工作區使用，需要 Python 3 和 Git。
 
 ![Git 變更檢視](screenshots/changes.png)
 
@@ -231,6 +289,9 @@
 | Ctrl + Tab ／ Ctrl + Shift + Tab | 下一個或上一個連線分頁 |
 | Ctrl + Shift + P | 常用操作選單 |
 | Ctrl + Shift + J | 通知中心 |
+| Ctrl + Shift + A ／ G ／ E | AI 工作台、Git 工作台、SFTP |
+| F2 | 編輯 SFTP 選取的檔案或目前預覽的文字檔 |
+| Ctrl + S | 在遠端編輯器預覽存檔差異 |
 | Ctrl + 左鍵 | 確認後開啟 HTTP 或 HTTPS 網址 |
 | Ctrl + Shift + Space | 快速搜尋，可在站台設定保留給遠端 |
 | F8 | 僅在 AI 工作台選取下一項待處理工作 |

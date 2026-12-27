@@ -31,17 +31,15 @@ namespace Workstation {
                 if(uri.HostNameType==UriHostNameType.IPv6){
                     Warn("目前自動轉送只支援 IPv4 本機服務。");return;
                 }
-                var rule=t.Tunnels.FirstOrDefault(x=>!x.Reverse&&x.Source==uri.Port);
-                if(rule!=null&&(rule.Pending||rule.Dest!=uri.Port||rule.Host!="127.0.0.1")){
-                    Warn("此連接埠已有不同的轉送規則，請在連接埠轉送面板確認。");return;
-                }
-                var dest=new UriBuilder(uri){Host="127.0.0.1"}.Uri;
+                var rule=t.Tunnels.FirstOrDefault(x=>!x.Reverse&&!x.Pending&&x.Dest==uri.Port&&x.Host=="127.0.0.1");
+                int local=rule==null?LocalPort(uri.Port):rule.Source;
+                var dest=new UriBuilder(uri){Host="127.0.0.1",Port=local}.Uri;
                 if(!Ask((rule==null?"建立本機 SSH 轉送並開啟瀏覽器？":"使用現有的 SSH 轉送開啟瀏覽器？")+
-                    "\n\n"+t.Target.Endpoint+"    ·    遠端 127.0.0.1:"+uri.Port+"\n"+dest.AbsoluteUri))return;
+                    "\n\n"+(local!=uri.Port?"使用替代本機埠 "+local+"\n":"")+t.Target.Endpoint+"    ·    遠端 127.0.0.1:"+uri.Port+"\n"+dest.AbsoluteUri))return;
                 if(!Live(t,epoch)||active!=t)return;
                 if(rule==null){
                     if(t.Files.Busy)throw new IOException("此分頁忙碌，請稍後重試。");
-                    rule=new Tunnel(false,uri.Port.ToString(),"127.0.0.1",uri.Port.ToString());
+                    rule=new Tunnel(false,local.ToString(),"127.0.0.1",uri.Port.ToString());
                     t.Files.Busy=true;
                     int result;
                     try{result=await Task.Run(()=>rule.Apply(t,'+'));}

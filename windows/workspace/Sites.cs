@@ -12,7 +12,7 @@ namespace Workstation {
  public class Site {
     public string Name, Host, User;
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
-    public bool PassSpace,SelectionMenu;
+    public bool PassSpace,SelectionMenu,PassStudio;
     public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
     public int Accent, Font, TextSize=12, Theme, Opacity=100, Expire;

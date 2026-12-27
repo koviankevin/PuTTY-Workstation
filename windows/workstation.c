@@ -83,6 +83,29 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         int rc = ssh_workspace_forward(wgs->backend, make_ptrlen(r->u+9,path), body);
         unsigned char state = (unsigned char)rc;
         file_result(b, rc < 0 ? WS_FAILED : WS_OK, make_ptrlen(&state,1), NULL);
+    } else if (op == WS_READY && !disabled && size == 0) {
+        unsigned char ready = wgs->ws_started && wgs->backend &&
+            backend_sendok(wgs->backend);
+        file_result(b, WS_OK, make_ptrlen(&ready,1), NULL);
+    } else if (op == WS_KEYTEST && !disabled && size == 2 &&
+               wgs->term && r->u[9+path] >= 'A' && r->u[9+path] <= 'D' &&
+               r->u[10+path] >= '0' && r->u[10+path] <= '7') {
+        Terminal *term = wgs->term;
+        unsigned flags = r->u[10+path] - '0';
+        bool consumed = false;
+        char bytes[64];
+        bytes[0] = (term->xterm_mouse && !term->xterm_mouse_forbidden ? 1 : 0)
+            | (term->mouse_override ? 2 : 0)
+            | (term->app_cursor_keys && !term->no_applic_c ? 4 : 0);
+        int n = format_arrow_key(bytes+2, term, r->u[9+path],
+                                 flags & 1, flags & 2, flags & 4, &consumed);
+        if ((flags & 4) && !consumed) {
+            bytes[1] = 27;
+            n++;
+        } else {
+            memmove(bytes+1, bytes+2, n);
+        }
+        file_result(b, WS_OK, make_ptrlen(bytes, n+1), NULL);
     } else if (op == WS_PICK && !disabled && wgs->ws_pick &&
                size == 1 && *(const unsigned char *)body.ptr == wgs->ws_pick_kind) {
         strbuf *row = wgs->ws_pick;

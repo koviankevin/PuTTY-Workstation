@@ -48,8 +48,14 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="AI 工作台",Detail="Codex · Claude Code",Run=AiPanel};
         yield return new JumpResult{Type="工具",Title="待處理工作",Detail="核准 · 回答 · 異常",Run=()=>AgentPanel(true,null)};
         yield return new JumpResult{Type="工具",Title="通知中心",Detail="Ctrl + Shift + J",Run=Notifications};
+        yield return new JumpResult{Type="工具",Title="專案工作區",Detail="工作區與連線組合",Run=()=>Projects(w)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="AI 工作歷史",Detail=current.Target.Endpoint,Keywords="Resume Claude Codex",Run=()=>HistoryPanel(w,current)};
+        yield return new JumpResult{Type="工具",Title="Git 工作台",Detail=current.Target.Endpoint,Keywords="Worktree",Run=()=>Trees(current)};
+        yield return new JumpResult{Type="工具",Title="鍵盤與滑鼠診斷",Detail=current.Target.Endpoint,Keywords="tmux Shift",Run=()=>Diagnostics(current)};
+        yield return new JumpResult{Type="工具",Title="轉送組合",Detail=current.Target.Endpoint,Keywords="Port forwarding",Run=()=>Projects(w,current)};
+        yield return new JumpResult{Type="工具",Title="偵測開發服務",Detail=current.Target.Endpoint,Keywords="localhost",Run=()=>Services(w,current)};
         yield return new JumpResult{Type="工具",Title="遠端環境健康檢查",Detail=current.Target.Endpoint,Keywords="health",Run=()=>{if(active==current)Health(current);}};
         yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>Changes(w,current,current.Files.Directory)};
         yield return new JumpResult{Type="工具",Title="tmux 工作台",Detail="所有主機",Run=TmuxPanel};

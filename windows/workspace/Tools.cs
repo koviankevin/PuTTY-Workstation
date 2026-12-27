@@ -63,13 +63,14 @@ namespace Workstation {
         Menu(menu,RailOpen?"收起管理介面    Ctrl+Shift+B":"顯示分頁和連線欄    Ctrl+Shift+B",ToggleRail);
         menu.Items.Add(new Separator());
         Menu(menu,t.Target.PassSpace?"快速搜尋…":"快速搜尋    Ctrl+Shift+Space",QuickJump);
-        Menu(menu,"AI 工作台    Codex · Claude Code",AiPanel);
+        Menu(menu,t.Target.PassStudio?"AI 工作台…":"AI 工作台    Ctrl+Shift+A",AiPanel);
         Menu(menu,"待處理工作…",()=>AgentPanel(true,null));
         Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
         Menu(menu,"遠端環境健康檢查…",()=>Health(t));
-        Menu(menu,"Git Diff    變更檢視",()=>Changes(w,t,t.Files.Directory));
+        Menu(menu,t.Target.PassStudio?"Git 工作台…":"Git 工作台    Ctrl+Shift+G",()=>Trees(t));
+        Menu(menu,"專案工作區…",()=>Projects(w));
         Menu(menu,"tmux 工作台    所有主機",TmuxPanel);
-        Menu(menu,t.Files.Open?"關閉 SFTP":"SFTP 檔案總管",()=>{if(t==active)ToggleFiles(!t.Files.Open);});
+        Menu(menu,t.Files.Open?"關閉 SFTP":t.Target.PassStudio?"SFTP 檔案總管":"SFTP    Ctrl+Shift+E",()=>{if(t==active)ToggleFiles(!t.Files.Open);});
         Menu(menu,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
         Menu(menu,"連接埠轉送    Port forwarding",()=>Tunnels(t));
         Menu(menu,"分割、搜尋與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
@@ -91,6 +92,8 @@ namespace Workstation {
         Menu(menu,"Linux 圖形視窗…",()=>LinuxGui(t));
         Menu(menu,"tmux 工作階段…",()=>Inspect(t,true));
         Menu(menu,"主機資源監控…",()=>Inspect(t,false));
+        Menu(menu,"鍵盤與滑鼠診斷…",()=>Diagnostics(t));
+        Menu(menu,"AI 工作歷史…",()=>HistoryPanel(w,t));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
         Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
@@ -124,7 +127,9 @@ namespace Workstation {
     void TabEvent(Session t,int kind){
         if(kind==1||kind==2){
             ForgetTransient(t);t.Epoch++;t.RecentAgents=new AgentRecord[0];t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
-            if(kind==2){t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
+            t.DetectPorts=false;t.SeenPorts.Clear();
+            if(kind==1)t.NextReady=DateTime.MinValue;
+            if(kind==2){t.PendingPlan=null;t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;

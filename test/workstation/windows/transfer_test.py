@@ -70,6 +70,51 @@ class Fixture(p.ServerInterface):
             name='ws-agents.py' if script.startswith('# ws-agents-v1') else 'ws-diff.py'
             src=ROOT/'ssh'/name
             if not src.exists():src=ROOT/'source'/'ssh'/name
+            if name=='ws-agents.py' and parts[4:]==['studio']:
+                expected=src.read_text(encoding='utf-8')+"\n"+(src.parent/'ws-studio.py').read_text(encoding='utf-8')
+                assert script.rstrip()==expected.rstrip()
+                self.queries.append(command)
+                def studio():
+                    c.settimeout(8)
+                    line=b""
+                    while not line.endswith(b"\n"):
+                        part=c.recv(32768)
+                        assert part and len(line)<=262144
+                        line+=part
+                    op,*args=json.loads(line)
+                    key='332ce138-d6bb-458c-88e4-8a8ab1fc8011'
+                    data={}
+                    if op=='trees':
+                        data=dict(path='/work/rtl',branch='main',key='a'*40,entries=[
+                            dict(path='/work/rtl',branch='main',key='a'*40),
+                            dict(path='/work/timing',branch='feature/timing',key='b'*40),
+                            dict(path='/work/review',branch='review/core',key='c'*40)])
+                    elif op=='history':
+                        data=dict(entries=[
+                            dict(path='/work/timing',stamp=1798268400,branch='feature/timing',tool='codex',key=key,title='Review timing constraints'),
+                            dict(path='/work/review',stamp=1798267300,branch='review/core',tool='claude',key=key,title='Inspect clock domains')])
+                    elif op=='report':
+                        data=dict(text="Timing checks completed. All 12 tests passed.",detail="[completed / exit 0] make test\n12 passed",tokens=4802,remaining=246000)
+                    elif op=='delta':
+                        data=dict(text="M  src/core.sv\nA  test/clock.sv\nD  obsolete.txt")
+                    elif op=='probe':
+                        assert args==['1b5b313b3244']
+                        data=dict(text=args[0],detail=args[0])
+                    elif op=='open':
+                        data=dict(path="/work/core.sv",text=base64.b64encode(b'module core(input clk);\n  reg valid;\n  always @(posedge clk) begin\n    valid <= 1;\n  end\nendmodule\n').decode(),key="a"*64)
+                    elif op=='preview':
+                        assert args[1]=='a'*64 and len(base64.b64decode(args[2]))==106000
+                        data=dict(text="@@ -1 +1 @@\n-old\n+new")
+                    elif op=='write':
+                        data=dict(error="conflict")
+                    elif op=='resume':
+                        assert args[-1]==key
+                        data=dict(key=key,pane='7.1700000000.2.2')
+                    else:
+                        raise AssertionError(op)
+                    c.sendall(json.dumps(dict(data,version=1)).encode());c.send_exit_status(0);c.shutdown_write();c.close()
+                threading.Thread(target=studio,daemon=True).start()
+                return True
             assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
             self.queries.append(command)
             if name=='ws-agents.py' and len(parts)==6:

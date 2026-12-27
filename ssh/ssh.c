@@ -1385,7 +1385,8 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
                  op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS ||
                  ws_query(op)) ||
         ((op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS ||
-          ws_query(op)) && body.len) ||
+          (ws_query(op) && op != WS_STUDIO)) && body.len) ||
+        (op == WS_STUDIO && (!body.len || body.len >= WS_FRAME_BYTES)) ||
         !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||

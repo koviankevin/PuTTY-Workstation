@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.5.0.0")]
+[assembly:AssemblyVersion("1.6.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -241,6 +241,7 @@ namespace Workstation {
         var menu=new ContextMenu();
         if(t==null){
             Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
+            Menu(menu,"專案工作區…",()=>Projects(w));
             Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
             Menu(menu,"新增視窗    Ctrl+Shift+N",delegate{OpenWindow();});
             if(tabs.Count>0)Menu(menu,"所有分頁…",ChooseTab);
@@ -306,7 +307,7 @@ namespace Workstation {
         FileProgress();
         SecurityTick();
         foreach(var t in tabs.ToArray()){
-            if(!closing&&!t.Engine.HasExited){CleanDue(t);WatchTick(t);}
+            if(!closing&&!t.Engine.HasExited){CheckPlanReady(t);CleanDue(t);WatchTick(t);DetectTick(t);}
             if(t.Engine.HasExited){
                 ForgetTransient(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
@@ -324,6 +325,11 @@ namespace Workstation {
     }
     void Command(int key) {
         if(closing||locked)return;
+        if(active!=null&&!active.Target.PassStudio){
+            if(key=='A'){AiPanel();return;}
+            if(key=='G'){Trees(active);return;}
+            if(key=='E'){ToggleFiles(!active.Files.Open);return;}
+        }
         if(key==32){QuickJump();return;}
         if(key=='J'){Notifications();return;}
         if(key=='P'&&active!=null){QuickMenu();return;}
@@ -370,7 +376,7 @@ namespace Workstation {
         } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
             Command(mod==ModifierKeys.Control?1:2);e.Handled=true;
         } else if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&
-            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P||e.Key==Key.J||e.Key==Key.Space)){
+            ((active!=null&&!active.Target.PassStudio&&(e.Key==Key.A||e.Key==Key.G||e.Key==Key.E))||e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P||e.Key==Key.J||e.Key==Key.Space)){
             Command(KeyInterop.VirtualKeyFromKey(e.Key));e.Handled=true;
         }else if(e.Key==Key.Enter&&mod==ModifierKeys.None&&active==null&&e.OriginalSource is TextBox&&e.OriginalSource!=Field("Search")){
             e.Handled=true;ConnectEditor();

@@ -27,6 +27,85 @@ namespace Workstation {
         if(fail!=null)throw fail;
         Check(done,"open and close "+title);
     }
+    static void StudioChecks(Workspace a,Session t){
+        var id="332ce138-d6bb-458c-88e4-8a8ab1fc8011";
+        Check(Sftp.Operation(t.Engine,Sftp.Ready).Single()==1,"native authenticated-session readiness");
+        int stage=0;
+        PanelCheck(a,"Git 工作台",()=>Stroke(t,'G',34,true,true),d=>{
+            if(stage==0){
+                var inputs=ChildrenOf<TextBox>(d).ToArray();
+                inputs[0].Text="/work/rtl";inputs[1].Text="feature/trace";inputs[2].Text="/work/trace";
+                Click(d,"列出工作目錄");stage=1;return false;
+            }
+            var list=ChildrenOf<ListBox>(d).Single();
+            if(list.Items.Count!=3)return false;
+            list.SelectedIndex=1;Check(((StudioRow)((ListBoxItem)list.SelectedItem).Tag).branch=="feature/timing","worktree selection by branch and path");
+            Screen(d,"trees");return true;
+        });
+        stage=0;
+        PanelCheck(a,"AI 工作歷史",()=>a.HistoryPanel(a.w,t),d=>{
+            if(stage==0){Click(d,"讀取最近工作");stage=1;return false;}
+            var list=ChildrenOf<ListBox>(d).Single();
+            if(list.Items.Count!=2)return false;
+            Click(d,"收藏");links=null;
+            Check(Linked(t,"codex."+id).Star&&Linked(t,"claude."+id)==null,"favorite encrypted and provider scoped");
+            Screen(d,"history");
+            ChildrenOf<TextBox>(d).Single().Text="claude review";
+            Check(list.Items.Count==1&&((StudioRow)((ListBoxItem)list.SelectedItem).Tag).tool=="claude","multiword history search");return true;
+        });
+        var resume=a.ResumeWork(t,t.Epoch,new StudioRow{tool="codex",key=id,path="/work/rtl"},true);
+        Until(()=>resume.IsCompleted,"resume exact id");
+        Check(resume.GetAwaiter().GetResult().Attach=="7.1700000000.2.2"&&Linked(t,"codex."+id).Star,"resume updates binding and preserves favorite");
+        var again=a.ResumeWork(t,t.Epoch,new StudioRow{tool="codex",key=id,path="/work/rtl"},false);
+        Until(()=>again.IsCompleted,"reuse known pane");
+        Check(again.GetAwaiter().GetResult().Attach=="7.1700000000.2.2","reconnect without new job");
+        var link=Linked(t,"codex."+id);link.Base=new string('a',40);link.Root="/work/rtl";
+        PanelCheck(a,"工作完成報告",()=>a.DisplayReport(a.w,t,t.Epoch,"codex",id,"/work/rtl"),d=>{
+            string body=ChildrenOf<TextBox>(d).Single().Text;
+            if(!body.Contains("All 12 tests passed"))return false;
+            Check(body.Contains("src/core.sv")&&body.Contains("obsolete.txt")&&body.Contains("make test"),"report includes baseline, command, status and message");
+            Screen(d,"report");return true;
+        });
+        SaveLink(t,"codex."+id,null);
+        stage=0;
+        PanelCheck(a,"鍵盤與滑鼠診斷",()=>a.Diagnostics(t),d=>{
+            if(!ActionButton(d,"測試遠端與 tmux").IsEnabled)return false;
+            if(stage==0){stage=1;Click(d,"測試遠端與 tmux");return false;}
+            if(!ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("一致")&&x.Text.Contains("ESC [ 1 ; 2 D")))return false;
+            Screen(d,"diagnose");return true;
+        });
+        var original=Studio(t,t.Epoch,"open","/work/core.sv");
+        Until(()=>original.IsCompleted,"read remote editor bytes");
+        var data=original.GetAwaiter().GetResult();
+        stage=0;
+        PanelCheck(a,"遠端編輯",()=>a.EditBuffer(a.w,t,t.Epoch,"/work/core.sv",data),d=>{
+            if(stage==0){Click(d,"語法預覽");stage=1;return false;}
+            Check(ChildrenOf<ListBox>(d).Any(b=>b.Items.Count>=6),"editor syntax preview with line numbers");
+            Screen(d,"editor");return true;
+        });
+        Check(Encoding.UTF8.GetString(Edited("code\r\n","\uFEFFhi\n"))=="\uFEFFcode\n","UTF-8 BOM and line endings");
+        var large=Studio(t,t.Epoch,"preview","/work/core.sv",data.key,Convert.ToBase64String(new byte[106000]));
+        Until(()=>large.IsCompleted,"large private input frame");
+        Check(large.GetAwaiter().GetResult().text.Contains("+new"),"106000 byte draft reaches SSH stdin intact");
+        var reject=Studio(t,t.Epoch,"write","/work/core.sv",data.key,"YQ==");
+        Until(()=>reject.IsCompleted,"remote write conflict");
+        Check(reject.IsFaulted&&reject.Exception.GetBaseException().Message.Contains("已變更"),"editor refuses changed original");
+        var project=a.SnapshotProject("RTL",null,true);project.Plans[0].Directory="/work/rtl";project.Plans[0].Root="/work/rtl";project.Plans[0].Branch="feature/timing";
+        project.Plans[0].Rules.Add(new ForwardSpec{Source=5173,Dest=5173,Host="127.0.0.1"});
+        project.Plans[0].Rules.Add(new ForwardSpec{Source=19091,Dest=8080,Host="127.0.0.1",Reverse=true});
+        WriteProjects(new System.Collections.Generic.List<ProjectLayout>{project});
+        var saved=ReadProjects().Single();
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(ProjectPath)).Contains("/work/rtl")&&saved.Windows.Count==2&&saved.Plans[0].Rules[1].Rule().Reverse,"encrypted projects with two windows, SFTP and both directions");
+        PanelCheck(a,"專案工作區",()=>a.Projects(a.w),d=>{
+            var body=ChildrenOf<TextBox>(d).Single(x=>x.IsReadOnly).Text;
+            Check(body.Contains("/work/rtl")&&body.Contains("feature/timing")&&body.Contains("19091"),"project restore preview");
+            Screen(d,"projects");return true;
+        });
+        Check(DetectedLinks("http://localhost:8080/abc https://127.0.0.1:5173\nhttp://localhost:8080/abc http://localhost:1234@evil.com").Count()==2,"only exact loopback services");
+        var port=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+        try{port.Start();int used=((System.Net.IPEndPoint)port.LocalEndpoint).Port;
+            Check(LocalPort(used)!=used,"suggest alternate local port when occupied");}finally{port.Stop();}
+    }
     static void FeatureChecks(Workspace a,Session first,Session second){
         var record=first.RecentAgents.First(x=>x.key=="2d86ec19");
         var job=new AiJob{Tab=first,Epoch=first.Epoch,Record=record,Frame=new PaneSnapshot{Directory=record.cwd},Agent=record.Name};
@@ -99,6 +178,7 @@ namespace Workstation {
         bool blocked=false;
         try{DropTargets("/tmp",new[]{@"\\host\share\abc"});}catch(IOException){blocked=true;}
         Check(blocked,"reject network drag source");
+        StudioChecks(a,first);
     }
     static void OfficialChecks(Workspace a,Workspace b,Session first,Session second){
         bool rejected=false;

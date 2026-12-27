@@ -42,7 +42,7 @@ if sys.argv[1] == "--version":
 if sys.argv[-1] == "--help":
     print("proxy --json")
     sys.exit()
-if sys.argv[1] in ("resume", "--session-id"):
+if sys.argv[1] in ("resume", "--session-id", "--resume"):
     marker = Path.home() / (Path(sys.argv[0]).name + ".result")
     marker.write_text(json.dumps([os.getcwd(), *sys.argv[1:]]))
     time.sleep(45)
@@ -70,6 +70,22 @@ if sys.argv[1] in ("resume", "--session-id"):
         print("PASS", tool, "fixture argv, exact tmux session, creation time, window and pane")
     assert all("|ok|" in line for line in run(*check).splitlines()[1:])
     print("PASS health check with active tmux and fixture CLIs")
+    bundle = "\n".join((src/file).read_text() for file in ("ws-agents.py", "ws-studio.py"))
+    for tool in ("claude", "codex"):
+        marker = root / (tool + ".result")
+        marker.unlink()
+        key = str(uuid.uuid4())
+        payload = json.dumps(["resume", tool, str(folder), key]).encode()+b"\n"
+        response = json.loads(subprocess.check_output([sys.executable, "-I", "-c", bundle, "studio"],
+                                                      input=payload, env=env, cwd=root, timeout=16))
+        assert response["key"] == key and response["pane"]
+        for _ in range(50):
+            if marker.is_file() and marker.stat().st_size:
+                break
+            time.sleep(.05)
+        opts = ["--resume"] if tool == "claude" else ["resume", "--remote", "unix://"]
+        assert json.loads(marker.read_text()) == [str(folder), *opts, key]
+    print("PASS real tmux launched both resume fixtures using exact historical session IDs")
 
 
 if __name__ == "__main__":

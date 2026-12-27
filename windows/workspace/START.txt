@@ -3,6 +3,10 @@ PuTTY Workstation · Windows x64
 完整解壓縮後，開啟 PuTTY-Workstation.exe。請保留同一資料夾的 PuTTY-Core.exe。
 本程式是以 PuTTY 0.85 修改的非官方版本，兩個執行檔均未簽章。連線前請核對主機指紋。
 
+Ctrl + Shift + A    AI 工作台，支援歷史搜尋、收藏、接回與完成報告。
+Ctrl + Shift + G    Git 工作台，支援 worktree、比較、快轉合併和清理。
+Ctrl + Shift + E    切換 SFTP。在進階設定可把 A、G、E 三組快捷鍵留給遠端。
+F2                  在 SFTP 或文字預覽進入遠端編輯，Ctrl + S 先看差異，確認後才寫回。
 Ctrl + Shift + P    常用操作，亦可在視窗標題列按右鍵選「工作台選單」。
 Ctrl + Shift + B    收起或展開分頁、工具列和站台欄。
 Ctrl + Tab          切換連線。
@@ -31,6 +35,8 @@ Ctrl + Shift + P → 遠端環境健康檢查，可查看 Python 3、Git、tmux 
 tmux 要安裝在 SSH 主機上。可在站台的進階設定選擇登入後啟動 tmux。
 從常用操作開啟「tmux 工作台」，點選工作階段預覽，按「還原時接回」後儲存工作區。
 「開啟通知」會定期讀取所選來源。窗格模式依畫面推測，可能誤判，斷線後停止。
+專案工作區可保存分頁、tmux、Git、SFTP 與轉送。開啟時須另行勾選轉送規則。
+在連接埠轉送選「偵測網址」或「轉送組合」。快速搜尋輸入「診斷」可測試方向鍵和滑鼠。
 連接埠轉送只在目前的 SSH 連線有效。Linux 圖形視窗另用 Ubuntu / WSLg 登入。
 貼圖上傳成功只會填入遠端路徑，核對後請自行按 Enter。真實 Windows 剪貼簿仍待驗證。
 
