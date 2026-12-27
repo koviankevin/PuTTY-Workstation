@@ -130,6 +130,7 @@ namespace Workstation {
         var snippets=Input(keys,"常用指令  ·  最多六行",s.Snippets,12000);
         snippets.Height=164;snippets.AcceptsReturn=true;snippets.FontFamily=new FontFamily("Consolas");snippets.TextWrapping=TextWrapping.NoWrap;
         var space=Flag(keys,"將 Ctrl + Shift + Space 留給遠端程式",s.PassSpace);
+        var pickMenu=Flag(keys,"選字後顯示浮動選單",s.SelectionMenu);
         var marks=Input(keys,"目錄書籤  ·  每行一個絕對路徑",s.Bookmarks,4096);
         marks.Height=100;marks.AcceptsReturn=true;marks.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         var find=Flag(keys,"將 Ctrl + F 改為搜尋終端  ·  預設 Ctrl + Shift + F",s.CtrlFind);
@@ -147,7 +148,7 @@ namespace Workstation {
             s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
             s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;
             s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
-            s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
+            s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
             s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
             s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
             try{s.CheckExtras();}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}

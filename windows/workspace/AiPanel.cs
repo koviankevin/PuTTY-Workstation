@@ -199,10 +199,11 @@ namespace Workstation {
         var row=new DockPanel();
         var lamp=Label("●  "+workLabels[state],workColors[state],12);
         DockPanel.SetDock(lamp,Dock.Right);row.Children.Add(lamp);
-        var title=Label(j.Agent,"#EFF4FB",15);title.FontWeight=FontWeights.SemiBold;
+        var mark=j.Record==null?null:Linked(j.Tab,j.Key);
+        var title=Label(j.Agent,mark==null?"#EFF4FB":accents[mark.Accent],15);title.FontWeight=FontWeights.SemiBold;
         row.Children.Add(title);box.Children.Add(row);
         string source=j.Record!=null?j.Record.ShortId:j.Row==null?"直接連線":j.Row.Name+"   %"+j.Row.PaneId;
-        string name=j.Project+(j.Project==source?"":"    ·    "+source);
+        string name=JobTitle(j)+(mark!=null&&mark.Group!=""?"    ·    "+mark.Group:"")+(JobTitle(j)==source?"":"    ·    "+source);
         var project=Label(name,"#9DB4CC",12);project.Margin=new Thickness(0,3,0,0);
         box.Children.Add(project);return box;
     }
@@ -220,6 +221,8 @@ namespace Workstation {
         var next=PeekAction("下一項  F8",delegate{});
         var screen=PeekAction("窗格模式",delegate{});
         screen.Visibility=Vis(official);
+        var launch=PeekAction("啟動並綁定",()=>LaunchJob(d,hosts.Where(h=>Live(h.Tab,h.Epoch)).Select(h=>h.Tab).ToArray()));
+        launch.Visibility=Vis(official);filters.Children.Add(launch);
         filters.Children.Add(screen);filters.Children.Add(next);
         filters.Children.Add(filter);filters.Children.Add(pause);filters.Children.Add(reload);
         var heading=Label(official?"AI 工作台":"AI 窗格","#F0F6FC",22);heading.FontWeight=FontWeights.SemiBold;
@@ -230,7 +233,7 @@ namespace Workstation {
         DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var done=PeekAction("關閉",()=>d.Close());
         DockPanel.SetDock(done,Dock.Right);bottom.Children.Add(done);
-        string hint=official?"官方狀態    ·    F8 選下一項待處理工作    ·    需要查看終端時請選「尋找窗格」":"狀態依畫面推測    ·    雙擊或按 Enter 切換工作";
+        string hint=official?"官方狀態    ·    F8 選下一項待處理工作    ·    雙擊可切至已綁定的工作":"狀態依畫面推測    ·    雙擊或按 Enter 切換工作";
         var note=Label(hint,"#99B0C8",12);bottom.Children.Add(note);
 
         var list=new ListBox{Width=278,Background=ColorOf("#101823"),BorderThickness=new Thickness(0),
@@ -249,7 +252,9 @@ namespace Workstation {
         var pin=PeekAction("還原時接回",delegate{});var go=Link("切到工作",delegate{},true);
         go.Padding=new Thickness(14,6,14,6);
         var diff=PeekAction("Git Diff",delegate{});
-        foreach(var b in new[]{preview,diff,bell,pin,go})actions.Children.Add(b);
+        var bind=PeekAction("綁定與名稱",delegate{});var summary=PeekAction("摘要",delegate{});
+        bind.Visibility=summary.Visibility=Vis(official);
+        foreach(var b in new[]{preview,diff,summary,bind,bell,pin,go})actions.Children.Add(b);
         var output=ReadOnlyText();detail.Children.Add(output);
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
         AiJob selected=null;bool closed=false,loading=false,paused=false,rebuilding=false,moving=false;
@@ -261,8 +266,9 @@ namespace Workstation {
             pin.Visibility=Vis(j!=null&&j.Row!=null);
             pin.Content=valid&&j.Row!=null&&(j.Tab.ResumeKey??j.Tab.Target.Attach)==j.Key?"取消指定":"還原時接回";
             bell.Content=valid&&JobWatch(j)!=null?"停止通知":"開啟通知";
-            go.Content=official?"尋找窗格":valid&&ExistingTab(j)==null?"在新分頁接回":"切到工作";
-            go.IsEnabled=!loading;
+            var mapping=valid&&official?Linked(j.Tab,j.Key):null;
+            go.Content=official?(mapping!=null&&(mapping.Direct!=null||mapping.Pane!="")?"切到工作":"尋找窗格"):valid&&ExistingTab(j)==null?"在新分頁接回":"切到工作";
+            go.IsEnabled=launch.IsEnabled=bind.IsEnabled=summary.IsEnabled=!loading;
         };
         Action<AiJob> show=j=>{
             bool switched=j!=selected;selected=j;buttons();
@@ -272,12 +278,13 @@ namespace Workstation {
                 return;
             }
             int state=(int)j.State;
-            title.Text=j.Agent+"    ·    "+j.Project+(official?"":"    ·    畫面推測");
+            title.Text=j.Agent+"    ·    "+JobTitle(j)+(official?"":"    ·    畫面推測");
             light.Text="●  "+workLabels[state];light.Foreground=ColorOf(workColors[state]);
             path.Text=j.Tab.Target.Endpoint+(j.Row==null?"":"    ·    "+j.Row.Name+"   @"+j.Row.WindowId+"   %"+j.Row.PaneId)+
                 (j.Frame==null||String.IsNullOrEmpty(j.Frame.Directory)?"":"    ·    "+j.Frame.Directory);
             path.ToolTip=path.Text;
             string body=j.Issue??j.Frame.Text;
+            if(official&&j.Record!=null&&LinkHint(j)!="")body+="\r\n\r\n"+LinkHint(j);
             if(switched||output.Text!=body){
                 output.Text=body;output.ScrollToEnd();
             }
@@ -345,6 +352,13 @@ namespace Workstation {
             var item=list.SelectedItem as ListBoxItem;show(item==null?null:item.Tag as AiJob);
         };
         filter.SelectionChanged+=delegate{render();};
+        bind.Click+=delegate{var j=selected;if(!usable(j))return;EditLink(d,j);if(open())render();};
+        summary.Click+=delegate{
+            var j=selected;
+            if(!usable(j)||MessageBox.Show(d,"讀取此工作的最近活動類型和耗時？僅顯示摘要，不顯示對話或指令內容。",
+                "工作摘要",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if(usable(j)&&open())Summary(d,j);
+        };
         pause.Click+=delegate{paused=!paused;pause.Content=paused?"繼續更新":"暫停更新";if(!paused)refresh();};
         reload.Click+=delegate{refresh();};
         Action advance=delegate{
@@ -378,10 +392,14 @@ namespace Workstation {
         Action activate=async delegate{
             var j=selected;
             if(!usable(j)||loading||moving||!open())return;
-            if(official){d.Close();ScreenPanel(new[]{j.Tab});return;}
             moving=true;list.IsEnabled=filters.IsEnabled=false;buttons();
             try{
-                if(j.Row!=null){
+                if(official){
+                    var target=await BoundJob(j);
+                    if(!open()||!usable(j))return;
+                    if(target==null){d.Close();ScreenPanel(new[]{j.Tab});return;}
+                    j=target;
+                }else if(j.Row!=null){
                     var current=await ResolvePane(j.Row);
                     if(!open()||!usable(j))return;
                     j.Row=current;

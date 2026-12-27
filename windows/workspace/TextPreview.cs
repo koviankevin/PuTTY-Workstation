@@ -34,7 +34,8 @@ namespace Workstation {
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
         var page=initial;
         bool raw=false,reading=false,closed=false,tracking=false;
-        bool atTail=StartsAtTail(name,(ulong)initial.Size);
+        if(initial.FocusLine>0)csv=md=false;
+        bool atTail=initial.FocusLine==0&&StartsAtTail(name,(ulong)initial.Size);
         var lines=new List<CodeRow>();var matches=new List<int>();int current=-1,misses=0;
         ListBox code=null;TextBox plain=null;
         Action controls=delegate{
@@ -103,9 +104,9 @@ namespace Workstation {
                 }else{
                     string[] rows=value.Split('\n');
                     int n=rows.Length-(value.EndsWith("\n",StringComparison.Ordinal)?1:0);
-                    for(int i=0;i<n;i++)lines.Add(new CodeRow{Number=i+1,Value=rows[i],Hash=hash});
+                    for(int i=0;i<n;i++)lines.Add(new CodeRow{Number=page.FirstNumber+i,Value=rows[i],Hash=hash});
                     code=CodeList();view.Content=code;
-                    message+="    ·    "+n+" 行"+(page.Start>0?"，行號從本段起算":"");
+                    message+="    ·    "+n+" 行"+(page.Start>0&&page.FocusLine==0?"，行號從本段起算":"");
                 }
             }else if(page.Start!=0)raw=true;
             if(raw){
@@ -176,7 +177,13 @@ namespace Workstation {
             }
         };
         d.Closed+=delegate{closed=true;timer.Stop();view.Content=null;};
-        d.ContentRendered+=delegate{if(code!=null&&atTail&&lines.Count!=0)code.ScrollIntoView(lines.Last());};
+        d.ContentRendered+=delegate{
+            int index=initial.FocusLine-initial.FirstNumber;
+            if(index>=0&&code!=null&&index<lines.Count){
+                code.SelectedIndex=index;code.ScrollIntoView(lines[index]);
+            }else if(index>=0&&plain!=null&&index<plain.LineCount)plain.ScrollToLine(index);
+            else if(code!=null&&atTail&&lines.Count!=0)code.ScrollIntoView(lines.Last());
+        };
         draw();d.ShowDialog();
     }
  }

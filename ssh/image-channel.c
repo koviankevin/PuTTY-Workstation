@@ -331,7 +331,7 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
     if (err)
         return 0;
     if (u->state == IMG_INSPECT) {
-        size_t limit = (u->op == WS_AGENT_STATUS || u->op == WS_GIT_DIFF) ?
+        size_t limit = (ws_query(u->op)) ?
             WS_FRAME_BYTES : 65536;
         if (len > limit - u->payload->len)
             stop_upload(u, "Too much status output.");
@@ -366,6 +366,13 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
 
 static void start_query(WorkspaceTransfer *u)
 {
+    static const char health[] =
+#include "ws-health.inc"
+        ;
+    if (u->op == WS_HEALTH) {
+        sshfwd_start_command(u->sc, true, health);
+        return;
+    }
     static const char agents[] =
 #include "ws-agents.inc"
         ;
@@ -382,7 +389,13 @@ static void start_query(WorkspaceTransfer *u)
             put_byte(cmd, *script);
     }
     put_byte(cmd, '\'');
-    if (u->op == WS_GIT_DIFF) {
+    if (u->op == WS_LAUNCH_CODEX)
+        put_datapl(cmd, PTRLEN_LITERAL(" codex"));
+    if (u->op == WS_LAUNCH_CLAUDE)
+        put_datapl(cmd, PTRLEN_LITERAL(" claude"));
+    if (u->op == WS_SUMMARY)
+        put_datapl(cmd, PTRLEN_LITERAL(" summary"));
+    if (u->op != WS_AGENT_STATUS) {
         put_byte(cmd, ' ');
         base64_encode_bs(BinarySink_UPCAST(cmd), ptrlen_from_asciz(u->remote), 0);
     }
@@ -397,7 +410,7 @@ static void opened(Channel *chan)
         return;
     u->state = IMG_SUBSYSTEM;
     /* Selecting an existing pane requires an explicit user action. */
-    if (u->op == WS_AGENT_STATUS || u->op == WS_GIT_DIFF) {
+    if (ws_query(u->op)) {
         start_query(u);
         return;
     }
@@ -473,7 +486,7 @@ static void response(Channel *chan, bool ok)
     }
     if (u->op == WS_INSPECT || u->op == WS_SESSIONS || u->op == WS_CAPTURE ||
         u->op == WS_PANES || u->op == WS_AI_LIST || u->op == WS_AI_CAPTURE ||
-        u->op == WS_AI_FOCUS || u->op == WS_AGENT_STATUS || u->op == WS_GIT_DIFF) {
+        u->op == WS_AI_FOCUS || ws_query(u->op)) {
         u->state = IMG_INSPECT;
         return;
     }

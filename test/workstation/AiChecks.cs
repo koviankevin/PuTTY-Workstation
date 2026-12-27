@@ -27,6 +27,79 @@ namespace Workstation {
         if(fail!=null)throw fail;
         Check(done,"open and close "+title);
     }
+    static void FeatureChecks(Workspace a,Session first,Session second){
+        var record=first.RecentAgents.First(x=>x.key=="2d86ec19");
+        var job=new AiJob{Tab=first,Epoch=first.Epoch,Record=record,Frame=new PaneSnapshot{Directory=record.cwd},Agent=record.Name};
+        SaveLink(first,job.Key,new JobLink{Name="RTL review",Group="FPGA",Accent=1,Pane="7.1700000000.2.2"});
+        links=null;
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(LinkPath)).Contains("RTL review")&&JobTitle(job)=="RTL review","encrypted binding round trip");
+        Check(Linked(second,job.Key)==null&&a.AgentResult(first,record,true).Matches("FPGA review"),"bindings scoped by host, searchable by group");
+        var found=BoundJob(job);Until(()=>found.IsCompleted,"resolve link");
+        Check(found.GetAwaiter().GetResult().Row.PaneId=="2","exact binding resolves to inactive pane");
+        PanelCheck(a,"工作綁定",()=>a.EditLink(a.w,job),d=>ChildrenOf<ComboBox>(d).Any(x=>x.Items.Count>=4)&&!first.Files.Busy);
+        PanelCheck(a,"啟動並綁定",()=>a.LaunchJob(a.w,new[]{first,second}),d=>ChildrenOf<ComboBox>(d).Count()==2);
+        PanelCheck(a,"工作摘要",()=>a.Summary(a.w,job),d=>{
+            if(!ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("修改檔案")&&x.Text.Contains("2 分 4 秒")))return false;
+            Screen(d,"summary");return true;
+        });
+        var git=Query(first,first.Epoch,Sftp.GitDiff,record.cwd);Until(()=>git.IsCompleted,"summary counts");
+        Check(ChangeCounts(ReadChanges(git.GetAwaiter().GetResult()))=="3 個檔案    +3   −1","workspace summary counts distinct paths and hunk lines");
+        SaveLink(first,job.Key,new JobLink{Pane="7.1699999999.2.2"});
+        var stale=BoundJob(job);Until(()=>stale.IsCompleted,"stale binding");
+        Check(stale.IsFaulted&&stale.Exception.GetBaseException() is IOException,"do not reuse a dead session ID");
+        SaveLink(first,job.Key,new JobLink{Direct=first});
+        Check(BoundJob(job).GetAwaiter().GetResult().Tab==first,"transient direct binding");
+        Linked(first,job.Key).Epoch--;
+        var expired=BoundJob(job);
+        Check(expired.IsFaulted&&expired.Exception.GetBaseException() is IOException,"refuse a replaced SSH connection");
+        SaveLink(first,job.Key,null);
+        foreach(bool claude in new[]{true,false}){
+            var launch=StartLinked(first,first.Epoch,claude,"/work/rtl '$(no)","test");
+            Until(()=>launch.IsCompleted,"launch explicit work");
+            var site=launch.GetAwaiter().GetResult();
+            string id=(claude?"claude.":"codex.")+"332ce138-d6bb-458c-88e4-8a8ab1fc8011";
+            Check(site.Attach=="7.1700000000.2.2"&&Linked(first,id).Pane==site.Attach,"launch and persist "+id.Split('.')[0]+" fixture");
+            SaveLink(first,id,null);
+        }
+        bool clicked=false;
+        PanelCheck(a,"遠端環境健康檢查",()=>a.Health(first),d=>{
+            if(!clicked){clicked=true;Click(d,"開始檢查");return false;}
+            if(!ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("claude")&&x.Text.Contains("找不到程式")))return false;
+            Check(ChildrenOf<TextBlock>(d).Count(x=>x.Text.Contains("·    可用"))==4,"four available tools, one missing");
+            Screen(d,"health");return true;
+        });
+        muted=true;inbox.Clear();
+        for(int i=0;i<102;i++)RecordNotice("test","",first,null);
+        Check(inbox.Count==100,"limit notice history in memory");
+        inbox.Clear();
+        Notify("工作已完成","Build Server    ·    Codex",second,"codex.bc6bd57c");
+        Notify("等待確認","資料分析    ·    Claude Code",first,"claude.4e21ef16");
+        Check(muted&&Unread==2&&a.w.Title.StartsWith("● 2")&&inbox[0].Tab==first,"DND retains source and unread count");
+        PanelCheck(a,"通知中心",()=>Stroke(first,'J',36,true,true),d=>{
+            Screen(d,"inbox");Click(d,"全部已讀");Check(Unread==0&&!a.w.Title.StartsWith("●"),"clear unread indicators");
+            Click(d,"清除已讀");Click(d,"解除勿擾");return inbox.Count==0&&!muted;
+        });
+        Check(WebAddress("file:///abc")==null&&WebAddress("http://user:password@host")==null&&
+            WebAddress("https://example.org/path?q=1").Query=="?q=1"&&WebAddress("(http://localhost:8000/)").IsLoopback,"HTTP only, no credentials, loopback detection");
+        Check(FilePick.Line("core.sv:123:2:")==123&&FilePick.Suggest("core.sv:123:2:")=="core.sv"&&FilePick.Line("demo.py#L70-L84")==70,"source file diagnostics");
+        var row=new byte[28].Concat(Encoding.Unicode.GetBytes("File \"/work/a b.py\", line 24, in run")).ToArray();row[3]=10;
+        Check(FilePick.Decode(row).Name=="/work/a b.py:24","Python traceback preserves spaces and line");
+        Check(InsertPaths(new[]{"/a","/x/it's $(here)"})=="/a '/x/it'\\''s $(here)'","shell quoted path insertion");
+        first.Target.SelectionMenu=true;
+        a.Floating(first,first.Epoch,"src/core.sv:12");
+        Check(a.popup!=null&&a.popup.IsOpen&&a.popup.Items.Count==3,"selection menu offers copy, find and preview");
+        a.popup.IsOpen=false;first.Target.SelectionMenu=false;Pump(100);
+        var paths=new[]{Path.GetFullPath("sample.txt")};
+        File.WriteAllText(paths[0],"first\n"+String.Concat(Enumerable.Repeat(new string('A',99)+"\n",3200))+"target\n");
+        var targets=DropTargets("/tmp",paths);
+        var transfer=a.DropTransfer(first,first.Epoch,paths,targets,true);Until(()=>transfer.IsCompleted,"terminal drop via SFTP");transfer.GetAwaiter().GetResult();
+        Check(targets.Single()=="/tmp/sample.txt"&&!first.Files.Busy,"SFTP drop and path insertion");
+        var page=TextSlice.Locate(first,targets[0],(ulong)new FileInfo(paths[0]).Length,3202);
+        Check(page.Start>0&&page.Text.Split('\n')[page.FocusLine-page.FirstNumber]=="target","multi-page line location");
+        bool blocked=false;
+        try{DropTargets("/tmp",new[]{@"\\host\share\abc"});}catch(IOException){blocked=true;}
+        Check(blocked,"reject network drag source");
+    }
     static void OfficialChecks(Workspace a,Workspace b,Session first,Session second){
         bool rejected=false;
         try{ReadChanges(Encoding.UTF8.GetBytes("{\"root\":\"/work\",\"files\":[{\"kind\":\"A\",\"area\":\"work\",\"name\":\"../secret\"}]}"));}catch(InvalidDataException){rejected=true;}

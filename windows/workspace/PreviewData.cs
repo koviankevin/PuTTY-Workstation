@@ -10,6 +10,21 @@ namespace Workstation {
  internal sealed class TextSlice {
     internal long Start,End,Size;
     internal string Text;
+    internal int FirstNumber=1,FocusLine;
+    internal static TextSlice Locate(Session t,string path,ulong length,int target){
+        long edge=0;int first=1;
+        while(edge<8*1024*1024){
+            var page=Read(t,path,length,Slice.Next,edge);
+            int breaks=page.Text.Count(c=>c=='\n');
+            int last=first+breaks-(page.Text.EndsWith("\n",StringComparison.Ordinal)?1:0);
+            if(target>=first&&target<=last){
+                page.FirstNumber=first;page.FocusLine=target;return page;
+            }
+            if(page.End<=edge||page.End>=page.Size)throw new IOException("指定行號超過檔案範圍。");
+            first+=breaks;edge=page.End;
+        }
+        throw new IOException("行號定位最多讀取開頭 8 MiB。");
+    }
     internal bool Limited;
     internal const int Block=256*1024;
     const int TailLimit=8*Block;

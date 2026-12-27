@@ -26,8 +26,11 @@ add_library(sftpcommon OBJECT sftpcommon.c)
 
 # Embed the two fixed SSH queries at build time. Client-provided data
 # is passed as a separate encoded argument, never as Python or shell text.
-foreach(query IN ITEMS agents diff)
+foreach(query IN ITEMS agents diff health)
   set(src "${CMAKE_CURRENT_SOURCE_DIR}/ws-${query}.py")
+  if(query STREQUAL "health")
+    set(src "${CMAKE_CURRENT_SOURCE_DIR}/ws-health.sh")
+  endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${src}")
   file(READ "${src}" script)
   string(REPLACE "\\" "\\\\" script "${script}")

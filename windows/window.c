@@ -20,6 +20,10 @@
 #include "putty-rc.h"
 #include "security-api.h"
 #include "win-gui-seat.h"
+#ifdef PUTTY_WORKSTATION
+#include <shellapi.h>
+#include <wctype.h>
+#endif
 #include "tree234.h"
 
 #ifdef NO_MULTIMON
@@ -819,6 +823,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
 #ifdef PUTTY_WORKSTATION
     if (workstation_tab) {
         workstation_files_init(wgs);
+        DragAcceptFiles(wgs->term_hwnd, true);
         /* The owner will display this window inside its selected tab. */
         ShowWindow(wgs->term_hwnd, SW_HIDE);
     } else
@@ -2239,6 +2244,36 @@ static void wm_size_resize_term(WinGuiSeat *wgs, LPARAM lParam)
     conf_set_int(wgs->conf, CONF_width, w);
 }
 
+#ifdef PUTTY_WORKSTATION
+static void work_pick(WinGuiSeat *wgs, unsigned kind, strbuf *data)
+{
+    if (wgs->ws_pick)
+        strbuf_free(wgs->ws_pick);
+    wgs->ws_pick_kind = kind;
+    wgs->ws_pick = data;
+    SetTimer(wgs->term_hwnd, 0x5453, 15000, NULL);
+    PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                kind, (LPARAM)wgs->term_hwnd);
+}
+
+static bool work_url_at(WinGuiSeat *wgs, int y, int columns, size_t hit)
+{
+    strbuf_clear(wgs->ws_history);
+    term_copy_row(wgs->term, y, columns, WS_HISTORY_CLIP);
+    const wchar_t *s = (const wchar_t *)wgs->ws_history->u;
+    size_t len = wgs->ws_history->len / sizeof(wchar_t);
+    if (!hit || hit > len || !s[hit-1] || iswspace(s[hit-1]))
+        return false;
+    size_t p = hit-1;
+    while (p && !iswspace(s[p-1]))
+        p--;
+    while (p < hit && wcschr(L"(<[\"'", s[p]))
+        p++;
+    return (len-p >= 7 && !_wcsnicmp(s+p, L"http://", 7)) ||
+           (len-p >= 8 && !_wcsnicmp(s+p, L"https://", 8));
+}
+#endif
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                                 WPARAM wParam, LPARAM lParam)
 {
@@ -2250,6 +2285,33 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_CREATE:
         break;
 #ifdef PUTTY_WORKSTATION
+      case WM_DROPFILES: {
+        HDROP drop = (HDROP)wParam;
+        if (wgs && workstation_tab && IsWindowEnabled(hwnd) &&
+            (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
+            UINT count = DragQueryFileW(drop, 0xFFFFFFFF, NULL, 0);
+            strbuf *files = strbuf_new_nm();
+            bool valid = count > 0 && count <= 32;
+            for (UINT i = 0; valid && i < count; i++) {
+                UINT len = DragQueryFileW(drop, i, NULL, 0);
+                if (!len || len > 4096 || files->len + (len+1)*2 > 65536) {
+                    valid = false;
+                    break;
+                }
+                wchar_t *path = snewn(len+1, wchar_t);
+                valid = DragQueryFileW(drop, i, path, len+1) == len;
+                if (valid)
+                    put_data(files, path, (len+1)*sizeof(wchar_t));
+                sfree(path);
+            }
+            if (valid)
+                work_pick(wgs, 9, files);
+            else
+                strbuf_free(files);
+        }
+        DragFinish(drop);
+        return 0;
+      }
       case WM_TIMER:
         if (workstation_tab && wParam == 0x5451) {
             KillTimer(hwnd, wParam);
@@ -2721,19 +2783,24 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                     PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_ACTIVE,
                                 0, (LPARAM)hwnd);
                     wgs->ws_picking = false;
-                    if ((wParam & (MK_CONTROL | MK_SHIFT)) == (MK_CONTROL | MK_SHIFT) &&
+                    if ((wParam & MK_CONTROL) &&
                         !is_alt_pressed() && !wgs->ws_history) {
                         Terminal *term = wgs->term;
                         int x = TO_CHR_X(X_POS(lParam)), y = TO_CHR_Y(Y_POS(lParam));
                         if (x < 0 || x >= term->cols || y < 0 || y >= term->rows)
                             return 0;
-                        wgs->ws_picking = true;
-                        SetCapture(hwnd);
                         wgs->ws_history = strbuf_new_nm();
                         term_copy_row(term, y, x + 1, WS_HISTORY_CLIP);
                         size_t n = wgs->ws_history->len / sizeof(wchar_t);
                         if (n && ((wchar_t *)wgs->ws_history->u)[n - 1] == 0)
                             n--;
+                        if (!(wParam & MK_SHIFT) && !work_url_at(wgs, y, term->cols, n)) {
+                            strbuf_free(wgs->ws_history);
+                            wgs->ws_history = NULL;
+                            goto plain_left;
+                        }
+                        wgs->ws_picking = true;
+                        SetCapture(hwnd);
                         strbuf_clear(wgs->ws_history);
                         put_uint32(wgs->ws_history, n);
                         put_uint32(wgs->ws_history, x);
@@ -2743,15 +2810,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         put_uint32(wgs->ws_history, term->disptop != 0);
                         put_stringz(wgs->ws_history, term->workstation_cwd);
                         term_copy_row(term, y, term->cols, WS_HISTORY_CLIP);
-                        if (wgs->ws_pick)
-                            strbuf_free(wgs->ws_pick);
-                        wgs->ws_pick = wgs->ws_history;
+                        work_pick(wgs, (wParam & MK_SHIFT) ? 7 : 8, wgs->ws_history);
                         wgs->ws_history = NULL;
-                        SetTimer(hwnd, 0x5453, 15000, NULL);
-                        PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_EVENT, 7, (LPARAM)hwnd);
                         return 0;
                     }
                 }
+              plain_left:
 #endif
                 button = MBT_LEFT;
                 wParam |= MK_LBUTTON;
@@ -2842,12 +2906,28 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                       is_alt_pressed());
                 SetCapture(hwnd);
             } else {
+#ifdef PUTTY_WORKSTATION
+                bool offer = workstation_tab && button == MBT_LEFT &&
+                    wgs->term->selstate == DRAGGING && !wgs->ws_history &&
+                    GetEnvironmentVariableA("PW_SELECT", NULL, 0);
+#endif
                 term_mouse(wgs->term, button, translate_button(wgs, button),
                            MA_RELEASE, TO_CHR_X(X_POS(lParam)),
                            TO_CHR_Y(Y_POS(lParam)), wParam & MK_SHIFT,
                            wParam & MK_CONTROL, is_alt_pressed());
                 if (!(wParam & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON)))
                     ReleaseCapture();
+#ifdef PUTTY_WORKSTATION
+                if (offer && wgs->term->selstate == SELECTED) {
+                    wgs->ws_history = strbuf_new_nm();
+                    term_copy_selected(wgs->term, WS_HISTORY_CLIP);
+                    if (wgs->ws_history->len && wgs->ws_history->len <= 8192)
+                        work_pick(wgs, 10, wgs->ws_history);
+                    else
+                        strbuf_free(wgs->ws_history);
+                    wgs->ws_history = NULL;
+                }
+#endif
             }
         }
         return 0;
@@ -4620,7 +4700,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             if (cycle || (shift_state == 3 &&
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
                            wParam == 'D' || wParam == 'B' || wParam == 'F' ||
-                           wParam == 'P' ||
+                           wParam == 'P' || wParam == 'J' ||
                            (wParam == VK_SPACE &&
                             !GetEnvironmentVariableA("PW_PASS_SPACE", NULL, 0)) ||
                            (wParam >= '1' && wParam <= '6'))) ||

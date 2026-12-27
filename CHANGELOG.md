@@ -2,6 +2,15 @@
 
 基於 PuTTY 0.85 的非官方 Windows 版本。每個標籤對應一份原始碼。0.2.0 至 0.4.0 的提交依保留的原始碼封存檔補建，提交時間是整理紀錄的時間。
 
+## v1.5.0 · 2026-12-27
+
+- AI 工作台新增「啟動並綁定」與「綁定與名稱」。Codex 和 Claude Code 可指定 tmux 窗格或分頁，雙擊切換。支援工作別名、分類、顏色與快速搜尋。
+- 工作摘要顯示工具可提供的狀態、時間和活動類型。另行確認後可統計 Git 工作區檔案與增刪行數。
+- Ctrl + Shift + J 開啟通知中心，提供來源跳轉、未讀數與勿擾。日常操作仍保留整個終端畫面。
+- Ctrl + 左鍵開啟網址，localhost 可確認後建立 SSH 轉送。Ctrl + Shift + 左鍵可定位程式碼行號。拖入終端可用 SFTP 上傳並填入路徑，選字浮動選單預設關閉。
+- 遠端環境健康檢查可查看 Python 3、Git、tmux、Codex 和 Claude Code 的可用情形。
+- 已測 Windows 11、Ubuntu tmux 和隔離的真實 Codex 空工作。Claude Code 與模型執行中的狀態使用模擬資料。實體拖曳、瀏覽器啟動、桌面通知與 Windows 系統剪貼簿仍待實機確認。詳見 [Windows 測試紀錄](WINDOWS-QA.md)。
+
 ## v1.4.0 · 2026-12-27
 
 - Ctrl + Shift + P → AI 工作台。透過遠端 Python 3 查詢共用 Codex App Server 和 Claude Code CLI 的工作狀態。預設不讀取終端畫面。保留需另行確認的窗格預覽模式。

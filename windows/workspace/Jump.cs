@@ -47,8 +47,10 @@ namespace Workstation {
         }
         yield return new JumpResult{Type="工具",Title="AI 工作台",Detail="Codex · Claude Code",Run=AiPanel};
         yield return new JumpResult{Type="工具",Title="待處理工作",Detail="核准 · 回答 · 異常",Run=()=>AgentPanel(true,null)};
+        yield return new JumpResult{Type="工具",Title="通知中心",Detail="Ctrl + Shift + J",Run=Notifications};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="遠端環境健康檢查",Detail=current.Target.Endpoint,Keywords="health",Run=()=>{if(active==current)Health(current);}};
         yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>Changes(w,current,current.Files.Directory)};
         yield return new JumpResult{Type="工具",Title="tmux 工作台",Detail="所有主機",Run=TmuxPanel};
         yield return new JumpResult{Type="工具",Title="SFTP 檔案總管",Detail=current.Target.Endpoint,
@@ -58,6 +60,8 @@ namespace Workstation {
     JumpResult AgentResult(Session t,AgentRecord item,bool recent){
         int epoch=t.Epoch;
         string label=workLabels[(int)item.State];
+        var link=Linked(t,item.Identity);
+        if(link!=null)label+="    "+link.Name+"    "+link.Group;
         return new JumpResult{Type="AI",Title=item.Name+"    ·    "+label+"    "+item.cwd,
             Detail=Tag(t.Target)+"    ·    "+item.ShortId+(recent?"    ·    上次查詢":""),
             Keywords=item.key+" "+t.Target.Endpoint+(NeedsAction(item.State)?" 待處理":""),

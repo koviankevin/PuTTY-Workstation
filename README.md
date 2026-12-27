@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.4.0 · Windows x64 正式版
+# PuTTY Workstation 1.5.0 · Windows x64 正式版
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.4.0/PuTTY-Workstation-1.4.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.5.0/PuTTY-Workstation-1.5.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 請先登入有權讀取此儲存庫的 GitHub 帳號。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
@@ -21,6 +21,13 @@
 - 換連線用 Ctrl + Tab。按 Ctrl + Shift + B 可以叫出分頁、工具列、連線欄與狀態列，再按一次收起。分割時保留兩邊的主機名稱。
 - **Shift + ←** 預設傳出 `ESC [ 1 ; 2 D`，遠端切到應用程式游標模式時仍會保留 Shift。若舊工具需要傳統行為，在「進階設定 → 指令與快捷鍵 → Shift／Ctrl／Alt ＋ 方向鍵」選「PuTTY 傳統模式」，儲存並重新連線。遠端程式和 tmux 仍可自訂按鍵。參考 [PuTTY Keyboard 設定](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-sharrow)。
 
+## 智慧終端機
+
+- **Ctrl + 左鍵** 點同一行的 HTTP 或 HTTPS 網址。核對完整網址後才會開啟預設瀏覽器。遇到 localhost 或 127.0.0.1，確認後會使用同一 SSH 分頁建立或沿用相同埠的 IPv4 本機轉送。埠已被占用或規則不符時，改用「連接埠轉送」。轉送會持續到手動關閉或斷線。
+- **Ctrl + Shift + 左鍵** 點 `src/core.sv:123:4`、`main.py#L27` 或 Python 的 `File "demo.py", line 8`。可定位 UTF-8 文字行號，最多從檔頭掃描 8 MiB。目錄不確定時會先請你確認路徑。
+- **拖入檔案** 把 1 至 32 個本機一般檔拖至終端，確認主機、分頁與遠端絕對目錄。透過 SFTP 建新檔，不覆寫。全部成功後可填入經 POSIX shell 引號處理的路徑，不送出 Enter。若目標是其他應用程式，可取消勾選填入路徑。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
+- **選字浮動選單** 預設關閉。可在「進階設定 → 指令與快捷鍵」勾選，儲存後重新連線。PuTTY 本機完成短文字拖選時，可複製、搜尋或預覽檔案與連結。tmux 接收的選取動作仍由 tmux 處理。
+
 ## 快速搜尋
 
 按 **Ctrl + Shift + Space** 搜尋本程式各視窗的分頁、站台、工具、已連線站台的常用指令和目錄書籤，以及上次取得的 AI 狀態。輸入多個關鍵字可縮小範圍。用 ↑ ↓ 選擇，Enter 開啟，Esc 關閉。指令要先確認才會填入，不會自動按 Enter。選「查詢遠端」並確認後，可透過 SSH 加入 tmux 工作階段和更新 AI 清單。
@@ -37,10 +44,30 @@
 
 需要 Linux 主機允許 SSH 命令通道，且非互動登入的 PATH 可找到 Python 3（測試使用 3.8）及要查詢的 CLI。無需額外開啟 TCP 連接埠。已連線的帳號可能還有其他工作，請只查詢允許檢視的主機。
 
-- [Codex App Server](https://learn.chatgpt.com/docs/app-server) 透過 `codex app-server proxy` 查詢同一帳號預設共用伺服器已載入的工作、狀態和最近一輪的結果。只執行讀取請求，不啟動或接管工作。未連上共用伺服器的獨立 CLI、自訂端點或已卸載的工作可能不在清單中。若無法取得最近一輪結果，閒置不代表完成。
+- [Codex App Server](https://learn.chatgpt.com/docs/app-server) 透過 `codex app-server proxy` 查詢同一帳號預設共用伺服器已載入的工作、狀態和最近一輪的結果。自動更新清單只執行讀取請求。未連上共用伺服器的獨立 CLI、自訂端點或已卸載的工作可能不在清單中。若無法取得最近一輪結果，閒置不代表完成。
 - [Claude Code](https://code.claude.com/docs/en/agent-view) 透過 `claude agents --json --all` 查詢。互動工作可提供忙碌、等待或閒置，背景工作另有完成、失敗和停止等結果。等待回答也包含需處理的對話框。
-- 每個連線每套工具最多列出 32 項。只回傳工具名、工作代號、狀態、目錄與查詢是否成功。工作清單暫存在本次連線的記憶體。選取一項可開啟個別通知，關閉面板後仍會查詢該站台，連續三次找不到工作或斷線即停止。輪詢可能錯過短暫狀態。
+- 每個連線每套工具最多列出 32 項。只回傳工具名、工作代號、狀態、目錄、可用的建立時間、等待原因及查詢是否成功。工作清單暫存在本次連線的記憶體。選取一項可開啟個別通知，關閉面板後仍會查詢該站台，連續三次找不到工作或斷線即停止。輪詢可能錯過短暫狀態。
 - 工作代號和 tmux 窗格不一定能一對一配對。選「尋找窗格」查看該連線的候選工作，或選「窗格模式」查看所有連線。會另行詢問是否讀取終端。工具版本太舊、官方介面不可用時也可用這個方式。
+
+### 綁定與工作摘要
+
+- **既有工作** 選「綁定與名稱」，挑選同一 SSH 帳號的分頁或 tmux 窗格。可輸入名稱與分類並挑選顏色，快速搜尋也能用這些名稱和分類。雙擊或按 Enter 可切換到已指定的目標。沒有綁定時可選「尋找窗格」。程式不會只憑相同目錄配對。
+- **新工作** 選「啟動並綁定」，指定主機、工具與信任的專案目錄，再按「建立工作」。會在遠端建立獨立的 tmux 工作階段，另開 SSH 分頁接回。Claude Code 需支援 `--session-id`。Codex 需支援共用 App Server、proxy、建立與命名工作及 `resume --remote unix://`。程式會用自動產生的短名儲存遠端空工作，本機別名留在 Windows。若中途斷線，先查看遠端清單，避免重複建立。
+- **重連** 有填登入帳號時，以站台端點及工具的工作代號記住 tmux 目標。切換時重新比對工作階段編號、建立時間、視窗和窗格編號，無法匹配就停止。此檢查無法判定同一窗格中的程式是否已被手動替換。直接綁定分頁只在這次連線有效，帳號留空時所有綁定也只保留到斷線。名稱與持久綁定用 Windows DPAPI 以目前使用者身分加密，保存在本機 `jobs.dat`，最多 500 項。
+- **摘要** 顯示狀態、目錄和工具提供的時間。確認後，Codex 可額外查詢最近一輪的活動類型、項目數及耗時，Claude Code 顯示可用的等待原因。遠端腳本只回傳活動種類與統計，不帶對話、命令內文或模型推理內容。資料缺少時會標示未提供。
+- **統計工作區變更** 另行確認才會讀取 Git 差異。顯示分支、檔案數和增刪行數，可能包含其他工作或人員的修改。未追蹤檔案只計檔數。內容受限時數字可能不完整。
+
+![工作摘要範例](screenshots/summary.png)
+
+### 通知中心與環境檢查
+
+按 **Ctrl + Shift + J** 開啟通知中心。標題列顯示未讀數。通知來自你已開啟的工作監看或響鈴提醒，跨視窗共用本次使用期間最近 100 筆。可開啟勿擾、全部已讀或清除已讀。勿擾只暫停彈窗。雙擊可開啟來源分頁或重新查詢對應的官方工作，來源斷線後不會誤跳至重連的分頁。
+
+![通知中心範例](screenshots/inbox.png)
+
+按 **Ctrl + Shift + P → 遠端環境健康檢查 → 開始檢查**。經現有 SSH 連線查看非互動 PATH 中的 Python 3、Git、tmux、Codex 和 Claude Code。檢查版本、tmux 工作階段和部分 CLI 選項，缺少 `timeout` 時只確認能否找到程式。這項檢查不安裝套件、不讀對話，也不驗證登入或共用伺服器是否可連線。
+
+![遠端環境健康檢查範例](screenshots/health.png)
 
 ### 窗格模式
 
@@ -76,13 +103,13 @@
 
 ### Claude Code 和 Codex 提醒
 
-在 tmux 工作台點選工作階段後按「開啟通知」，也可以從常用操作選「本分頁完成與等待通知」。遠端程式仍由你自行啟動。前者約每 5 秒以 SSH 讀取一次作用中窗格，後者讀取該分頁的終端文字。檔案傳輸時會延後，關閉面板後繼續，工作台鎖定時暫停，斷線後停止。可個別關閉或在 tmux 工作台按「停止所有通知」。
+在 tmux 工作台點選工作階段後按「開啟通知」，也可以從常用操作選「分割、搜尋與其他工具 → 本分頁完成與等待通知」。遠端程式仍由你自行啟動。前者約每 5 秒以 SSH 讀取一次作用中窗格，後者讀取該分頁的終端文字。檔案傳輸時會延後，關閉面板後繼續，工作台鎖定時暫停，斷線後停止。可個別關閉或在 tmux 工作台按「停止所有通知」。
 
 程式用目前指令名稱、畫面標題、確認提示、忙碌狀態和輸出變化推測是否需要回應。通知只帶狀態、站台名稱及可辨識的工作階段編號與工具名稱。未連接 AI 服務 API，不會自動批准操作。不同語言、介面、分割窗格和長時間安靜的工作都可能造成漏報或誤報。需要確切的指令結束訊號時可使用下方的響鈴功能。
 
 ### 從 ls 或工具輸出預覽檔案
 
-按住 **Ctrl + Shift 再用左鍵點檔名**。可預覽圖片、PDF、程式碼、UTF-8 文字、CSV、TSV、Markdown 和資料夾。可辨認同一行內帶引號的空格檔名。選取 `Read(src/main.py:42)` 或含行號的檔案參照時，會先提供可編輯的路徑。
+按住 **Ctrl + Shift 再用左鍵點檔名**。可預覽圖片、PDF、程式碼、UTF-8 文字、CSV、TSV、Markdown 和資料夾。可辨認同一行內帶引號的空格檔名。也支援 `Read(src/main.py:42)` 等檔案參照。
 
 - 在工作台啟動或接回的 tmux 中，依目前的窗格座標和 `pane_current_path` 解析相對路徑。點選絕對路徑或符合單一目錄時可直接預覽。只在主動點擊後讀檔，不會執行輸出中的指令。
 - 手動進入 tmux、捲動記錄、切換目錄、`ls 子目錄`、非標準狀態列與巢狀 SSH 都可能讓畫面對應到不同路徑。程式無法確認時，請核對目錄。可用的提示包括 tmux、shell 的 OSC 7 以及 SFTP 目前目錄。也可按 Ctrl + Shift + P → 預覽檔案，自行填入遠端路徑。
@@ -161,7 +188,7 @@
 
 ## Linux 圖形視窗
 
-按 Ctrl + Shift + P 選「Linux 圖形視窗」，確認後在獨立的 WSL Ubuntu 視窗以 [OpenSSH -X](https://man.openbsd.org/ssh.1) 重新連線。核對主機指紋、登入，再輸入 `gvim` 或其他 X11 程式名稱。畫面經 [WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps) 顯示，不用另開 Xming。
+按 Ctrl + Shift + P 選「分割、搜尋與其他工具 → Linux 圖形視窗」，確認後在獨立的 WSL Ubuntu 視窗以 [OpenSSH -X](https://man.openbsd.org/ssh.1) 重新連線。核對主機指紋、登入，再輸入 `gvim` 或其他 X11 程式名稱。畫面經 [WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps) 顯示，不用另開 Xming。
 
 需要名為 Ubuntu 的 WSL 發行版、WSLg、OpenSSH、xauth 和允許 X11 轉送的遠端環境。使用 WSL 自己的設定、金鑰與主機信任紀錄。帳號留白時由 OpenSSH 決定登入名稱。工作台鎖定不會遮蓋這些獨立視窗。只對受信任的主機啟用。此入口停用代理程式轉送，使用受限的 X11 模式，部分 EDA 或 3D 程式可能不相容。
 
@@ -203,6 +230,8 @@
 |---|---|
 | Ctrl + Tab ／ Ctrl + Shift + Tab | 下一個或上一個連線分頁 |
 | Ctrl + Shift + P | 常用操作選單 |
+| Ctrl + Shift + J | 通知中心 |
+| Ctrl + 左鍵 | 確認後開啟 HTTP 或 HTTPS 網址 |
 | Ctrl + Shift + Space | 快速搜尋，可在站台設定保留給遠端 |
 | F8 | 僅在 AI 工作台選取下一項待處理工作 |
 | Ctrl + Shift + B | 展開或收起管理介面 |

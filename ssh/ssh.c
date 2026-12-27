@@ -1383,9 +1383,9 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
                  op == WS_MKDIR || op == WS_CLEAN || op == WS_INSPECT ||
                  op == WS_SESSIONS || op == WS_CAPTURE || op == WS_PANES ||
                  op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS ||
-                 op == WS_AGENT_STATUS || op == WS_GIT_DIFF) ||
+                 ws_query(op)) ||
         ((op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS ||
-          op == WS_AGENT_STATUS || op == WS_GIT_DIFF) && body.len) ||
+          ws_query(op)) && body.len) ||
         !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||

@@ -147,6 +147,8 @@ try:
             if pictures:assert b"select-pane -t '$7:@2.%2'" in four.commands[0]
             assert any(b"ws-agents-v1" in q for q in one.queries) and any(b"ws-diff-v1" in q for q in one.queries)
             assert any(b"ws-agents-v1" in q for q in two.queries)
+            assert any(q.startswith(b'# pw-health-v1') for q in one.queries)
+            assert '/tmp/sample.txt' in one.files and one.files['/tmp/sample.txt'].data.startswith(b'first')
             print("PASS embedded AI and Git queries match checked-in Python and path argument")
             assert any(b"select-pane -t '$7:@2.%2'" in q for q in one.queries)
             assert any(b"capture-pane -p -t '$8:@4.%3'" in q for q in one.queries)
@@ -174,7 +176,7 @@ try:
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
             extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
-            assert one.received==b'\x1b[1;2Dae' + b'pwd'+extra and two.received==b'\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
+            assert one.received==b'\x1b[1;2Da/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'

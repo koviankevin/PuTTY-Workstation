@@ -12,6 +12,8 @@ namespace Workstation {
 #pragma warning disable 0649 // Fields populated by DataContractJsonSerializer
  [DataContract] internal sealed class AgentRecord {
     [DataMember] public string key,tool,cwd,state;
+    [DataMember] public long since;
+    [DataMember] public string reason;
     public string Identity {get{return tool+"."+key;}}
     public string Name {get{return tool=="codex"?"Codex":"Claude Code";}}
     public string Origin {get{return tool=="codex"?"Codex App Server":"Claude Code CLI";}}
@@ -43,7 +45,7 @@ namespace Workstation {
             }
             return "回報來源    "+Origin+"\r\n工作代號    "+key+"\r\n工作目錄    "+
                 (String.IsNullOrEmpty(cwd)?"未提供":cwd)+"\r\n\r\n"+hint+
-                "\r\n\r\n此模式只顯示工作資訊。需要查看終端輸出時，請選「尋找窗格」。";
+                "\r\n\r\n可選「綁定與名稱」指定窗格或分頁，雙擊工作即可切換。";
         }
     }
  }
@@ -111,13 +113,13 @@ namespace Workstation {
             watch.Due=DateTime.UtcNow.AddSeconds(5);
             if(item==null){
                 if(++watch.Failures>=3){
-                    t.Watches.Remove(watch);Notify("已停止監看，工作狀態無法取得",t.Target.Name);
+                    t.Watches.Remove(watch);Notify("已停止監看，工作狀態無法取得",t.Target.Name,t);
                 }
                 continue;
             }
             watch.Failures=0;
             var message=AgentTransition(watch,item.State);
-            if(message!=null)Notify(message,t.Target.Name+"    ·    "+item.Name+"    ·    "+item.ShortId);
+            if(message!=null)Notify(message,t.Target.Name+"    ·    "+item.Name+"    ·    "+item.ShortId,t,item.Identity);
         }
     }
  }

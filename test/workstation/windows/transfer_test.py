@@ -33,7 +33,7 @@ class Fixture(p.ServerInterface):
             if getattr(self,'agent',False):
                 shell.sendall(b'Claude Code   |   Workspace\r\n> ')
             if getattr(self,'pick',False):
-                shell.sendall(b'\x1b[5;1Hpreview.png   notes.txt\r\n')
+                shell.sendall(b'\x1b[5;1Hpreview.png   notes.txt\r\nhttp://localhost:8080/log\r\n')
             while t.is_active():
                 b=shell.recv(4096)
                 if not b:break
@@ -52,6 +52,17 @@ class Fixture(p.ServerInterface):
         return True
     def check_channel_shell_request(self,c):self.ready.set();return True
     def check_channel_exec_request(self,c,command):
+        if command.startswith(b'# pw-health-v1'):
+            src=ROOT/'ssh/ws-health.sh'
+            if not src.exists():src=ROOT/'source/ssh/ws-health.sh'
+            assert command.decode().rstrip()==src.read_text(encoding='utf-8').rstrip()
+            self.queries.append(command)
+            def health():
+                time.sleep(.06)
+                c.sendall(b"PW1\npython3|ok|Python 3.12.3\ngit|ok|git version 2.43.0\ntmux|ok|tmux 3.4\ncodex|ok|codex-cli\nclaude|missing|\n")
+                c.send_exit_status(0);c.shutdown_write();c.close()
+            threading.Thread(target=health,daemon=True).start()
+            return True
         if command.startswith(b"python3 -I -c '# ws-"):
             import shlex, json
             parts=shlex.split(command.decode())
@@ -61,7 +72,15 @@ class Fixture(p.ServerInterface):
             if not src.exists():src=ROOT/'source'/'ssh'/name
             assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
             self.queries.append(command)
-            if name=='ws-agents.py':
+            if name=='ws-agents.py' and len(parts)==6:
+                arg=base64.b64decode(parts[5],validate=True)
+                if parts[4]=='summary':
+                    assert arg==b'2d86ec19'
+                    data=dict(activity='fileChange',count=6,duration=124000)
+                else:
+                    assert parts[4] in ('codex','claude') and arg==b"/work/rtl '$(no)"
+                    data=dict(key='332ce138-d6bb-458c-88e4-8a8ab1fc8011',pane='7.1700000000.2.2')
+            elif name=='ws-agents.py':
                 assert len(parts)==4
                 if getattr(self,'agent',False):
                     jobs=[dict(tool='claude',key='5af9cdd0',cwd='/work/testbench',state='input'),
@@ -88,7 +107,7 @@ class Fixture(p.ServerInterface):
             def answer():
                 time.sleep(.08)
                 if command.startswith(b'tmux list-panes ') and b'#{pane_dead}' in command:
-                    self.scans=getattr(self,'scans',0)+1
+                    self.scans=getattr(self,'scans',0)
                     if getattr(self,'agent',False):
                         answer=b'$7|1700000000|@2|%1|1|1|0|1|codex|simulation|tests|worker\n'
                     else:
@@ -105,6 +124,7 @@ class Fixture(p.ServerInterface):
                     elif b"$7:@2.%2" in command:
                         answer=('$7|1700000000|%2|claude|/work/demo\nClaude Code\n\n❯ Review the timing report and update the simulation.\n\n● Read(core.sv)\n● Read(stats.csv)\n\n  The setup checks passed on both paths.\n  I can update the testbench and rerun the checks.\n\n  Do you want to proceed?\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm · Esc to cancel\n').encode()
                     elif b"$8:@4.%3" in command:
+                        self.scans+=1
                         answer=b'$8|1700000001|%3|node|/work/timing\nOpenAI Codex\n'+(b'Working (esc to interrupt)\n' if self.scans==1 else 'Report ready\n› '.encode())
                     else:answer=b''
                 elif command.startswith(b'tmux list-sessions '):
@@ -191,7 +211,7 @@ class Store(p.SFTPServerInterface):
             f=File(path,self.owner)
             if path!='./reports/build.log':f.data=self.owner.reports[path.split('/')[-1]]
             return f
-        if path.startswith('./'):
+        if path.startswith('./') or path=='/tmp/sample.txt':
             if flags&os.O_WRONLY:
                 assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT
                 if path in self.owner.files:return p.SFTP_PERMISSION_DENIED

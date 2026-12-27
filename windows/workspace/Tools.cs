@@ -35,6 +35,7 @@ namespace Workstation {
         if(system==IntPtr.Zero)return;
         AppendMenu(system,0x800,UIntPtr.Zero,null);
         AppendMenu(system,0,new UIntPtr(ManagementCommand),"工作台選單    Ctrl+Shift+P");
+        AppendMenu(system,0,new UIntPtr(0x6A10),"通知中心    Ctrl+Shift+J");
     }
     ContextMenu popup;
     void ShowPopup(ContextMenu menu,Session t){
@@ -64,15 +65,14 @@ namespace Workstation {
         Menu(menu,t.Target.PassSpace?"快速搜尋…":"快速搜尋    Ctrl+Shift+Space",QuickJump);
         Menu(menu,"AI 工作台    Codex · Claude Code",AiPanel);
         Menu(menu,"待處理工作…",()=>AgentPanel(true,null));
+        Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
+        Menu(menu,"遠端環境健康檢查…",()=>Health(t));
         Menu(menu,"Git Diff    變更檢視",()=>Changes(w,t,t.Files.Directory));
         Menu(menu,"tmux 工作台    所有主機",TmuxPanel);
-        Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.Files.Open?"關閉 SFTP":"SFTP 檔案總管",()=>{if(t==active)ToggleFiles(!t.Files.Open);});
         Menu(menu,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
         Menu(menu,"連接埠轉送    Port forwarding",()=>Tunnels(t));
-        Menu(menu,"Linux 圖形視窗    WSLg",()=>LinuxGui(t));
-        Menu(menu,"搜尋終端    Ctrl+Shift+F",()=>SearchOutput(t));
-        Menu(menu,"分割、tmux 與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
+        Menu(menu,"分割、搜尋與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
         Menu(menu,"視窗與工作區…",()=>w.Dispatcher.BeginInvoke(new Action(delegate{if(!locked&&active==t)ShowPopup(Options(null),t);})));
         menu.Items.Add(new Separator());
         Menu(menu,"工作台設定…",Preferences);
@@ -92,6 +92,7 @@ namespace Workstation {
         Menu(menu,"tmux 工作階段…",()=>Inspect(t,true));
         Menu(menu,"主機資源監控…",()=>Inspect(t,false));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
+        Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
         var lines=t.Target.Snippets.Split('\n');
         for(int i=0;i<lines.Length;i++)if(lines[i].Length!=0){
@@ -122,17 +123,18 @@ namespace Workstation {
     }
     void TabEvent(Session t,int kind){
         if(kind==1||kind==2){
-            t.Epoch++;t.RecentAgents=new AgentRecord[0];t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
+            ForgetTransient(t);t.Epoch++;t.RecentAgents=new AgentRecord[0];t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             if(kind==2){t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
-            if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint);
+            if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
         }else if(kind==4&&t==active&&!locked)Picture(t);
-        else if(kind==7&&t==active&&!locked&&w.IsEnabled)PickedFile(t);
+        else if(kind>=7&&kind<=10&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6)LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
     }
-    static void Notify(string title,string text){
+    static void Notify(string title,string text,Session source=null,string key=null){
+        RecordNotice(title,text,source,key);if(muted||locked)return;
         try{
             var icon=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PuTTY Workstation",Visible=true};
             icon.ShowBalloonTip(6500,title,text,System.Windows.Forms.ToolTipIcon.Info);
@@ -155,7 +157,7 @@ namespace Workstation {
         try{await ReadTool(t,Sftp.Paste,line);if(t==active)Slot(t).Refocus();}
         catch(Exception ex){Warn(ex.Message);}
     }
-    async void SearchOutput(Session t){
+    async void SearchOutput(Session t,string initial=""){
         try{
             var bytes=await ReadTool(t,Sftp.History);
             if(locked||active!=t)return;
@@ -183,7 +185,7 @@ namespace Workstation {
             DockPanel.SetDock(prev,Dock.Right);DockPanel.SetDock(next,Dock.Right);bar.Children.Add(next);bar.Children.Add(prev);bar.Children.Add(find);
             find.TextChanged+=delegate{pos=-1;search(true);};
             find.KeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;search(Keyboard.Modifiers!=ModifierKeys.Shift);}};
-            root.Children.Add(output);d.ContentRendered+=delegate{find.Focus();};d.ShowDialog();output.Clear();
+            root.Children.Add(output);d.ContentRendered+=delegate{find.Text=initial;find.Focus();};d.ShowDialog();output.Clear();
         }catch(Exception ex){Warn(ex.Message);}
     }
     static string[] SafeLines(byte[] bytes){

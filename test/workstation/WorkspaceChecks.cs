@@ -312,6 +312,16 @@ namespace Workstation {
         PostMessage(t.Handle,514,(IntPtr)12,(IntPtr)((104<<16)|38));
         Until(()=>done,"native Ctrl Shift left click");timer.Stop();
         Check(shown,"native ls click resolves tmux path and displays PNG");
+        // Hold the normal UI dispatcher off this one pick to inspect its native
+        // payload directly. Do not open a browser or a real local service.
+        t.Files.Busy=true;
+        try{
+            PostMessage(t.Handle,513,(IntPtr)9,(IntPtr)((125<<16)|38));
+            PostMessage(t.Handle,514,(IntPtr)8,(IntPtr)((125<<16)|38));
+            Pump(350);
+            var uri=WebAddress(FilePick.Decode(Sftp.Operation(t.Engine,15,".","\b")).Name);
+            Check(uri!=null&&uri.IsLoopback&&uri.Port==8080&&uri.AbsolutePath=="/log","native Ctrl-click recognizes loopback URL");
+        }finally{t.Files.Busy=false;}
     }
     static void FocusChecks(Workspace a,Session t){
         var ports=File.ReadAllLines("ports");
@@ -517,6 +527,7 @@ namespace Workstation {
             Check(a!=b&&b.active==second&&a.active==first&&second.Docked&&Terminal.Owns(second),"detach without new process");
             Stroke(second,'C',46);
             OfficialChecks(a,b,first,second);
+            FeatureChecks(a,first,second);
             AiChecks(a,b,first,second);
             HubChecks(a,first,second);
             b.Remember(false);var dual=Saved();

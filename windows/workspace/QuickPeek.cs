@@ -30,11 +30,15 @@ namespace Workstation {
     }
     // Offer an editable path for common code references. Never send tool
     // names, line numbers or the selected text to an interactive shell.
+    internal static int Line(string value){
+        var m=Regex.Match(value.Trim('\'','"','`'),@"(?::|#L)([0-9]{1,9})(?::[0-9]+|-L[0-9]+)?[:,)]?$");
+        return m.Success?Int32.Parse(m.Groups[1].Value):0;
+    }
     internal static string Suggest(string value){
         string s=value.Trim('\'','"','`');
         var tool=Regex.Match(s,@"^(?:Read|Edit|Write|Update)\(([^()]+)\)$");
         if(tool.Success)s=tool.Groups[1].Value;
-        return Regex.Replace(s,@"(?::[0-9]+){1,2}$|#L[0-9]+(?:-L[0-9]+)?$","");
+        return Regex.Replace(s,@"(?:(?::[0-9]+){1,2}|#L[0-9]+(?:-L[0-9]+)?)[:,)]?$","");
     }
     internal static FilePick Decode(byte[] bytes){
         if(bytes.Length<28)throw new InvalidDataException();
@@ -43,7 +47,12 @@ namespace Workstation {
         var hit=new FilePick{X=Number(bytes,4),Y=Number(bytes,8),Cols=Number(bytes,12),
             Rows=Number(bytes,16),Scrolled=Number(bytes,20)!=0};
         string row=Encoding.Unicode.GetString(bytes,28+uriLength,bytes.Length-28-uriLength).TrimEnd('\0');
-        hit.Name=Token(row,Number(bytes,0)-1);
+        int index=Number(bytes,0)-1;
+        hit.Name=Token(row,index);
+        foreach(Match trace in Regex.Matches(row,@"File ""([^""\\\p{Cc}\p{Cf}]{1,4096})"", line ([0-9]{1,9})")){
+            if(index>=trace.Index&&index<trace.Index+trace.Length)
+                hit.Name=trace.Groups[1].Value+":"+trace.Groups[2].Value;
+        }
         Uri uri;
         var raw=Encoding.UTF8.GetString(bytes,28,uriLength);
         if(!hit.Scrolled&&raw.StartsWith("file://",StringComparison.OrdinalIgnoreCase)&&
@@ -86,11 +95,10 @@ namespace Workstation {
         if(name.StartsWith("~/"))return "./"+name.Substring(2);
         return dir.TrimEnd('/')+"/"+(name.StartsWith("./")?name.Substring(2):name);
     }
-    async void PickedFile(Session t){
+    async void PickedFile(Session t,FilePick hit){
         if(locked||t!=active||!tabs.Contains(t))return;
         int epoch=t.Epoch;
         try{
-            var hit=FilePick.Decode(await Query(t,epoch,15));
             if(hit.Name==""||!Live(t,epoch)||active!=t)return;
             string[] dirs=new string[0];
             if(!hit.Scrolled&&!hit.Name.StartsWith("/")&&!hit.Name.StartsWith("~/")){
@@ -99,10 +107,11 @@ namespace Workstation {
             }
             if(!Live(t,epoch)||active!=t||!w.IsEnabled)return;
             bool attached=t.Target.Attach!=null||t.Target.TmuxName!=null;
-            if(!hit.Scrolled&&FilePick.Suggest(hit.Name)==hit.Name&&
+            int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
+            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&
                (hit.Name.StartsWith("/")||(attached&&dirs.Length==1))){
-                var path=RemotePath(dirs.FirstOrDefault()??".",hit.Name);
-                try{await OpenRemote(w,t,epoch,path);return;}
+                var path=RemotePath(dirs.FirstOrDefault()??".",clean);
+                try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
             }
             FilePrompt(w,t,hit.Name,dirs.Length==1?dirs[0]:hit.Hint,dirs);
@@ -113,7 +122,7 @@ namespace Workstation {
         if(!Live(t,epoch)||!owner.IsVisible)return;
         if(!FilePick.Absolute(dir))dir=null;
         if(name.Length>4096||Regex.IsMatch(name,@"[\p{Cc}\p{Cf}]"))name="";
-        name=FilePick.Suggest(name);
+        int line=FilePick.Line(name);name=FilePick.Suggest(name);
         var d=Sheet("預覽遠端檔案",665,350);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page("預覽遠端檔案",t.Target.Endpoint+"    ·    "+(dir==null?"請確認目錄，相對路徑以 SFTP 登入目錄為準。":"請確認路徑，窗格可能已切換目錄。"));
@@ -122,11 +131,11 @@ namespace Workstation {
             var choice=Choice(page,"可能的 tmux 目錄",choices,-1);
             choice.SelectionChanged+=delegate{if(choice.SelectedIndex>=0)path.Text=RemotePath((string)choice.SelectedItem,name);};
         }
-        var note=Info("支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
+        var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
         var open=Link("預覽",delegate{},true);open.IsDefault=true;
         open.Click+=async delegate{
             open.IsEnabled=false;note.Text="讀取中…";
-            try{await OpenRemote(d,t,epoch,path.Text);if(d.IsVisible)d.Close();}
+            try{await OpenRemote(d,t,epoch,path.Text,line);if(d.IsVisible)d.Close();}
             catch(Exception ex){note.Text=ex.Message;open.IsEnabled=true;}
         };
         foot.Children.Add(Link("關閉",()=>d.Close()));foot.Children.Add(open);
@@ -140,7 +149,7 @@ namespace Workstation {
         try{await OpenRemote(w,t,epoch,Sftp.Join(t.Files.Directory,entry.Name));}
         catch(Exception ex){if(Live(t,epoch)&&t==active)Warn(ex.Message);}
     }
-    async Task OpenRemote(Window owner,Session t,int epoch,string path){
+    async Task OpenRemote(Window owner,Session t,int epoch,string path,int line=0){
         if(!Live(t,epoch)||t.Files.Busy)throw new IOException("請確認連線，待傳輸完成後重試。");
         if(String.IsNullOrWhiteSpace(path)||path.Contains("\\"))throw new IOException("請輸入有效的遠端路徑。");
         path=path.TrimEnd('/');if(path.Length==0)path="/";
@@ -158,7 +167,7 @@ namespace Workstation {
                 if(file.Folder)folder=Sftp.Run(t.Engine,Sftp.List,path,null);
                 else if(Viewable(file))image=FetchPreview(t,file,path);
                 else if(name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))pdf=ReadPdf(t,file,path);
-                else text=TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);
+                else text=line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);
             });
         }finally{t.Files.Busy=false;}
         if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active))return;

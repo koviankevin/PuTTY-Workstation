@@ -6834,6 +6834,13 @@ void term_copy_row(Terminal *term, int y, int columns, int destination)
     clipme(term, start, end, true, false, &destination, 1, false);
 }
 
+void term_copy_selected(Terminal *term, int destination)
+{
+    if (term->selstate == SELECTED && term->selend.y - term->selstart.y < 100)
+        clipme(term, term->selstart, term->selend, term->seltype == RECTANGULAR,
+               false, &destination, 1, true);
+}
+
 /* Read the live terminal, independent of the user's scrollback position. */
 void term_copy_screen(Terminal *term, int destination)
 {

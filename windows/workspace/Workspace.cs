@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.4.0.0")]
+[assembly:AssemblyVersion("1.5.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -200,8 +200,7 @@ namespace Workstation {
     }
     void UpdateBar(){
         var s=active==null?null:active.Target;
-        w.Title=s==null?"PuTTY Workstation   —   "+number:
-            (active.Retrying?"[重連中]  ":"")+Tag(s)+(tabs.Count>1?"  ["+(tabs.IndexOf(active)+1)+"/"+tabs.Count+"]":"")+"  —  PuTTY";
+        UpdateTitle();
         Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?"等待重新連線   ":s.Production?"●   正式機   ":"SSH   •   ")+s.Endpoint;
         Text("Status").Foreground=ColorOf(s!=null&&s.Production?"#FF9184":"#B4C6D9");
         SetFade(s==null?100:s.Opacity);
@@ -241,6 +240,7 @@ namespace Workstation {
     ContextMenu Options(Session t) {
         var menu=new ContextMenu();
         if(t==null){
+            Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
             Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
             Menu(menu,"新增視窗    Ctrl+Shift+N",delegate{OpenWindow();});
             if(tabs.Count>0)Menu(menu,"所有分頁…",ChooseTab);
@@ -308,7 +308,7 @@ namespace Workstation {
         foreach(var t in tabs.ToArray()){
             if(!closing&&!t.Engine.HasExited){CleanDue(t);WatchTick(t);}
             if(t.Engine.HasExited){
-                Removed(t);t.Engine.Dispose();
+                ForgetTransient(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
             } else if(!t.Docked&&!closing) {
                 if(t.Handle==IntPtr.Zero)t.Handle=Terminal.Find(t.Engine);
@@ -325,6 +325,7 @@ namespace Workstation {
     void Command(int key) {
         if(closing||locked)return;
         if(key==32){QuickJump();return;}
+        if(key=='J'){Notifications();return;}
         if(key=='P'&&active!=null){QuickMenu();return;}
         if(key=='F'&&active!=null){SearchOutput(active);return;}
         if(key>='1'&&key<='6'&&active!=null){Snippet(active,key-'1');return;}
@@ -342,6 +343,9 @@ namespace Workstation {
             if(source!=null)w.Dispatcher.BeginInvoke(new Action(()=>{if(tabs.Contains(source))TabEvent(source,arg.ToInt32());}));
         }
         if(locked)return IntPtr.Zero;
+        if(msg==0x112&&(arg.ToInt64()&0xFFF0)==0x6A10&&!closing){
+            handled=true;w.Dispatcher.BeginInvoke(new Action(Notifications));return IntPtr.Zero;
+        }
         if(msg==0x112&&(arg.ToInt64()&0xFFF0)==ManagementCommand&&!closing){
             handled=true;w.Dispatcher.BeginInvoke(new Action(QuickMenu));return IntPtr.Zero;
         }
@@ -366,7 +370,7 @@ namespace Workstation {
         } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
             Command(mod==ModifierKeys.Control?1:2);e.Handled=true;
         } else if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&
-            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P||e.Key==Key.Space)){
+            (e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P||e.Key==Key.J||e.Key==Key.Space)){
             Command(KeyInterop.VirtualKeyFromKey(e.Key));e.Handled=true;
         }else if(e.Key==Key.Enter&&mod==ModifierKeys.None&&active==null&&e.OriginalSource is TextBox&&e.OriginalSource!=Field("Search")){
             e.Handled=true;ConnectEditor();

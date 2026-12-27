@@ -12,7 +12,12 @@ enum { WS_SHELL, WS_TMUX, WS_HERDR, WS_CODEX, WS_TMUX_HERDR, WS_TMUX_CODEX,
 enum { WS_LIST = 1, WS_GET, WS_PUT, WS_NEXT, WS_ABORT, WS_MKDIR, WS_CLEAN, WS_PASTE_TEXT,
        WS_INSPECT, WS_HISTORY, WS_PREVIEW, WS_SESSIONS, WS_FORWARD, WS_CAPTURE,
        WS_PICK, WS_PANES, WS_AI_LIST, WS_AI_CAPTURE, WS_AI_FOCUS, WS_SCREEN,
-       WS_AI_RESTORE, WS_AGENT_STATUS, WS_GIT_DIFF };
+       WS_AI_RESTORE, WS_AGENT_STATUS, WS_GIT_DIFF, WS_HEALTH, WS_LAUNCH_CODEX,
+       WS_LAUNCH_CLAUDE, WS_SUMMARY };
+static inline bool ws_query(unsigned op)
+{
+    return op >= WS_AGENT_STATUS && op <= WS_SUMMARY;
+}
 
 /* Names, paths, titles and captured output never enter the shell. Check
  * the numeric identity for snapshots, explicit switches and restores. */

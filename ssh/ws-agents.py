@@ -112,10 +112,14 @@ class Channel:
                 return message["result"]
 
 
-def codex_rows(channel):
+def initialize(channel):
     channel.call("initialize", {"clientInfo": {"name": "putty_workstation",
-                 "title": "PuTTY Workstation", "version": "1.4.0"}})
+                 "title": "PuTTY Workstation", "version": "1.5.0"}})
     channel.send(1, b'{"method":"initialized"}')
+
+
+def codex_rows(channel):
+    initialize(channel)
     page = channel.call("thread/loaded/list", {"limit": 33})
     for key in page["data"][:33]:
         try:
@@ -142,7 +146,8 @@ def codex_rows(channel):
                                  "interrupted": "stopped"}.get(turns[0]["status"], state)
                 except (ValueError, KeyError):
                     pass
-            yield dict(tool="codex", key=key, cwd=t.get("cwd"), state=state)
+            yield dict(tool="codex", key=key, cwd=t.get("cwd"), state=state,
+                       since=int(t.get("createdAt") or 0))
         except (ValueError, KeyError):
             continue
 
@@ -172,7 +177,10 @@ def claude_rows(entries):
             state = "running"
         elif status == "idle" and state == "unknown":
             state = "idle"
-        yield dict(tool="claude", key=key, cwd=t.get("cwd"), state=state)
+        yield dict(tool="claude", key=key, cwd=t.get("cwd"), state=state,
+                   since=int(t.get("startedAt") or 0)//1000,
+                   reason=waiting if waiting in ("permission prompt", "sandbox request",
+                       "input needed", "worker request", "dialog open") else "")
 
 
 def claude():
@@ -211,5 +219,74 @@ def main():
     sys.stdout.buffer.write(json.dumps(report, ensure_ascii=False).encode())
 
 
+def launch(tool, directory):
+    """Create an explicitly requested session, never reuse a named pane."""
+    import re
+    import shutil
+    import uuid
+    if not os.path.isabs(directory) and directory != ".":
+        raise ValueError()
+    os.chdir(directory)
+    if tool not in ("codex", "claude") or not shutil.which("tmux") or not shutil.which(tool):
+        raise ValueError()
+
+    def create(key):
+        key = str(uuid.UUID(key))
+        name = "pw-" + tool + "-" + key[:12]
+        fmt = "#{session_id}.#{session_created}.#{window_id}.#{pane_id}"
+        # Multiple argv entries request tmux's direct exec form, not a shell string.
+        args = ([tool, "resume", "--remote", "unix://", key] if tool == "codex"
+                else [tool, "--session-id", key])
+        address = output(["tmux", "new-session", "-d", "-s", name, "-P",
+                          "-F", fmt, "-c", os.getcwd(), *args]).decode().strip()
+        match = re.fullmatch(r"\$(\d+)\.(\d+)\.@(\d+)\.%(\d+)", address)
+        if not match:
+            raise ValueError()
+        return dict(key=key, pane=".".join(match.groups()), name=name)
+    if tool == "claude":
+        return create(str(uuid.uuid4()))
+    with child(["codex", "app-server", "proxy"]) as proc:
+        channel = Channel(proc)
+        initialize(channel)
+        t = channel.call("thread/start", {"cwd": os.getcwd()})["thread"]
+        # A new empty thread may be memory-only until its first metadata write.
+        # Give it a non-sensitive name, then check it can be read before attach.
+        key = str(uuid.UUID(t["id"]))
+        channel.call("thread/name/set", dict(threadId=key, name="pw-codex-" + key[:12]))
+        channel.call("thread/turns/list", dict(threadId=key, limit=1, itemsView="notLoaded"))
+        return create(key)
+
+
+def inspect_turn(key):
+    with child(["codex", "app-server", "proxy"]) as proc:
+        channel = Channel(proc)
+        initialize(channel)
+        turns = channel.call("thread/turns/list", dict(
+            threadId=key, limit=1, itemsView="summary", sortDirection="desc"))["data"]
+        if not turns:
+            return {}
+        turn = turns[0]
+        items = turn.get("items") or []
+        return dict(activity=items[-1].get("type") if items else "",
+                    started=turn.get("startedAt") or 0,
+                    duration=turn.get("durationMs") or 0, count=len(items))
+
+
+def explicit_query():
+    signal.signal(signal.SIGALRM, fail)
+    signal.alarm(15)
+    try:
+        op = sys.argv[1]
+        arg = base64.b64decode(sys.argv[2], validate=True).decode("utf-8")
+        data = inspect_turn(arg) if op == "summary" else launch(op, arg)
+    except Exception:
+        data = dict(error="unavailable")
+    signal.alarm(0)
+    print(json.dumps(data))
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 1:
+        main()
+    else:
+        explicit_query()

@@ -88,6 +88,13 @@ while True:
     m,p=q["method"],q.get("params",{})
     if m=="initialize":ans={"userAgent":"test"}
     elif m=="initialized":continue
+    elif m=="thread/start":ans={"thread":{"id":"332ce138-d6bb-458c-88e4-8a8ab1fc8011"}}
+    elif m=="thread/name/set":
+        assert p["name"]=="pw-codex-332ce138-d6b"
+        ans={}
+    elif m=="thread/turns/list" and p.get("itemsView")=="summary":
+        assert p["limit"]==1 and p["sortDirection"]=="desc"
+        ans={"data":[dict(durationMs=2100,startedAt=123,items=[dict(type="fileChange",text="never forward this")])]}
     elif m=="thread/loaded/list":ans={"data":keys}
     elif m=="thread/read":
         key=p["threadId"]

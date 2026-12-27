@@ -171,13 +171,13 @@ namespace Workstation {
                 string label=t.Target.Name+(row==null?"":"    ·    tmux $"+row.Id+
                     (row.PaneId==null?"":" / %"+row.PaneId));
                 string agent=AgentName(frame);
-                Notify(result,agent==""?label:label+"    ·    "+agent);
+                Notify(result,agent==""?label:label+"    ·    "+agent,t);
             }
         }catch(Exception){
             if(!Live(t,epoch)||!t.Watches.Contains(watch))return;
             if(++watch.Failures>=3){
                 t.Watches.Remove(watch);
-                Notify("已停止監看，無法讀取工作階段",t.Target.Name);
+                Notify("已停止監看，無法讀取工作階段",t.Target.Name,t);
             }
         }
     }

@@ -83,7 +83,8 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         int rc = ssh_workspace_forward(wgs->backend, make_ptrlen(r->u+9,path), body);
         unsigned char state = (unsigned char)rc;
         file_result(b, rc < 0 ? WS_FAILED : WS_OK, make_ptrlen(&state,1), NULL);
-    } else if (op == WS_PICK && !disabled && wgs->ws_pick) {
+    } else if (op == WS_PICK && !disabled && wgs->ws_pick &&
+               size == 1 && *(const unsigned char *)body.ptr == wgs->ws_pick_kind) {
         strbuf *row = wgs->ws_pick;
         KillTimer(wgs->term_hwnd, 0x5453);
         wgs->ws_pick = NULL;

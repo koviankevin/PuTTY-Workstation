@@ -99,7 +99,7 @@ namespace Workstation {
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
-            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE"})
+            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE","SELECT"})
                 info.EnvironmentVariables.Remove("PW_"+name);
             if(s!=null){
                 var env=info.EnvironmentVariables;
@@ -110,6 +110,7 @@ namespace Workstation {
                 }
                 env["PW_SIZE"]=s.TextSize.ToString();env["PW_FONT"]=s.Font.ToString();env["PW_THEME"]=s.Theme.ToString();
                 if(s.Retry)env["PW_RETRY"]="1";
+                if(s.SelectionMenu)env["PW_SELECT"]="1";
                 if(s.PassSpace)env["PW_PASS_SPACE"]="1";
                 if(s.CtrlFind)env["PW_FIND"]="1";
                 if(s.LegacyArrows)env["PW_LEGACY_ARROWS"]="1";
