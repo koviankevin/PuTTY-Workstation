@@ -39,11 +39,11 @@ namespace Workstation {
     }
  }
  internal partial class Workspace {
-    void Tunnels(Session t){
+    void Tunnels(Session t,string host=null,int port=0){
         if(locked||t!=active)return;
         var d=Sheet("Port forwarding   ·   "+t.Target.Name,680,566);
         var root=Body(d);var footer=Footer(root);
-        var page=Page("連接埠轉送",t.Target.Endpoint+"    ·    僅限目前的 SSH 連線，結束後不會自動重開。");
+        var page=Page("連接埠轉送",t.Target.Endpoint+"    ·    僅限本次連線。自動重連是否重建規則依站台設定。");
         var mode=Choice(page,"方向",new[]{"本機 → 遠端    ·    Local  (−L)","遠端 → 本機    ·    Remote  (−R)"},0);
         var fields=new Grid{Margin=new Thickness(0,4,0,0)};
         TextBox[] boxes=new TextBox[3];
@@ -53,6 +53,7 @@ namespace Workstation {
             Grid.SetColumn(group,i);fields.Children.Add(group);
             boxes[i]=Input(group,new[]{"監聽埠","目的地主機","目的埠"}[i],i==1?"127.0.0.1":"",i==1?253:5);
         }
+        if(host!=null){boxes[0].Text=LocalPort(port).ToString();boxes[1].Text=host;boxes[2].Text=port.ToString();}
         page.Children.Add(fields);
         var help=Info("");page.Children.Add(help);
         Action explain=()=>help.Text=mode.SelectedIndex==0?

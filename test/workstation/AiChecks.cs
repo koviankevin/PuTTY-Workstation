@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,6 +27,55 @@ namespace Workstation {
         time.Start();start();time.Stop();
         if(fail!=null)throw fail;
         Check(done,"open and close "+title);
+    }
+    static void ContinuityChecks(Workspace a,Session first,Session second){
+        var test=first.Target.Copy();test.RemoteKeys="G#";test.Check();
+        Check(Reserved(test,'G')&&Reserved(test,1)&&!Reserved(test,'A'),"per-key pass-through");
+        PanelCheck(a,"快捷鍵一覽",()=>a.KeyGuide(a.w,test,false),d=>{
+            Screen(d,"shortcuts");var box=ChildrenOf<TextBox>(d).Single();box.Text="SFTP";
+            Check(ChildrenOf<CheckBox>(d).Count(x=>x.Visibility==Visibility.Visible)==1,"filter shortcut guide");
+            return true;
+        });
+        Check(TokenKind("abc0123")=="commit"&&TokenKind("pid:351")=="process"&&TokenKind("192.0.2.1:8080")=="port"&&
+              TokenKind("127.0.0.1:99999")==""&&TokenKind("core.sv:12")=="","smart token classifier");
+        Check(BlockOutput("PW+abcdef123456\r\nhello\r\nPW-abcdef123456 2 7s\r\n").Contains("hello")&&
+            BlockOutput("PW+abcdef123456\nabc\nPW-abcdef123457 2 7s\n")=="","command status boundaries");
+        Check(WrapCommand("echo 'x'","abcdef123456").Contains("'\\''"),"literal Bash command wrapper");
+        Check(MatchingLines("first\nTest A\nTest B\n", "test").Length==2,"history search lines");
+        PanelCheck(a,"指令區塊",()=>a.CommandBlocks(first),d=>{Screen(d,"blocks");return true;});
+        PanelCheck(a,"已貼圖片",()=>a.ImageShelf(first),d=>true);
+        var matches=new List<JumpResult>();
+        var scan=a.ScanContents(a.w,second,"connection",true,matches);
+        Until(()=>scan.IsCompleted,"remote tmux, file and commit search");
+        Check(scan.Result==0&&matches.Any(r=>r.Type=="tmux")&&matches.Any(r=>r.Type=="Git")&&matches.Any(r=>r.Type=="檔案"),"explicit remote contents returned");
+        scan=a.ScanContents(a.w,first,"SSH local",false,matches);
+        Until(()=>scan.IsCompleted,"search local terminal only");
+        Check(matches.Any(r=>r.Type=="終端"),"search terminal result");
+        Check(HandoffContent("source","/repo","TODO write test").EndsWith("執行前請核對實際工作目錄與修改內容。")&&
+            HandoffContent("source","/repo","TODO write test").Contains("尚未完成\r\nTODO write test"),"extract handoff to-do lines");
+        byte[] payload=new byte[1048909];new Random(17).NextBytes(payload);
+        var file=Path.GetFullPath("queue17.bin");File.WriteAllBytes(file,payload);
+        var upload=new FileTask{Source=file,To=first,Dest="./queue17.bin",Pause=true};
+        Sftp.Image(first.Engine,"./"+upload.Part,payload.Take(262144).ToArray(),null);
+        EnqueueFile(upload);
+        Pump(320);Check(!upload.Running&&!upload.Done&&upload.Pause,"paused job never starts");
+        var relay=new FileTask{From=first,Source="./queue17.bin",To=second,Dest="./relay17.bin",Pause=true};
+        EnqueueFile(relay);
+        var path=Path.GetFullPath("queue17-return.bin");
+        var download=new FileTask{From=second,Source="./relay17.bin",Dest=path,Pause=true};
+        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(path),download.Part),payload.Take(61532).ToArray());
+        EnqueueFile(download);
+        foreach(var job in queue.ToArray()){
+            job.Pause=false;
+            Until(()=>job.Done||job.Failed,"queued SFTP transfer");
+            Check(job.Done&&!job.Failed,"verified SFTP "+job.Progress);
+        }
+        Check(File.ReadAllBytes(path).SequenceEqual(payload),"resumed relay download identical");
+        PanelCheck(a,"傳輸佇列",()=>a.QueuePanel(first),d=>{Screen(d,"queue");return true;});
+        queue.Clear();
+        var local=Directory.CreateDirectory("compare17");File.WriteAllBytes(Path.Combine(local.FullName,"sample"),payload);
+        var compare=CompareFolder(local.FullName,new List<RemoteEntry>{new RemoteEntry{Name="sample",Size=1},new RemoteEntry{Name="other"}});
+        Check(compare.Contains("大小不同")&&compare.Contains("遠端限定"),"folder size and missing files");
     }
     static void StudioChecks(Workspace a,Session t){
         var id="332ce138-d6bb-458c-88e4-8a8ab1fc8011";
@@ -65,6 +115,22 @@ namespace Workstation {
             if(!body.Contains("All 12 tests passed"))return false;
             Check(body.Contains("src/core.sv")&&body.Contains("obsolete.txt")&&body.Contains("make test"),"report includes baseline, command, status and message");
             Screen(d,"report");return true;
+        });
+        PanelCheck(a,"工作交接",()=>a.Handoff(a.w,t,"/work/rtl","codex."+id,"Timing checks completed. All 12 tests passed."),d=>{
+            Check(ChildrenOf<TextBox>(d).Single().Text.Contains("尚未完成")&&ActionButton(d,"加入 Git Diff").IsEnabled,"handoff is editable and bound to checkpoint");
+            Screen(d,"handoff");return true;
+        });
+        stage=0;
+        PanelCheck(a,"審查與復原",()=>a.Checkpoints(a.w,t,link),d=>{
+            if(stage==0){Click(d,"讀取變更");stage=1;return false;}
+            if(ChildrenOf<ListBox>(d).Single().Items.Count!=1)return false;
+            Screen(d,"checkpoints");return true;
+        });
+        var comparison=new StudioRow{text="module core;\n  wire enable = 0;\nendmodule\n",detail="module core;\n  wire enable = 1;\nendmodule\n",
+            key=new string('c',64),entries=new[]{new StudioRow{stamp=1,tokens=1,remaining=1,title="2-2  ->  2-2",path="/work/rtl/src/core.sv"}}};
+        PanelCheck(a,"左右比對",()=>a.ReviewFile(a.w,t,t.Epoch,link,new string('b',40),"src/core.sv",comparison),d=>{
+            Check(ChildrenOf<TextBox>(d).Count(b=>b.IsReadOnly)==2,"side by side read-only versions");
+            Screen(d,"review");return true;
         });
         SaveLink(t,"codex."+id,null);
         stage=0;
@@ -166,7 +232,7 @@ namespace Workstation {
         Check(InsertPaths(new[]{"/a","/x/it's $(here)"})=="/a '/x/it'\\''s $(here)'","shell quoted path insertion");
         first.Target.SelectionMenu=true;
         a.Floating(first,first.Epoch,"src/core.sv:12");
-        Check(a.popup!=null&&a.popup.IsOpen&&a.popup.Items.Count==3,"selection menu offers copy, find and preview");
+        Check(a.popup!=null&&a.popup.IsOpen&&a.popup.Items.Count==5&&a.popup.Items.OfType<MenuItem>().Any(m=>m.Header.ToString().Contains("AI")),"selection menu offers save and handoff alongside copy, find and preview");
         a.popup.IsOpen=false;first.Target.SelectionMenu=false;Pump(100);
         var paths=new[]{Path.GetFullPath("sample.txt")};
         File.WriteAllText(paths[0],"first\n"+String.Concat(Enumerable.Repeat(new string('A',99)+"\n",3200))+"target\n");
@@ -179,6 +245,7 @@ namespace Workstation {
         try{DropTargets("/tmp",new[]{@"\\host\share\abc"});}catch(IOException){blocked=true;}
         Check(blocked,"reject network drag source");
         StudioChecks(a,first);
+        ContinuityChecks(a,first,second);
     }
     static void OfficialChecks(Workspace a,Workspace b,Session first,Session second){
         bool rejected=false;

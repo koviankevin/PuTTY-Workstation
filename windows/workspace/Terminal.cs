@@ -99,7 +99,7 @@ namespace Workstation {
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
-            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT"})
+            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","RECOVER"})
                 info.EnvironmentVariables.Remove("PW_"+name);
             if(s!=null){
                 var env=info.EnvironmentVariables;
@@ -109,6 +109,7 @@ namespace Workstation {
                     env["PW_KEY"]=s.KeyFile;
                 }
                 env["PW_SIZE"]=s.TextSize.ToString();env["PW_FONT"]=s.Font.ToString();env["PW_THEME"]=s.Theme.ToString();
+                if(s.RemoteKeys!="")env["PW_KEYS"]=s.RemoteKeys;
                 if(s.Retry)env["PW_RETRY"]="1";
                 if(s.SelectionMenu)env["PW_SELECT"]="1";
                 if(s.PassStudio)env["PW_PASS_STUDIO"]="1";
@@ -131,7 +132,9 @@ namespace Workstation {
     public DateTime LastAlert=DateTime.MinValue;
     public bool Retrying,NotifyOnce;
     internal string ResumeKey,ProjectBranch,ProjectDirectory;
-    internal SessionPlan PendingPlan;
+    internal SessionPlan PendingPlan,RecoveryPlan;
+    internal TmuxWatch[] ResumeWatches;
+    internal string LastPin;
     internal bool DetectPorts;
     internal DateTime NextScan,NextReady;
     internal readonly HashSet<int> SeenPorts=new HashSet<int>();

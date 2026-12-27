@@ -96,7 +96,7 @@ namespace Workstation {
         if(count!=0)writer.Write(data,0,count);
         writer.Flush();
         int status=reader.ReadByte();if(status<0)throw new EndOfStreamException();
-        var reply=Bytes(reader,op==List?4096u*4112:op==Preview?16777216u:op==History?2097152u:Frame);
+        var reply=Bytes(reader,op==List?4096u*4112:op==Preview?16777216u:op==History||op==32?2097152u:Frame);
         more=status==More;
         if(status!=0&&!more){
             string[] errors={"","請先登入並確認主機支援 SFTP。","無法開啟，請檢查權限、路徑或同名檔案。",
@@ -156,6 +156,25 @@ namespace Workstation {
         using(var file=new FileStream(local,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan)){
             SendStream(engine,remote,file,report);
         }
+    }
+    internal static void ResumeWrite(Process engine,string remote,long start,Func<byte[],int,int> read){
+        Validate(remote);
+        if(!Regex.IsMatch(remote,@"\/\.pw-[a-f0-9]{32}\.part\z")||start<0)throw new InvalidDataException();
+        var buffer=new byte[Frame];bool first=true,more=false;
+        try{
+            do{
+                bool seek=first&&start!=0;int prefix=seek?8:0;
+                int count=read(buffer,prefix);
+                if(seek){
+                    if(count==0)throw new EndOfStreamException();
+                    for(int i=0;i<8;i++)buffer[i]=(byte)(start>>(56-8*i));
+                }
+                more=false;
+                Exchange(engine,first?(seek?31:Put):Continue,first?remote:"",buffer,count+prefix,out more);
+                if(more!=(count>0))throw new IOException("區塊回應不一致。");
+                first=false;
+            }while(more);
+        }finally{if(more)Cancel(engine);}
     }
     static void SendStream(Process engine,string remote,Stream file,Action<long,long> report){
         {
@@ -222,8 +241,11 @@ namespace Workstation {
     RemoteEntry Chosen {get{var row=Entries.SelectedItem as ListBoxItem;return row==null?null:row.Tag as RemoteEntry;}}
     void SetupFiles(){
         SetupDrop();
+        var context=new ContextMenu();
+        Menu(context,"傳輸佇列與目錄比對…",()=>{if(active!=null)QueuePanel(active);});
+        Entries.ContextMenu=context;
         ActionOn("MakeFolder",CreateRemoteFolder);
-        ActionOn("Transfers",delegate{if(active!=null)TransferLog(active);});
+        ActionOn("Transfers",delegate{if(active!=null)QueuePanel(active);});
         ActionOn("StopFile",delegate{
             if(active==null)return;
             active.Files.Cancel=true;Btn("StopFile").IsEnabled=false;

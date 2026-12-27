@@ -128,6 +128,8 @@ namespace Workstation {
         var menu=new ContextMenu();
         Func<bool> valid=()=>active==t&&Live(t,epoch);
         Menu(menu,"複製",delegate{if(valid())try{Clipboard.SetText(value);}catch(Exception){Warn("剪貼簿忙碌中。");}});
+        Menu(menu,"另存文字…",()=>{if(valid())SaveText(w,"selection.txt",value);});
+        Menu(menu,"交給 AI 分析…",()=>{if(valid())Handoff(w,t,t.ProjectDirectory??t.Files.Directory,"terminal",value);});
         string line=value.Trim();
         if(line.Length<=256&&!line.Contains("\n"))Menu(menu,"搜尋終端",()=>{if(valid())SearchOutput(t,line);});
         var uri=WebAddress(line);
@@ -158,7 +160,7 @@ namespace Workstation {
                 var hit=FilePick.Decode(bytes);
                 var uri=WebAddress(hit.Name);
                 if(uri!=null)Visit(t,uri);
-                else if(kind==7)PickedFile(t,hit);
+                else if(kind==7&&!SmartToken(t,hit))PickedFile(t,hit);
             }
         }catch(Exception e){if(Live(t,epoch)&&t==active&&kind!=10)Warn(e.Message);}
     }

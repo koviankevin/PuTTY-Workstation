@@ -49,8 +49,14 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="待處理工作",Detail="核准 · 回答 · 異常",Run=()=>AgentPanel(true,null)};
         yield return new JumpResult{Type="工具",Title="通知中心",Detail="Ctrl + Shift + J",Run=Notifications};
         yield return new JumpResult{Type="工具",Title="專案工作區",Detail="工作區與連線組合",Run=()=>Projects(w)};
+        yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="tmux Vim Codex",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="指令區塊",Detail="耗時及輸出",Run=()=>CommandBlocks(current)};
+        yield return new JumpResult{Type="工具",Title="斷線前畫面",Detail="最後一次快照",Run=()=>Previous(current)};
+        yield return new JumpResult{Type="工具",Title="AI 審查與復原",Detail="Git 檢查點",Run=()=>Checkpoints(w,current,null)};
+        yield return new JumpResult{Type="工具",Title="已貼圖片",Detail="清理",Run=()=>ImageShelf(current)};
+        yield return new JumpResult{Type="工具",Title="傳輸佇列與目錄比對",Detail="SFTP 續傳",Run=()=>QueuePanel(current)};
         yield return new JumpResult{Type="工具",Title="AI 工作歷史",Detail=current.Target.Endpoint,Keywords="Resume Claude Codex",Run=()=>HistoryPanel(w,current)};
         yield return new JumpResult{Type="工具",Title="Git 工作台",Detail=current.Target.Endpoint,Keywords="Worktree",Run=()=>Trees(current)};
         yield return new JumpResult{Type="工具",Title="鍵盤與滑鼠診斷",Detail=current.Target.Endpoint,Keywords="tmux Shift",Run=()=>Diagnostics(current)};
@@ -94,6 +100,8 @@ namespace Workstation {
         DockPanel.SetDock(bar,Dock.Top);root.Children.Add(bar);
         var button=PeekAction("查詢遠端",delegate{});button.IsEnabled=tabsNow.Length>0;
         DockPanel.SetDock(button,Dock.Right);bar.Children.Add(button);
+        var scan=PeekAction("搜尋內容",delegate{});scan.IsEnabled=tabsNow.Length>0;
+        DockPanel.SetDock(scan,Dock.Right);bar.Children.Add(scan);
         var search=new TextBox{FontSize=17,Height=40,MaxLength=140,Margin=new Thickness(0,0,10,0)};
         bar.Children.Add(search);
         var line=Label("","#9FB6CF",12);line.Margin=new Thickness(0,14,0,0);
@@ -166,6 +174,29 @@ namespace Workstation {
                 if(d.IsVisible&&!locked){
                     info=(errors==0?"已更新遠端清單":"部分遠端資料不可用")+"    ·    ↑ ↓ 選擇    ·    Enter 開啟";
                     button.IsEnabled=true;render();search.Focus();
+                }
+            }
+        };
+        scan.Click+=async delegate{
+            var term=search.Text.Trim();
+            if(term.Length==0){line.Text="請先輸入搜尋文字。";return;}
+            if(!scan.IsEnabled||!button.IsEnabled||locked)return;
+            bool deep=false;
+            var epochs=tabsNow.Select(x=>x.Epoch).ToArray();
+            var selected=SearchScope(d,tabsNow,term,out deep);if(selected==null)return;
+            scan.IsEnabled=button.IsEnabled=search.IsEnabled=false;remote.Clear();info="正在查詢所選連線…";render();
+            int skipped=0;
+            try{
+                foreach(var t in selected){
+                    if(!d.IsVisible||locked)return;
+                    if(!Live(t,epochs[Array.IndexOf(tabsNow,t)])){skipped++;continue;}
+                    skipped+=await ScanContents(d,t,term,deep,remote);
+                    if(d.IsVisible)render();
+                }
+            }finally{
+                if(d.IsVisible&&!locked){
+                    scan.IsEnabled=button.IsEnabled=search.IsEnabled=true;
+                    info="內容快照   ·   略過或截短 "+skipped+" 項   ·   更換關鍵字請重新查詢";render();search.Focus();
                 }
             }
         };

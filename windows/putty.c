@@ -50,6 +50,11 @@ static void configure_tab(Conf *conf)
     conf_set_int(conf, CONF_workstation_launch, *launch - '0');
     conf_set_int(conf, CONF_logtype, LGTYP_NONE);
     conf_set_bool(conf, CONF_agentfwd, false);
+    conf_set_bool(conf, CONF_mouse_override, true);
+    if (GetEnvironmentVariableA("PW_RETRY", NULL, 0)) {
+        conf_set_bool(conf, CONF_tcp_keepalives, true);
+        conf_set_int(conf, CONF_ping_interval, 20);
+    }
     conf_set_bool(conf, CONF_ssh_connection_sharing, false);
     conf_set_bool(conf, CONF_no_remote_resize, true);
     conf_set_bool(conf, CONF_no_remote_wintitle, true);

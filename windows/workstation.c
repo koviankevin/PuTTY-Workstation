@@ -83,6 +83,16 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         int rc = ssh_workspace_forward(wgs->backend, make_ptrlen(r->u+9,path), body);
         unsigned char state = (unsigned char)rc;
         file_result(b, rc < 0 ? WS_FAILED : WS_OK, make_ptrlen(&state,1), NULL);
+    } else if (op == WS_PREVIOUS && wgs->ws_previous) {
+        file_result(b, WS_OK, ptrlen_from_strbuf(wgs->ws_previous), NULL);
+    } else if (op == WS_IMAGEPATH && !disabled && wgs->image_path[0]) {
+        file_result(b, WS_OK, ptrlen_from_asciz(wgs->image_path), NULL);
+    } else if (op == WS_REPIN && size < 60 && workstation_tab) {
+        char *key = mkstr(body);
+        bool ok = strspn(key, "0123456789.") == size &&
+            SetEnvironmentVariableA("PW_TMUX", key);
+        sfree(key);
+        file_result(b, ok ? WS_OK : WS_FAILED, make_ptrlen(NULL,0), NULL);
     } else if (op == WS_READY && !disabled && size == 0) {
         unsigned char ready = wgs->ws_started && wgs->backend &&
             backend_sendok(wgs->backend);
@@ -390,14 +400,25 @@ Conf *workstation_launch_conf(Conf *conf)
             return out;
         }
     }
-    if (workstation_tab && n && n <= 10 && strspn(session, "0123456789") == n) {
+    if (workstation_tab && n && n <= 10 &&
+        !GetEnvironmentVariableA("PW_RECOVER", NULL, 0) && strspn(session, "0123456789") == n) {
         char *attach = dupprintf("tmux attach-session -t '$%s'; exec \"${SHELL:-/bin/sh}\" -l", session);
         conf_set_str(out, CONF_remote_cmd, attach);
         sfree(attach);
         return out;
     }
     const char *cmd;
-    switch (conf_get_int(conf, CONF_workstation_launch)) {
+    if (workstation_tab && GetEnvironmentVariableA("PW_RECOVER", NULL, 0)) {
+        /* A new shell is safe. Never replay a startup command or create a
+         * replacement job for a vanished tmux session. */
+        switch (conf_get_int(conf, CONF_workstation_launch)) {
+          case WS_TMUX: cmd = "tmux attach-session -t '=workstation'"; break;
+          case WS_TMUX_HERDR: cmd = "tmux attach-session -t '=herdr'"; break;
+          case WS_TMUX_CODEX: cmd = "tmux attach-session -t '=codex'"; break;
+          case WS_TMUX_CLAUDE: cmd = "tmux attach-session -t '=claude'"; break;
+          default: return out;
+        }
+    } else switch (conf_get_int(conf, CONF_workstation_launch)) {
       case WS_TMUX: cmd = "tmux new-session -A -s workstation"; break;
       case WS_HERDR: cmd = "herdr"; break;
       case WS_CODEX: cmd = "codex"; break;

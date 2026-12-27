@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.6.0.0")]
+[assembly:AssemblyVersion("1.7.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -240,6 +240,7 @@ namespace Workstation {
     ContextMenu Options(Session t) {
         var menu=new ContextMenu();
         if(t==null){
+            Menu(menu,"快捷鍵一覽…",()=>KeyGuide(w,active==null?draft:active.Target,true));
             Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
             Menu(menu,"專案工作區…",()=>Projects(w));
             Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
@@ -304,10 +305,10 @@ namespace Workstation {
         else if(!t.Engine.HasExited)t.Engine.Kill();
     }
     void Tick() {
-        FileProgress();
+        RunQueue();FileProgress();
         SecurityTick();
         foreach(var t in tabs.ToArray()){
-            if(!closing&&!t.Engine.HasExited){CheckPlanReady(t);CleanDue(t);WatchTick(t);DetectTick(t);}
+            if(!closing&&!t.Engine.HasExited){UpdatePin(t);CheckPlanReady(t);CleanDue(t);WatchTick(t);DetectTick(t);}
             if(t.Engine.HasExited){
                 ForgetTransient(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
@@ -325,6 +326,7 @@ namespace Workstation {
     }
     void Command(int key) {
         if(closing||locked)return;
+        if(active!=null&&Reserved(active.Target,key))return;
         if(active!=null&&!active.Target.PassStudio){
             if(key=='A'){AiPanel();return;}
             if(key=='G'){Trees(active);return;}
@@ -371,6 +373,8 @@ namespace Workstation {
         if(e.IsRepeat||locked)return;
         if(e.Key==Key.Escape&&active!=null&&RailOpen){ToggleRail();e.Handled=true;return;}
         var mod=Keyboard.Modifiers;
+        if(active!=null&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))&&
+           (e.Key==Key.Tab?Reserved(active.Target,1):mod!=ModifierKeys.Control&&Reserved(active.Target,KeyInterop.VirtualKeyFromKey(e.Key))))return;
         if(mod==ModifierKeys.Control&&e.Key==Key.K){
             SetRail(true);Field("Search").Focus();Field("Search").SelectAll();e.Handled=true;
         } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
@@ -382,7 +386,10 @@ namespace Workstation {
             e.Handled=true;ConnectEditor();
         }
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [STAThread] public static int Main(){
+        try{SetProcessDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
         var app=new Application{ShutdownMode=ShutdownMode.OnLastWindowClose};
         try{
 #if TEST_BUILD

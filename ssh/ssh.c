@@ -1379,7 +1379,7 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
                         FileResult done, void *ctx)
 {
     ConnectionLayer *cl = workspace_connection(be);
-    if (!cl || !(op == WS_LIST || op == WS_GET || op == WS_PUT ||
+    if (!cl || !(op == WS_LIST || op == WS_GET || op == WS_PUT || op == WS_RESUME ||
                  op == WS_MKDIR || op == WS_CLEAN || op == WS_INSPECT ||
                  op == WS_SESSIONS || op == WS_CAPTURE || op == WS_PANES ||
                  op == WS_AI_LIST || op == WS_AI_CAPTURE || op == WS_AI_FOCUS ||
@@ -1390,6 +1390,9 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
         !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||
+        (op == WS_RESUME && (body.len <= 8 || path.len < 41 ||
+         memcmp((const char *)path.ptr + path.len - 41, ".pw-", 4) ||
+         memcmp((const char *)path.ptr + path.len - 5, ".part", 5))) ||
         (op == WS_GET && body.len && body.len != 8))
         return false;
     if (op == WS_CAPTURE) {

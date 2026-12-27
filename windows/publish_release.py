@@ -1,4 +1,4 @@
-"""Validate a tested Windows ZIP and publish it to the private GitHub release."""
+"""Validate a tested Windows ZIP and publish it to the designated GitHub release."""
 import argparse
 import hashlib
 import json
@@ -104,6 +104,8 @@ def main():
     parser.add_argument("tag")
     parser.add_argument("package", type=Path)
     parser.add_argument("--pack-from", type=Path, help="Create a new ZIP from tested executables")
+    parser.add_argument("--visibility", choices=("public", "private"), default="public",
+                        help="Require the specified repository visibility. Does not change visibility.")
     parser.add_argument("--gh", default="gh", help="GitHub CLI path")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--publish", action="store_true", help="Create a new release")
@@ -123,8 +125,9 @@ def main():
         def api(path):
             return json.loads(gh("api", "--hostname", "github.com", f"repos/{REPO}" + path))
         repo = api("")
-        require(repo["full_name"] == REPO and repo["private"] and repo["id"] == 1512207090,
-                "Destination is not the expected private repository")
+        require(repo["full_name"] == REPO and repo["visibility"] == args.visibility
+                and repo["private"] == (args.visibility == "private") and repo["id"] == 1512207090,
+                "Wrong repository or visibility")
         require(api(f"/commits/{tag}")["sha"] == commit, "Remote tag mismatch")
 
     check_remote()
@@ -163,7 +166,7 @@ def main():
         for name, checksum in expected.items():
             require(digest((dest / name).read_bytes()) == checksum, f"Download differs: {name}")
         check_remote()
-        print("VERIFIED", release["url"], "private", "prerelease" if preview else "stable",
+        print("VERIFIED", release["url"], args.visibility, "prerelease" if preview else "stable",
               "downloaded ZIP and checksum match")
 
 

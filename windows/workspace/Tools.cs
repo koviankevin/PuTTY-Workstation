@@ -76,8 +76,17 @@ namespace Workstation {
         Menu(menu,"分割、搜尋與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
         Menu(menu,"視窗與工作區…",()=>w.Dispatcher.BeginInvoke(new Action(delegate{if(!locked&&active==t)ShowPopup(Options(null),t);})));
         menu.Items.Add(new Separator());
+        Menu(menu,"快捷鍵一覽…",()=>KeyGuide(w,t.Target,true));
         Menu(menu,"工作台設定…",Preferences);
         Menu(menu,"關閉分頁    Ctrl+Shift+W",()=>RequestClose(t));
+        foreach(var mi in menu.Items.OfType<MenuItem>()){
+            string caption=mi.Header as string;
+            if(caption==null)continue;
+            var shortcut=Regex.Match(caption,@"\s+Ctrl\+(?:Shift\+)?([A-Z]|Space|Tab)$");
+            if(!shortcut.Success)continue;
+            var key=shortcut.Groups[1].Value;
+            if(Reserved(t.Target,key=="Space"?32:key=="Tab"?1:key[0]))mi.Header=caption.Substring(0,shortcut.Index);
+        }
         ShowPopup(menu,t);
     }
     void ToolMenu(){
@@ -94,6 +103,10 @@ namespace Workstation {
         Menu(menu,"主機資源監控…",()=>Inspect(t,false));
         Menu(menu,"鍵盤與滑鼠診斷…",()=>Diagnostics(t));
         Menu(menu,"AI 工作歷史…",()=>HistoryPanel(w,t));
+        Menu(menu,"傳輸佇列與目錄比對…",()=>QueuePanel(t));
+        Menu(menu,"已貼圖片…",()=>ImageShelf(t));
+        Menu(menu,"指令區塊…",()=>CommandBlocks(t));
+        Menu(menu,"斷線前畫面…",()=>Previous(t));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
         Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
@@ -126,9 +139,22 @@ namespace Workstation {
     }
     void TabEvent(Session t,int kind){
         if(kind==1||kind==2){
+            if(kind==2){
+                t.ResumeWatches=String.IsNullOrEmpty(t.Target.User)?null:t.Watches.ToArray();
+                t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
+            }
             ForgetTransient(t);t.Epoch++;t.RecentAgents=new AgentRecord[0];t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
-            if(kind==1)t.NextReady=DateTime.MinValue;
+            if(kind==1){
+                t.NextReady=DateTime.MinValue;
+                if(t.ResumeWatches!=null)foreach(var watch in t.ResumeWatches){
+                    if(watch.Row!=null)watch.Row.Epoch=t.Epoch;
+                    t.Watches.Add(new TmuxWatch{Row=watch.Row,AgentKey=watch.AgentKey,Due=DateTime.UtcNow.AddSeconds(4)});
+                }
+                t.ResumeWatches=null;
+                if(t.RecoveryPlan!=null)t.PendingPlan=t.RecoveryPlan;
+                t.RecoveryPlan=null;
+            }
             if(kind==2){t.PendingPlan=null;t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
@@ -136,7 +162,10 @@ namespace Workstation {
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
         }else if(kind==4&&t==active&&!locked)Picture(t);
         else if(kind>=7&&kind<=10&&!locked&&w.IsEnabled)SmartAction(t,kind);
-        else if(kind==5||kind==6)LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
+        else if(kind==5||kind==6){
+            LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
+            if(kind==5)TrackPicture(t);
+        }
     }
     static void Notify(string title,string text,Session source=null,string key=null){
         RecordNotice(title,text,source,key);if(muted||locked)return;

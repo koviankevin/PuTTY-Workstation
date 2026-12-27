@@ -112,3 +112,55 @@ with tempfile.TemporaryDirectory() as tmp:
     reply=run("report","codex",key)
     assert "pytest" in reply["detail"] and reply["text"]=="done"
     print("PASS Codex proxy history and final message, command and result")
+
+    p=home/"audit"
+    p.mkdir()
+    git(p,"init","-q")
+    git(p,"config","user.name","Test")
+    git(p,"config","user.email","qa@localhost")
+    n="code file.py"
+    f=p/n
+    f.write_bytes(b'old\r\nsame\r\nbefore\r\n')
+    git(p,"add",n)
+    git(p,"commit","-qm","begin work")
+    base=run("baseline",str(p))["key"]
+    f.write_bytes(b'new\r\nsame\r\nafter\r\n')
+    assert run("review",str(p),base)["entries"][0]["title"]==n
+    assert "new" in run("patch",str(p),base)["text"]
+    args=[str(p),base,base,n]
+    data=run("compare-file",*args)
+    assert len(data["entries"])==2 and data["text"].startswith("old")
+    patch=run("undo-preview",*args,data["key"],"0")
+    assert "+old" in patch["text"] and f.read_bytes().startswith(b"new")
+    run("undo",*args,data["key"],"0")
+    assert f.read_bytes()==b"old\r\nsame\r\nafter\r\n"
+    run("undo",*args,data["key"],"all",error="conflict")
+    latest=run("compare-file",*args)
+    git(p,"add",n)
+    run("undo",*args,latest["key"],"all",error="conflict")
+    git(p,"restore","--staged",n)
+    run("undo",*args,latest["key"],"all")
+    assert f.read_bytes()==b"old\r\nsame\r\nbefore\r\n"
+    run("compare-file",str(p),base,base,"../outside",error="stale")
+    assert run("search",str(p),"SAME")["entries"][0]["stamp"]==2
+    assert run("search-git",str(p),"work")["entries"][0]["key"]==base
+    assert "begin work" in run("commit",str(p),base[:12])["text"]
+    assert str(os.getpid()) in run("process",".",str(os.getpid()))["text"]
+    run("process",".","2;false",error="invalid")
+    print("PASS checkpoint block and file restore, conflict, staged/path refusals, Git search, commit and PID")
+    from hashlib import sha256
+    part=".pw-"+uuid.uuid4().hex+".part"
+    dest=str(p/"destination")
+    assert run("stage",dest,part)["stamp"]==0
+    blob=os.urandom(32*1024*1024+67)
+    (p/part).write_bytes(blob)
+    (p/part).chmod(0o600)
+    state=run("stage",dest,part)
+    assert state["key"]==sha256(blob).hexdigest()
+    run("publish",dest,part,"1"*64,str(len(blob)),error="conflict")
+    run("publish",dest,part,state["detail"],str(len(blob)))
+    assert Path(dest).read_bytes()==blob and not (p/part).exists()
+    run("stage",dest,part,error="exists")
+    (p/part).symlink_to(f)
+    run("stage",str(p/"other"),part,error="unavailable")
+    print("PASS SHA-256, 32 MiB+67 bytes atomic publish, stale token, duplicate and symlink refusal")

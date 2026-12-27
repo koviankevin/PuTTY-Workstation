@@ -108,7 +108,8 @@ namespace Workstation {
             if(file.ShowDialog(d)==true)key.Text=file.FileName;
         }));
         var agent=Flag(connection,"允許使用 Pageant 中的金鑰登入",s.Agent);
-        var retry=Flag(connection,"連線異常中斷後，等待 5 秒重連一次",s.Retry);
+        var retry=Flag(connection,"異常斷線時自動重連，最多六次，恢復原有通知",s.Retry);
+        var restorePorts=Flag(connection,"重連成功後重新建立已確認的轉送（需指定登入帳號）",s.RestorePorts);
         connection.Children.Add(Info("不保存密碼或私鑰內容。重連仍會驗證主機，必要時會要求重新登入。"));
         var group=Page("站台與分頁","可依專案分組，收藏的站台會排在最上面。");
         var folder=Input(group,"群組",s.Group,48);
@@ -131,6 +132,10 @@ namespace Workstation {
         snippets.Height=164;snippets.AcceptsReturn=true;snippets.FontFamily=new FontFamily("Consolas");snippets.TextWrapping=TextWrapping.NoWrap;
         var space=Flag(keys,"將 Ctrl + Shift + Space 留給遠端程式",s.PassSpace);
         var studioKeys=Flag(keys,"將 Ctrl + Shift + A / G / E 留給遠端",s.PassStudio);
+        keys.Children.Add(Link("逐項設定快捷鍵…",delegate{
+            s.PassStudio=studioKeys.IsChecked==true;s.PassSpace=space.IsChecked==true;
+            KeyGuide(d,s,false);studioKeys.IsChecked=s.PassStudio;space.IsChecked=s.PassSpace;
+        }));
         var pickMenu=Flag(keys,"選字後顯示浮動選單",s.SelectionMenu);
         var marks=Input(keys,"目錄書籤  ·  每行一個絕對路徑",s.Bookmarks,4096);
         marks.Height=100;marks.AcceptsReturn=true;marks.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
@@ -147,7 +152,7 @@ namespace Workstation {
         foot.Children.Add(Link("取消",()=>d.Close()));
         foot.Children.Add(Link("套用",delegate{
             s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
-            s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;
+            s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;s.RestorePorts=restorePorts.IsChecked==true;
             s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
             s.PassStudio=studioKeys.IsChecked==true;s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
             s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;

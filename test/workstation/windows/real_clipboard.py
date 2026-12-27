@@ -1,8 +1,9 @@
 """Explicit local test. Never persist prior clipboard contents or send them to a server."""
 from transfer_test import *
 from contextlib import contextmanager
-assert shared
-report=ROOT/'qa/clipboard-result.txt'
+isolated = sys.argv[1:] == ['--private-clipboard']
+assert shared or (isolated and not shared and station.lower()!='winsta0')
+report=ROOT/'qa'/('private17-result.txt' if isolated else 'clipboard-result.txt')
 report.write_text('START\n')
 def record(line):
     print(line,flush=True)
@@ -76,6 +77,13 @@ def temporary(picture,fmt):
             ok(U.EmptyClipboard());changed=True
             try:publish(sample)
             finally:seq=sequence()
+        if isolated and fmt==8:
+            # Windows synthesizes CF_BITMAP after the publishing handle is
+            # closed. Verify ownership and the test DIB before measuring.
+            with opened():
+                assert owner()==window and snapshot()[8].startswith(raw)
+                ok(read(2))
+            seq=sequence()
         yield
     finally:
         try:

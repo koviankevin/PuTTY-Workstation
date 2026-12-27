@@ -336,10 +336,12 @@ def safe_count(x):
 def outcome(tool, key):
     check(uuid_key(key) == key and tool in ("codex", "claude"))
     commands, last, tokens, remaining = [], "", 0, -1
+    prompt = ""
     if tool == "codex":
         with proxy() as ch:
             thread = ch.call("thread/read", dict(threadId=key))["thread"]
             check(thread.get("id") == key)
+            prompt = thread.get("preview") or ""
             turns = ch.call("thread/turns/list", dict(threadId=key, itemsView="full",
                                                        limit=1, sortDirection="desc"))["data"]
             for item in (turns[0].get("items") or []) if turns else []:
@@ -377,11 +379,15 @@ def outcome(tool, key):
                 tokens = sum(safe_count(usage.get(k)) for k in
                              ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             parts = msg.get("content")
+            if entry.get("type") == "user" and isinstance(parts, str) and not prompt:
+                prompt = parts
             if not isinstance(parts, list):
                 continue
             for part in parts:
                 if not isinstance(part, dict):
                     continue
+                if entry.get("type") == "user" and part.get("type") == "text" and not prompt:
+                    prompt = part.get("text") or ""
                 if entry.get("type") == "assistant" and part.get("type") == "text":
                     last = part.get("text") or last
                 if part.get("type") == "tool_use" and part.get("name") == "Bash":
@@ -389,7 +395,7 @@ def outcome(tool, key):
                     commands.append(clip((part.get("input") or {}).get("command"), 600))
                 if part.get("type") == "tool_result" and part.get("tool_use_id") in ids:
                     commands.append(("[error] " if part.get("is_error") else "[result] ")+str(part.get("content"))[-700:])
-    return dict(text=last[-12000:], detail="\n".join(commands[-16:]), tokens=tokens, remaining=remaining)
+    return dict(title=clip(prompt, 3000), text=last[-12000:], detail="\n".join(commands[-16:]), tokens=tokens, remaining=remaining)
 
 
 def probe(seq):
@@ -440,8 +446,155 @@ def probe(seq):
     return result
 
 
+def review(op, path, base, *args):
+    """Only restore content of an existing tracked text file, never the index."""
+    root = root_at(path)
+    check(root == absolute(path) and re.fullmatch(r"[0-9a-f]{40,64}", base))
+    git_safe(root)
+    head = git(root, "rev-parse", "HEAD")
+    git(root, "merge-base", "--is-ancestor", base, head)
+    diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"]
+    if op == "patch":
+        return dict(text=git(root, *diff, base, "--")[:24000])
+    if op == "review":
+        names = git(root, *diff, "--name-only", "-z", base, "--").split("\0")
+        names += git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+        names = sorted(set(n for n in names if n and not re.search(r"[\x00-\x1f\\]", n)))
+        return dict(key=head, entries=[dict(path=os.path.join(root, n), title=n)
+                                        for n in names[:400]], limited=len(names)>400)
+    expected_head, name, *rest = args
+    file = os.path.join(root, name)
+    check(expected_head == head and name and not os.path.isabs(name) and
+          file == os.path.realpath(file) and ".git" not in name.split("/") and
+          os.path.commonpath([root, file]) == root, "stale")
+    obj = base+":"+name
+    check(git(root, "cat-file", "-t", obj) == "blob", "unsupported")
+    check(not git(root, "--literal-pathspecs", "ls-files", "-u", "--", name), "conflict")
+    check(not git(root, "--literal-pathspecs", "diff", "--cached", "--name-only", "--", name),
+          "conflict")
+    # Use raw bytes: git() trims trailing newlines.
+    check(int(git(root, "cat-file", "-s", obj)) <= MAX_TEXT, "large")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    old = subprocess.check_output(["git", "--no-replace-objects", "-C", root,
+                                   "cat-file", "blob", obj], env=env, stderr=subprocess.DEVNULL)
+    prev = raw_text(old).splitlines(True)
+    data = edit("open", file)
+    cur = raw_text(base64.b64decode(data["text"])).splitlines(True)
+    check(len(prev)+len(cur) < 12000, "large")
+    blocks = [q[1:] for q in difflib.SequenceMatcher(None, prev, cur).get_opcodes()
+              if q[0] != "equal"]
+    check(0 < len(blocks) <= 400, "unsupported")
+    if op == "compare-file":
+        return dict(text="".join(prev), detail="".join(cur), key=data["key"],
+                    entries=[dict(path=file, title="%d-%d  ->  %d-%d" %
+                                  (a+1, max(a+1, b), c+1, max(c+1, d)),
+                                  stamp=a, tokens=c, remaining=d-c) for a,b,c,d in blocks])
+    token, choice = rest
+    check(token == data["key"], "conflict")
+    if choice == "all":
+        result = old
+    else:
+        index = int(choice)
+        check(0 <= index < len(blocks))
+        a,b,c,d = blocks[index]
+        result = "".join(cur[:c]+prev[a:b]+cur[d:]).encode()
+    check(git(root, "rev-parse", "HEAD") == head, "stale")
+    return edit("preview" if op == "undo-preview" else "write", file, token,
+                base64.b64encode(result).decode())
+
+
+def inspect_token(op, path, value):
+    if op == "process":
+        check(re.fullmatch("[1-9][0-9]{0,8}", value))
+        text = output(["ps", "-p", value, "-o", "pid,ppid,user,etime,pcpu,pmem,stat,comm"])
+        return dict(text=text.decode() if isinstance(text, bytes) else text)
+    root = root_at(path)
+    git_safe(root)
+    if op == "commit":
+        check(re.fullmatch("[a-fA-F0-9]{7,64}", value))
+        oid = git(root, "rev-parse", "--verify", value+"^{commit}")
+        return dict(text=git(root, "show", "--no-ext-diff", "--no-textconv",
+                             "--format=medium", "--stat", "-p", oid, "--")[:36000])
+    check(1 <= len(value) <= 140 and not re.search(r"[\x00-\x1f]", value))
+    if op == "search-git":
+        text = git(root, "log", "-i", "--fixed-strings", "--grep="+value,
+                   "--format=%H %s", "-n", "30", "HEAD", "--")
+        return dict(entries=[dict(path=root, key=s[:40], title=clip(s))
+                             for s in text.splitlines() if re.match("[0-9a-f]{40}", s)])
+    # Tracked files only. Do not descend into ignored trees or follow links.
+    result, budget = [], 16*1024*1024
+    names = git(root, "ls-files", "-z").strip("\0").split("\0")
+    for name in names[:2000]:
+        file = os.path.join(root, name)
+        if not name or re.search(r"[\x00-\x1f\\]", name) or file != os.path.realpath(file):
+            continue
+        if value.casefold() in name.casefold():
+            result.append(dict(path=file, title=clip(name)))
+        try:
+            with os.fdopen(os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                st = os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_size > 1024*1024:
+                    continue
+                data = f.read(min(budget, 1024*1024))
+                budget -= len(data)
+                if b"\0" not in data:
+                    for number, line in enumerate(data.decode("utf-8").splitlines(), 1):
+                        if value.casefold() in line.casefold():
+                            result.append(dict(path=file, stamp=number, title=clip(line)))
+                            if len(result) >= 60:
+                                break
+        except (OSError, UnicodeError):
+            pass
+        if budget <= 0 or len(result) >= 60:
+            break
+    return dict(entries=result[:60], limited=budget<=0 or len(result)>=60 or len(names)>2000)
+
+
+def transfer(op, dest, part="", token="", length=""):
+    """Hash regular files, publish verified random parts via exclusive link."""
+    dest = absolute(dest)
+    parent = os.path.dirname(dest)
+    check(parent == os.path.realpath(parent) and os.path.isdir(parent))
+    if part:
+        check(re.fullmatch(r"\.pw-[a-f0-9]{32}\.part", part))
+    name = part or os.path.basename(dest)
+    path = os.path.join(parent, name)
+    if op == "stage" and part:
+        check(not os.path.lexists(dest), "exists")
+        if not os.path.lexists(path):
+            return dict(path=dest, stamp=0)
+    with directory_fd(parent) as d:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+        with os.fdopen(fd,"rb") as f:
+            st = os.fstat(fd)
+            check(stat.S_ISREG(st.st_mode) and (not part or
+                  (st.st_nlink == 1 and st.st_uid == os.geteuid() and not st.st_mode & 0o077)))
+            state = repr((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns))
+            identity = hashlib.sha256(state.encode()).hexdigest()
+            if op == "publish":
+                check(part and identity == token and int(length) == st.st_size, "conflict")
+                os.fsync(fd)
+                check(os.stat(name,dir_fd=d,follow_symlinks=False).st_ctime_ns == st.st_ctime_ns
+                      and os.path.samestat(st,os.stat(name,dir_fd=d,follow_symlinks=False)), "conflict")
+                os.link(name, os.path.basename(dest), src_dir_fd=d, dst_dir_fd=d, follow_symlinks=False)
+                os.unlink(name, dir_fd=d)
+                return dict(text="saved")
+            h = hashlib.sha256()
+            for block in iter(lambda: f.read(1024*1024), b""):
+                h.update(block)
+            check(os.fstat(fd).st_ctime_ns == st.st_ctime_ns, "conflict")
+            return dict(path=dest, key=h.hexdigest(), detail=identity, stamp=st.st_size)
+
+
 def studio(request):
     op, *args = request
+    if op in ("review", "compare-file", "undo-preview", "undo", "patch"):
+        return review(op, *args)
+    if op in ("process", "commit", "search", "search-git"):
+        return inspect_token(op, *args)
+    if op in ("stage", "publish"):
+        return transfer(op, *args)
     if op in ("trees", "create", "compare", "remove", "merge", "baseline", "delta"):
         return workspace(op, *args)
     if op in ("open", "preview", "write"):

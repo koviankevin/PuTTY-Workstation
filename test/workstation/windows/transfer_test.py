@@ -89,6 +89,23 @@ class Fixture(p.ServerInterface):
                             dict(path='/work/rtl',branch='main',key='a'*40),
                             dict(path='/work/timing',branch='feature/timing',key='b'*40),
                             dict(path='/work/review',branch='review/core',key='c'*40)])
+                    elif op in ('stage','publish'):
+                        dest=args[0]
+                        name=('./'+args[1]) if len(args)>1 else dest
+                        if op=='publish':
+                            assert name in self.files and dest not in self.files
+                            assert int(args[-1])==len(self.files[name].data)
+                            self.files[dest]=self.files.pop(name)
+                            data=dict(text="saved")
+                        elif name in self.files:
+                            raw=self.files[name].data
+                            data=dict(path=dest,stamp=len(raw),key=hashlib.sha256(raw).hexdigest(),detail="f"*64)
+                        else:
+                            data=dict(path=dest,stamp=0)
+                    elif op=='review':
+                        data=dict(key='b'*40,entries=[dict(path='/work/rtl/src/core.sv',title='src/core.sv')])
+                    elif op in ('search','search-git'):
+                        data=dict(entries=[dict(path='/work/rtl/src/core.sv',title='assign enable = 1;',stamp=12,key='f'*40)])
                     elif op=='history':
                         data=dict(entries=[
                             dict(path='/work/timing',stamp=1798268400,branch='feature/timing',tool='codex',key=key,title='Review timing constraints'),
@@ -258,6 +275,9 @@ class Store(p.SFTPServerInterface):
             return f
         if path.startswith('./') or path=='/tmp/sample.txt':
             if flags&os.O_WRONLY:
+                if re.fullmatch(r'\./\.pw-[0-9a-f]{32}\.part',path) and not flags&os.O_CREAT:
+                    assert path in self.owner.files
+                    f=self.owner.files[path];f.done=False;return f
                 assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT
                 if path in self.owner.files:return p.SFTP_PERMISSION_DENIED
                 f=File(path,self.owner);self.owner.files[path]=f;return f
@@ -281,7 +301,7 @@ def clipboard(fmt):
 def paste(app,h,repeat=False):
     private()
     assert pid(h)==app.p.pid and cls(h)=='PuTTY'
-    if shared:assert not repeat
+    if shared or sys.argv[1:]==['--private-clipboard']:assert not repeat
     elif kind:ok(api(U,'SetPropW',I,H,S,H)(h,'WS_TEST_FORMAT',kind))
     else:api(U,'RemovePropW',H,H,S)(h,'WS_TEST_FORMAT')
     cur=K.GetCurrentThreadId()

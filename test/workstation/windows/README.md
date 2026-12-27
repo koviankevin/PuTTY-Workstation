@@ -56,14 +56,14 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 
 ## 發行 Windows 版本
 
-每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [私人 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
+每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [公開 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
 
 1. 更新 `version.h`、工作台組件版本、README 下載連結、CHANGELOG.md 與 WINDOWS-QA.md。版本紀錄使用 `## vX.Y.Z-preview` 或 `## vX.Y.Z` 標題。完成上方建置與回歸測試後提交，推送 main 與對應標籤。
 2. 指定剛建立的版本標籤和 ZIP 路徑。用 `--pack-from` 指向已測試的兩個執行檔所在目錄。腳本只收錄指定的兩個 x64 執行檔、標籤中的授權、使用說明、測試報告、版本紀錄、快速入門和截圖，並計算包內每個檔案的校驗值。若已打包，省略 `--pack-from` 即可單獨檢查既有 ZIP。
-3. 確定本機檢查通過後使用 `--publish`。腳本會核對私人儲存庫和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
+3. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.6.0'
+$tag = 'v1.7.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
 python windows/publish_release.py $tag $zip --publish
@@ -81,7 +81,18 @@ python windows/publish_release.py $tag $zip --publish
 
 腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的兩個執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
 
-## 選用的真實剪貼簿驗證
+## 1.7.0 續傳、穩定性與剪貼簿
+
+兩輪工作台測試涵蓋分段續傳、跨兩條獨立 SSH 連線的 SFTP 中繼、暫停、SHA-256、快捷鍵篩選與交接。Ubuntu 的 studio_test.py 另測真實 Git 檔案與區塊復原、暫存區及衝突保護、搜尋、程序資訊、校驗和同目錄發布。
+
+```powershell
+python test/workstation/windows/soak_test.py
+python test/workstation/windows/real_clipboard.py --private-clipboard
+```
+
+第一項約六分鐘，使用隔離桌面和臨時回環 SSH。每回合切換方向鍵模式，連續輸出文字並驗證按鍵，主動斷線四次，包含一次短暫關閉測試監聽埠。測試只檢查收到的啟動指令，不執行模型。第二項使用獨立的非互動視窗站及其真實 Windows 剪貼簿。驗證正式核心的 PNG 與 DIB 貼圖、遠端像素、輸入路徑與還原。查看 qa/private17-result.txt 的兩次還原與 DONE。Windows 若拒絕該視窗站使用剪貼簿，請記錄為未完成，不自動切換到使用者剪貼簿。
+
+## 選用的互動桌面剪貼簿驗證
 
 此項測試會暫時改動正在登入的 Windows 帳戶的剪貼簿，請先確定沒有需要保留的敏感資料，使用空白或簡單純文字剪貼簿。請在互動桌面自行執行下列指令，期間不要複製、切換使用者或關閉測試程序。
 

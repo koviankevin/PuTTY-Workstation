@@ -258,6 +258,8 @@ static void workspace_started(Seat *seat)
     WinGuiSeat *wgs = container_of(seat, WinGuiSeat, seat);
     if (workstation_tab) {
         wgs->ws_started = true;
+        wgs->ws_retries = 0;
+        KillTimer(wgs->term_hwnd, 0x5451);
         PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
                     1, (LPARAM)wgs->term_hwnd);
     }
@@ -322,6 +324,15 @@ static void start_backend(WinGuiSeat *wgs)
     conf_free(launch);
 #endif
     if (error) {
+#ifdef PUTTY_WORKSTATION
+        if (workstation_tab && wgs->ws_retries && wgs->ws_retries < 6 &&
+            SetTimer(wgs->term_hwnd, 0x5451, wgs->ws_retries < 3 ?
+                     5000u << wgs->ws_retries : 30000, NULL)) {
+            wgs->ws_retries++;
+            sfree(error);
+            return;
+        }
+#endif
         char *str = dupprintf("%s Error", appname);
         char *msg;
         if (cmdline_tooltype & TOOLTYPE_NONNETWORK) {
@@ -924,6 +935,10 @@ static void wgs_cleanup(WinGuiSeat *wgs)
         DeleteObject(wgs->pal);
     if (wgs->ws_pick)
         strbuf_free(wgs->ws_pick);
+#ifdef PUTTY_WORKSTATION
+    if (wgs->ws_previous)
+        strbuf_free(wgs->ws_previous);
+#endif
     wgs_unlink(wgs);
     sfree(wgs);
 }
@@ -1215,12 +1230,29 @@ static void win_seat_connection_fatal(Seat *seat, const char *msg)
 {
     WinGuiSeat *wgs = container_of(seat, WinGuiSeat, seat);
 #ifdef PUTTY_WORKSTATION
-    if (workstation_tab && wgs->ws_started &&
-        GetEnvironmentVariableA("PW_RETRY", NULL, 0) &&
-        SetTimer(wgs->term_hwnd, 0x5451, 5000, NULL)) {
+    bool retryable = strstr(msg, "Network error") || strstr(msg, "Connection timed out") ||
+        strstr(msg, "Unable to open connection") || strstr(msg, "Host does not exist");
+    if (workstation_tab && (wgs->ws_started || (wgs->ws_retries && retryable)) &&
+        wgs->ws_retries < 6 && GetEnvironmentVariableA("PW_RETRY", NULL, 0) &&
+        SetTimer(wgs->term_hwnd, 0x5451, wgs->ws_retries < 3 ?
+                 5000u << wgs->ws_retries : 30000, NULL)) {
+        if (!wgs->ws_retries && !wgs->ws_history) {
+            wgs->ws_history = strbuf_new_nm();
+            term_copy_screen(wgs->term, WS_HISTORY_CLIP);
+            if (wgs->ws_previous)
+                strbuf_free(wgs->ws_previous);
+            wgs->ws_previous = wgs->ws_history;
+            wgs->ws_history = NULL;
+        }
+        SetEnvironmentVariableA("PW_RECOVER", "1");
+        /* Never reuse an implicit startup command on an automatic retry. */
+        conf_set_str(wgs->conf, CONF_remote_cmd, "");
+        conf_set_str(wgs->conf, CONF_remote_cmd2, "");
+        if (!wgs->ws_retries)
+            PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                        2, (LPARAM)wgs->term_hwnd);
         wgs->ws_started = false;
-        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
-                    2, (LPARAM)wgs->term_hwnd);
+        wgs->ws_retries++;
         queue_toplevel_callback(close_session, wgs);
         return;
     }
@@ -3388,6 +3420,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         }
         sys_cursor_update(wgs);
         return 0;
+#ifdef PUTTY_WORKSTATION
+      case WM_DPICHANGED_AFTERPARENT:
+        if (workstation_tab && wgs && wgs->term) {
+            wgs->dpi_info.cur_dpi.x = wgs->dpi_info.cur_dpi.y = 0;
+            reset_window(wgs, 3);
+        }
+        return 0;
+#endif
       case WM_DPICHANGED:
         wgs->dpi_info.cur_dpi.x = LOWORD(wParam);
         wgs->dpi_info.cur_dpi.y = HIWORD(wParam);
@@ -4697,7 +4737,13 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
         if (workstation_tab && !left_alt &&
             (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
             bool cycle = wParam == VK_TAB && (shift_state == 2 || shift_state == 3);
-            if (cycle || (shift_state == 3 &&
+            char passed[64] = {0};
+            DWORD np = GetEnvironmentVariableA("PW_KEYS", passed, lenof(passed));
+            bool reserved = np && np < lenof(passed) &&
+                ((cycle && strchr(passed, '#')) ||
+                 (shift_state == 3 && wParam > 0 && wParam < 128 &&
+                  strchr(passed, (int)wParam)));
+            if (!reserved && (cycle || (shift_state == 3 &&
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
                            wParam == 'D' || wParam == 'B' || wParam == 'F' ||
                            wParam == 'P' || wParam == 'J' ||
@@ -4707,7 +4753,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
                             !GetEnvironmentVariableA("PW_PASS_SPACE", NULL, 0)) ||
                            (wParam >= '1' && wParam <= '6'))) ||
                 (shift_state == 2 && wParam == 'F' &&
-                 GetEnvironmentVariableA("PW_FIND", NULL, 0))) {
+                 GetEnvironmentVariableA("PW_FIND", NULL, 0)))) {
                 if (!(HIWORD(lParam) & KF_REPEAT))
                     PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT),
                                 WM_TAB_ACTION, cycle ? (shift_state == 3 ? 2 : 1) :
@@ -5734,11 +5780,43 @@ static DWORD WINAPI clipboard_read_threadfunc(void *param)
 static void workspace_paste_text(WinGuiSeat *wgs, wchar_t *data, size_t len)
 {
 #ifdef PUTTY_WORKSTATION
-    if (workstation_tab && (wcschr(data, L'\r') || wcschr(data, L'\n')) &&
-        MessageBoxW(wgs->term_hwnd,
-                    L"Paste text containing line breaks? This can run commands immediately.",
-                    L"PuTTY | Confirm paste", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
-        return;
+    if (workstation_tab && data && len) {
+        bool sensitive = false, multi = false;
+        static const wchar_t *const signs[] = {
+            L"PRIVATE KEY-----", L"ghp_", L"github_pat_", L"sk-", L"Bearer ",
+            L"token=", L"password=", L"api_key=", L"AKIA", L"xoxb-"
+        };
+        for (size_t i = 0; i < len; i++) {
+            if (data[i] == '\r' || data[i] == '\n')
+                multi = true;
+            for (size_t j = 0; !sensitive && j < lenof(signs); j++) {
+                size_t n = wcslen(signs[j]);
+                if (len-i >= n && !_wcsnicmp(data+i, signs[j], n))
+                    sensitive = true;
+            }
+        }
+        if (multi || sensitive) {
+            wchar_t prompt[900];
+            wcscpy(prompt, sensitive ?
+                L"Possible credential or private key. Preview hidden. Paste into this session?" :
+                L"Line breaks can run commands immediately. Paste this text?\n\n");
+            if (!sensitive) {
+                size_t k = wcslen(prompt);
+                for (size_t i = 0; i < len && i < 640; i++)
+                    prompt[k++] = data[i] < 32 && data[i] != '\n' &&
+                        data[i] != '\r' && data[i] != '\t' ? '?' : data[i];
+                prompt[k] = 0;
+                if (len > 640)
+                    wcscat(prompt, L"\n[Preview truncated]");
+            }
+            Backend *before = wgs->backend;
+            int answer = MessageBoxW(wgs->term_hwnd, prompt, L"PuTTY | Confirm paste",
+                                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING);
+            smemclr(prompt, sizeof(prompt));
+            if (answer != IDYES || !before || before != wgs->backend || wgs->session_closed)
+                return;
+        }
+    }
 #endif
     term_do_paste(wgs->term, data, len);
 }

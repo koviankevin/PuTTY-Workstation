@@ -5,6 +5,13 @@ set(CMAKE_C_STANDARD 99)
 
 include(cmake/setup.cmake)
 
+# Do not expose the builder's checkout location in Windows diagnostics.
+if(MSVC AND MSVC_VERSION GREATER_EQUAL 1930)
+  file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" ws_root)
+  add_compile_options("$<$<COMPILE_LANGUAGE:C>:/experimental:deterministic>"
+                      "$<$<COMPILE_LANGUAGE:C>:/pathmap:${ws_root}=PuTTY-Workstation>")
+endif()
+
 # Scan the docs directory first, so that when we start calling
 # installed_program(), we'll know if we have man pages available
 add_subdirectory(doc)

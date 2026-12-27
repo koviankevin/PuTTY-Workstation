@@ -240,7 +240,8 @@ static void reply(WorkspaceTransfer *u)
             put_uint32(p, SSH_FXF_READ);
             put_uint32(p, 0);
         } else if (u->op != WS_LIST) {
-            put_uint32(p, SSH_FXF_WRITE | SSH_FXF_CREAT | SSH_FXF_EXCL);
+            put_uint32(p, u->op == WS_PUT && u->position ?
+                       SSH_FXF_WRITE : SSH_FXF_WRITE | SSH_FXF_CREAT | SSH_FXF_EXCL);
             put_uint32(p, SSH_FILEXFER_ATTR_PERMISSIONS);
             put_uint32(p, 0600);
         }
@@ -572,7 +573,11 @@ void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
     u->payload = strbuf_new_nm();
     if (op == WS_GET && body.len == 8)
         u->position = GET_64BIT_MSB_FIRST(body.ptr);
-    else if (op == WS_PUT)
+    else if (op == WS_RESUME) {
+        u->op = WS_PUT;
+        u->position = GET_64BIT_MSB_FIRST(body.ptr);
+        put_data(u->payload, (const char *)body.ptr + 8, body.len - 8);
+    } else if (op == WS_PUT)
         put_data(u->payload, body.ptr, body.len);
     u->rx = strbuf_new_nm();
     if (op == WS_STUDIO) {

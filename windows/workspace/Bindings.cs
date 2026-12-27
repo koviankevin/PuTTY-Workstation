@@ -168,7 +168,7 @@ namespace Workstation {
         var tool=Choice(page,"工具",new[]{"Codex","Claude Code"},0);
         var dir=Input(page,"專案絕對路徑  ·  . 代表登入目錄",folder??".",4096);
         var name=Input(page,"工作名稱  ·  選填","",55);
-        var capture=Flag(page,"記錄乾淨的 Git 起點，供完成報告比對",folder!=null);
+        var capture=Flag(page,"記錄乾淨的 Git 起點，供審查及復原",true);
         var create=Flag(page,"先從 HEAD 新建獨立 worktree，自動記錄起點",false);
         var extra=new StackPanel{Visibility=Visibility.Collapsed};page.Children.Add(extra);
         var branch=Input(extra,"新分支","",120);var path=Input(extra,"新工作目錄絕對路徑","",4096);
@@ -192,8 +192,12 @@ namespace Workstation {
                     destination=created.path;
                 }
                 if(capture.IsChecked==true||create.IsChecked==true){
-                    baseline=await Studio(tabs[i],epochs[i],"baseline",destination);
-                    if(!FilePick.Absolute(baseline.path)||!ObjectId(baseline.key))throw new InvalidDataException();
+                    try{baseline=await Studio(tabs[i],epochs[i],"baseline",destination);}
+                    catch(IOException){
+                        if(create.IsChecked==true||!Live(tabs[i],epochs[i])||
+                           !Confirm(d,"無法記錄檢查點","請確認此目錄是受信任的工作區。沒有乾淨的 Git 起點，將無法逐區塊復原。仍要建立工作？\n"+destination))return;
+                    }
+                    if(baseline!=null&&(!FilePick.Absolute(baseline.path)||!ObjectId(baseline.key)))throw new InvalidDataException();
                 }
                 var site=await StartLinked(tabs[i],epochs[i],tool.SelectedIndex==1,destination,name.Text.Trim(),baseline);
                 busy=false;if(!d.IsVisible||!Live(tabs[i],epochs[i]))return;

@@ -101,6 +101,7 @@ namespace Workstation {
         var branch=Input(a,"新分支","",120);var dest=Input(b,"新 worktree 的絕對路徑","",4096);
         page.Children.Add(inputs);
         var tools=new WrapPanel{Margin=new Thickness(0,10,0,6)};page.Children.Add(tools);
+        tools.Children.Add(PeekAction("審查與復原",()=>Checkpoints(d,t,null)));
         var note=Info("先按「列出工作目錄」，再選取要比較或接手的分支。");DockPanel.SetDock(note,Dock.Bottom);root.Children.Add(note);
         var list=StudioList();root.Children.Add(list);
         StudioRow data=null;bool busy=false;

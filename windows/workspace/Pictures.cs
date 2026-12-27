@@ -92,7 +92,7 @@ namespace Workstation {
                 if(state.Cancel)throw new OperationCanceledException();
             }));
             if(session!=t.Epoch)return;
-            if(t.Target.Expire!=0)t.Temporary[path]=DateTime.UtcNow.AddMinutes(new[]{0,10,60,1440}[t.Target.Expire]);
+            t.Temporary[path]=t.Target.Expire==0?DateTime.MaxValue:DateTime.UtcNow.AddMinutes(new[]{0,10,60,1440}[t.Target.Expire]);
             state.Note="已上傳   "+path;
             LogTransfer(t,state.Note);
             if(!locked&&active==t&&tabs.Contains(t))await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Paste,".",path));

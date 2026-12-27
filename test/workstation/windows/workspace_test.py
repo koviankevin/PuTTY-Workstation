@@ -156,7 +156,11 @@ try:
             assert not any(b"capture-pane -p -t '$9:@5.%4'" in q for q in one.queries)
             assert not any(b"send-keys" in q for q in one.queries+two.queries)
             print("PASS exact inactive pane snapshot and focus, Claude launch, no injected keys")
-            assert not two.files and not two.listed and one.listed
+            assert not two.listed and one.listed
+            assert list(two.files)==['./relay17.bin']
+            assert bytes(two.files['./relay17.bin'].data)==bytes(one.files['./queue17.bin'].data)
+            assert len(two.files['./relay17.bin'].data)==1048909
+            print('PASS resumed SFTP upload, independent remote-to-remote payload, SHA and download')
             assert any(q.startswith(b'tmux list-sessions ') for q in two.queries)
             assert any(q.startswith(b'tmux list-panes ') for q in one.queries)
             assert any(b"tmux capture-pane -p -t '$7:'" in q for q in one.queries)

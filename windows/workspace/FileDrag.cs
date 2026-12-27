@@ -209,6 +209,7 @@ namespace Workstation {
         area.PreviewDragOver+=DropOver;area.PreviewDragEnter+=DropOver;
         area.PreviewDragLeave+=delegate{Highlight(false);};
         area.PreviewDrop+=delegate(object o,DragEventArgs e){
+            if(HandleRelay(e,true))return;
             e.Handled=true;e.Effects=DragDropEffects.None;Highlight(false);
             var t=active;
             if(!AcceptDrop(e))return;
@@ -221,7 +222,8 @@ namespace Workstation {
             pendingDrag=null;
             if(e.ClickCount!=1||active==null||active.Files.Busy)return;
             var row=ItemsControl.ContainerFromElement(Entries,e.OriginalSource as DependencyObject) as ListBoxItem;
-            if(row==null||((RemoteEntry)row.Tag).Special||Keyboard.Modifiers!=ModifierKeys.None)return;
+            if(row==null||((RemoteEntry)row.Tag).Special||
+               (Keyboard.Modifiers!=ModifierKeys.None&&Keyboard.Modifiers!=ModifierKeys.Shift))return;
             fileStart=e.GetPosition(Entries);
             if(row.IsSelected&&Entries.SelectedItems.Count>1){
                 pendingDrag=Entries.SelectedItems.Cast<ListBoxItem>().Select(r=>(RemoteEntry)r.Tag).ToArray();
@@ -247,6 +249,10 @@ namespace Workstation {
             e.Handled=true;
             var t=active;
             if(t==null||t.Files.Busy||list.Any(f=>!t.Files.Entries.Contains(f)))return;
+            if(Keyboard.Modifiers==ModifierKeys.Shift){
+                if(list.Length==1&&!list[0].Folder)RelayDrag(t,list[0]);
+                return;
+            }
             t.Files.Busy=true;t.Files.Error=false;
             try{
                 using(var drag=new RemoteDrag(t,list)){
@@ -264,6 +270,7 @@ namespace Workstation {
             (e.AllowedEffects&DragDropEffects.Copy)!=0&&e.Data.GetDataPresent(DataFormats.FileDrop,false);
     }
     void DropOver(object sender,DragEventArgs e){
+        if(HandleRelay(e,false))return;
         e.Handled=true;bool ok=AcceptDrop(e);
         e.Effects=ok?DragDropEffects.Copy:DragDropEffects.None;Highlight(ok);
     }

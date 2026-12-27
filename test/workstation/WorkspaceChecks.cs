@@ -563,7 +563,7 @@ namespace Workstation {
             File.WriteAllBytes(db.LayoutPath,safe);
             a.Select(first);a.ToggleFiles(true);
             Until(()=>!first.Files.Busy,"SFTP list completed");
-            Check(first.Files.Loaded&&a.Entries.Items.Count==3&&first.Files.Entries[0].Folder,"SFTP parsed folders, UTF8, attributes, rejected unsafe names "+first.Files.Note);
+            Check(first.Files.Loaded&&a.Entries.Items.Count==4&&first.Files.Entries.Any(x=>x.Name=="queue17.bin")&&first.Files.Entries[0].Folder,"SFTP parsed folders, UTF8, attributes, rejected unsafe names "+first.Files.Note);
             a.Entries.SelectedIndex=0;a.EnterEntry();
             Until(()=>!first.Files.Busy&&first.Files.Directory=="./reports","open remote folder");
             a.Request(first,Sftp.List,Sftp.Parent(first.Files.Directory),null);
@@ -631,9 +631,12 @@ namespace Workstation {
             if(pictures)PreviewChecks(a,first);
             a.Select(second);Stroke(second,'G',34);
             if(!pictures){
+                second.Watches.Add(new TmuxWatch{AgentKey="codex.test",Due=DateTime.UtcNow.AddMinutes(10)});
                 File.WriteAllText("disconnect","test");
                 Until(()=>File.Exists("connected-again"),"reconnect with fresh host verification after transport loss");
                 Pump(200);Stroke(second,'H',35);Check(!second.Retrying,"reconnected tab is active");
+                Check(second.Watches.Count==1&&second.Watches[0].AgentKey=="codex.test","restore AI watcher after login");
+                Check(System.Text.Encoding.Unicode.GetString(Sftp.Operation(second.Engine,32)).Contains("SSH local test"),"previous screen retained across reconnection");
             }
             a.CloseEngine(first);Until(()=>a.tabs.Count==1&&a.active==second&&!a.Split,"promote split survivor");
             a.CloseEngine(second);Until(()=>a.tabs.Count==0,"restored tabs closed");

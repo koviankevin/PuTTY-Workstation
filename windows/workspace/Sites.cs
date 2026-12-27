@@ -12,6 +12,8 @@ namespace Workstation {
  public class Site {
     public string Name, Host, User;
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
+    public bool RestorePorts;
+    public string RemoteKeys="";
     public bool PassSpace,SelectionMenu,PassStudio;
     public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
@@ -38,6 +40,8 @@ namespace Workstation {
             throw new ArgumentException("請選擇登入和貼圖設定。");
     }
     public void CheckExtras(){
+        if(RemoteKeys==null||RemoteKeys.Length>30||Regex.IsMatch(RemoteKeys,@"[^TNDWBFPJAGE123456#]"))
+            throw new ArgumentException("快捷鍵設定無效。");
         if(Group==null||Group.Length>48||Regex.IsMatch(Group,@"[\p{Cc}\p{Cf}]")||
            Accent<0||Accent>5||Font<0||Font>3||TextSize<8||TextSize>32||
            Theme<0||Theme>3||Opacity<70||Opacity>100||Expire<0||Expire>3)
