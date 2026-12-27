@@ -1423,6 +1423,9 @@ static void term_schedule_vbell(Terminal *term, bool already_started,
 static void power_on(Terminal *term, bool clear)
 {
     term->workstation_cwd[0] = 0;
+    term->ws_enabled = term->ws_running = false;
+    term->ws_head = term->ws_count = 0;
+    smemclr(term->ws_blocks, sizeof(term->ws_blocks));
     term->alt_x = term->alt_y = 0;
     term->savecurs.x = term->savecurs.y = 0;
     term->alt_savecurs.x = term->alt_savecurs.y = 0;
@@ -3223,6 +3226,24 @@ static void do_osc(Terminal *term)
                 term_schedule_update(term);
             }
             break;
+          case 777:
+            /* A display-only, opt-in command transcript. No remote marker
+             * can send input or request access to a local file. */
+            if (!term->ws_enabled || term->osc_strlen >= OSC_STR_MAX)
+                break;
+            if (!strcmp(term->osc_string, "PW+C")) {
+                if (term->ws_count == lenof(term->ws_blocks))
+                    term->ws_count--;
+                term->ws_blocks[term->ws_head].used = 0;
+                term->ws_running = true;
+            } else if (term->ws_running && !strncmp(term->osc_string,"PW+D;",5)) {
+                memcpy(term->ws_blocks[term->ws_head].meta, term->osc_string+5,
+                       term->osc_strlen-4);
+                term->ws_running = false;
+                term->ws_head = (term->ws_head+1) % lenof(term->ws_blocks);
+                term->ws_count++;
+            }
+            break;
           case 7:
             /* OSC 7 is an untrusted hint, never a command or a local file. */
             term->workstation_cwd[0] = 0;
@@ -3301,6 +3322,12 @@ static void term_print_finish(Terminal *term)
 
 static void term_display_graphic_char(Terminal *term, unsigned long c)
 {
+    if (term->ws_running && !term->alt_which) {
+        unsigned i = term->ws_head;
+        if (term->ws_blocks[i].used < lenof(term->ws_blocks[i].data))
+            term->ws_blocks[i].data[term->ws_blocks[i].used++] =
+                DIRECT_CHAR(c) ? c & 255 : c > 0xffff ? 0xfffd : c;
+    }
     termline *cline = scrlineptr(term->curs.y);
     int width = 0;
     if (DIRECT_CHAR(c))
@@ -4058,6 +4085,11 @@ static void term_out(Terminal *term, bool called_from_term_data)
               case '\013':            /* VT: Line tabulation */
                 compatibility(VT100);
               case '\012':            /* LF: Line feed */
+                if (term->ws_running && !term->alt_which) {
+                    unsigned i = term->ws_head;
+                    if (term->ws_blocks[i].used < lenof(term->ws_blocks[i].data))
+                        term->ws_blocks[i].data[term->ws_blocks[i].used++] = 10;
+                }
                 if (term->curs.y == term->marg_b)
                     scroll(term, term->marg_t, term->marg_b, 1, true);
                 else if (term->curs.y < term->rows - 1)

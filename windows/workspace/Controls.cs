@@ -90,6 +90,8 @@ namespace Workstation {
         if(s.Group!="")summary.Add(s.Group);
         if(s.Launch>0)summary.Add(launchOptions[s.Launch]);
         if(s.KeyFile!="")summary.Add("PPK");
+        if(!String.IsNullOrEmpty(s.Via))summary.Add("經 "+s.Via);
+        if(s.Follow)summary.Add("跟隨目錄");
         if(s.Retry)summary.Add("自動重連");
         if(s.Paste>0&&(s.Preview||s.Expire!=0||s.ImageDir!="/tmp"))summary.Add("預覽貼圖");
         else if(s.Paste==2)summary.Add("自動貼圖");
@@ -101,6 +103,10 @@ namespace Workstation {
         var root=Body(d);var foot=Footer(root);
         var s=draft.Copy();
         var connection=Page("連線與登入","設定會套用到下一次連線。按「儲存站台」可保留這些偏好。");
+        var hosts=new[]{"直接連線"}.Concat(db.All.Where(x=>x!=editing).Select(x=>x.Name)).ToArray();
+        var via=Choice(connection,"SSH 跳板站台  ·  可串接四層",hosts,s.Via==""?0:Array.IndexOf(hosts,s.Via));
+        var follow=Flag(connection,"跟隨 tmux 或 Shell 目錄  ·  SFTP、Git、搜尋與 AI",s.Follow);
+        var hover=Flag(connection,"Ctrl 懸停預覽  ·  允許讀取目前遠端目錄的檔案",s.Hover);
         var launch=Choice(connection,"登入後啟動",launchOptions,s.Launch);
         var key=Input(connection,"PuTTY 私鑰  ·  可留空",s.KeyFile,1000);
         connection.Children.Add(Link("選擇 .ppk",delegate{
@@ -157,8 +163,11 @@ namespace Workstation {
             s.PassStudio=studioKeys.IsChecked==true;s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
             s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
             s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
-            try{s.CheckExtras();}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
-            s.Paste=paste.SelectedIndex;s.Launch=launch.SelectedIndex;draft=s;
+            if(via.SelectedIndex<0){MessageBox.Show(d,"請確認跳板站台。");return;}
+            s.Via=via.SelectedIndex==0?"":hosts[via.SelectedIndex];
+            s.Follow=follow.IsChecked==true;s.Hover=hover.IsChecked==true;
+            try{s.CheckExtras();Workspace.Route(s,db.All);}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
+            s.Paste=s.Via!=draft.Via&&paste.SelectedIndex==2?1:paste.SelectedIndex;s.Launch=launch.SelectedIndex;draft=s;
             ShowSummary();Note("已套用。儲存站台後，下次連線會沿用這些設定。",true);d.Close();
         },true));
         d.ShowDialog();

@@ -93,7 +93,7 @@ namespace Workstation {
         var d=Sheet("Git 工作台",900,646);var root=Body(d);var foot=Footer(root);
         var page=Page("Git 工作台",t.Target.Endpoint+"    ·    請僅在信任的儲存庫讀取及操作。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
-        var dir=Input(page,"主工作目錄",t.ProjectDirectory??t.Files.Directory,4096);
+        var dir=Input(page,"主工作目錄",ProjectRoot(t),4096);
         var inputs=new Grid();
         inputs.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star)});
         inputs.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});

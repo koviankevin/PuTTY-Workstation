@@ -34,8 +34,8 @@ namespace Workstation {
         var system=GetSystemMenu(hwnd,false);
         if(system==IntPtr.Zero)return;
         AppendMenu(system,0x800,UIntPtr.Zero,null);
-        AppendMenu(system,0,new UIntPtr(ManagementCommand),"工作台選單    Ctrl+Shift+P");
-        AppendMenu(system,0,new UIntPtr(0x6A10),"通知中心    Ctrl+Shift+J");
+        AppendMenu(system,0,new UIntPtr(ManagementCommand),"工作台選單");
+        AppendMenu(system,0,new UIntPtr(0x6A10),"通知中心");
     }
     ContextMenu popup;
     void ShowPopup(ContextMenu menu,Session t){
@@ -58,42 +58,35 @@ namespace Workstation {
         if(t==null){Btn("More").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
         if(Blocked(t))return;
         var menu=new ContextMenu();
-        Menu(menu,"新增連線    Ctrl+Shift+T",()=>Edit(null));
-        Menu(menu,"所有分頁…    Ctrl+Tab",ChooseTab);
-        Menu(menu,RailOpen?"收起管理介面    Ctrl+Shift+B":"顯示分頁和連線欄    Ctrl+Shift+B",ToggleRail);
+        Menu(menu,"新增連線"+Hint(t.Target,'T'),()=>Edit(null));
+        Menu(menu,"所有分頁…"+Hint(t.Target,1),ChooseTab);
+        Menu(menu,RailOpen?"收起管理介面"+Hint(t.Target,'B'):"顯示分頁和連線欄"+Hint(t.Target,'B'),ToggleRail);
         menu.Items.Add(new Separator());
-        Menu(menu,t.Target.PassSpace?"快速搜尋…":"快速搜尋    Ctrl+Shift+Space",QuickJump);
-        Menu(menu,t.Target.PassStudio?"AI 工作台…":"AI 工作台    Ctrl+Shift+A",AiPanel);
+        Menu(menu,t.Target.PassSpace?"快速搜尋…":"快速搜尋"+Hint(t.Target,32),QuickJump);
+        Menu(menu,t.Target.PassStudio?"AI 工作台…":"AI 工作台"+Hint(t.Target,'A'),AiPanel);
         Menu(menu,"待處理工作…",()=>AgentPanel(true,null));
-        Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
+        Menu(menu,"通知中心"+Hint(t.Target,'J'),Notifications);
         Menu(menu,"遠端環境健康檢查…",()=>Health(t));
-        Menu(menu,t.Target.PassStudio?"Git 工作台…":"Git 工作台    Ctrl+Shift+G",()=>Trees(t));
+        Menu(menu,t.Target.PassStudio?"Git 工作台…":"Git 工作台"+Hint(t.Target,'G'),()=>Trees(t));
         Menu(menu,"專案工作區…",()=>Projects(w));
         Menu(menu,"tmux 工作台    所有主機",TmuxPanel);
-        Menu(menu,t.Files.Open?"關閉 SFTP":t.Target.PassStudio?"SFTP 檔案總管":"SFTP    Ctrl+Shift+E",()=>{if(t==active)ToggleFiles(!t.Files.Open);});
+        Menu(menu,t.Files.Open?"關閉 SFTP":t.Target.PassStudio?"SFTP 檔案總管":"SFTP"+Hint(t.Target,'E'),()=>{if(t==active)ToggleFiles(!t.Files.Open);});
         Menu(menu,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
         Menu(menu,"連接埠轉送    Port forwarding",()=>Tunnels(t));
         Menu(menu,"分割、搜尋與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
         Menu(menu,"視窗與工作區…",()=>w.Dispatcher.BeginInvoke(new Action(delegate{if(!locked&&active==t)ShowPopup(Options(null),t);})));
         menu.Items.Add(new Separator());
+        Menu(menu,"下一鍵交給 PuTTY",()=>PassOnce(t));
         Menu(menu,"快捷鍵一覽…",()=>KeyGuide(w,t.Target,true));
         Menu(menu,"工作台設定…",Preferences);
-        Menu(menu,"關閉分頁    Ctrl+Shift+W",()=>RequestClose(t));
-        foreach(var mi in menu.Items.OfType<MenuItem>()){
-            string caption=mi.Header as string;
-            if(caption==null)continue;
-            var shortcut=Regex.Match(caption,@"\s+Ctrl\+(?:Shift\+)?([A-Z]|Space|Tab)$");
-            if(!shortcut.Success)continue;
-            var key=shortcut.Groups[1].Value;
-            if(Reserved(t.Target,key=="Space"?32:key=="Tab"?1:key[0]))mi.Header=caption.Substring(0,shortcut.Index);
-        }
+        Menu(menu,"關閉分頁"+Hint(t.Target,'W'),()=>RequestClose(t));
         ShowPopup(menu,t);
     }
     void ToolMenu(){
         if(locked||closing)return;
         var t=active;if(t==null)return;
         var menu=new ContextMenu();
-        Menu(menu,"搜尋終端    Ctrl+Shift+F",()=>SearchOutput(t));
+        Menu(menu,"搜尋終端"+Hint(t.Target,'F'),()=>SearchOutput(t));
         Menu(menu,"左右分割／合併",()=>Divide(false));
         Menu(menu,"上下分割／合併",()=>Divide(true));
         menu.Items.Add(new Separator());
@@ -105,7 +98,7 @@ namespace Workstation {
         Menu(menu,"AI 工作歷史…",()=>HistoryPanel(w,t));
         Menu(menu,"傳輸佇列與目錄比對…",()=>QueuePanel(t));
         Menu(menu,"已貼圖片…",()=>ImageShelf(t));
-        Menu(menu,"指令區塊…",()=>CommandBlocks(t));
+        Menu(menu,"指令區塊與 Shell 整合…",()=>CommandBlocks(t));
         Menu(menu,"斷線前畫面…",()=>Previous(t));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
         Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
@@ -143,6 +136,7 @@ namespace Workstation {
                 t.ResumeWatches=String.IsNullOrEmpty(t.Target.User)?null:t.Watches.ToArray();
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
             }
+            t.Blocks.Clear();t.Recording=false;t.Cwd=null;
             ForgetTransient(t);t.Epoch++;t.RecentAgents=new AgentRecord[0];t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
             if(kind==1){
@@ -161,7 +155,7 @@ namespace Workstation {
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
         }else if(kind==4&&t==active&&!locked)Picture(t);
-        else if(kind>=7&&kind<=10&&!locked&&w.IsEnabled)SmartAction(t,kind);
+        else if(kind>=7&&kind<=11&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6){
             LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
             if(kind==5)TrackPicture(t);

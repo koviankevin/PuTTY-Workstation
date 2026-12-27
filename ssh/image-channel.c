@@ -447,7 +447,7 @@ static void opened(Channel *chan)
     }
     if (u->op == WS_PANES) {
         sshfwd_start_command(u->sc, true,
-            "tmux list-panes -a -F '#{session_id}|#{session_created}|#{window_active}|"
+            "tmux list-panes -a -F '#{session_id}|#{session_created}|#{?window_active,#{?pane_active,A,1},0}|"
             "#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|"
             "#{window_width}|#{window_height}|#{session_name}|#{pane_current_path}' 2>/dev/null");
         return;

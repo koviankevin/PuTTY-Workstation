@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.7.0.0")]
+[assembly:AssemblyVersion("1.8.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -195,7 +195,9 @@ namespace Workstation {
     }
     void Open(Site s) {
         if(closing||Blocked(active))return;
-        if(s.Production&&!Ask("即將連線至正式機  "+s.Endpoint+"\n確認要繼續？"))return;
+        var hops=Route(s,db.All);
+        if((s.Production||hops.Any(x=>x.Production))&&!Ask("此連線會使用正式機，確認路徑後繼續？\n"+
+            String.Join(" → ",hops.Reverse().Concat(new[]{s}).Select(x=>x.Endpoint))))return;
         var t=new Session(s);tabs.Add(t);savedClosing=false;Select(t);
     }
     void UpdateBar(){
@@ -308,7 +310,7 @@ namespace Workstation {
         RunQueue();FileProgress();
         SecurityTick();
         foreach(var t in tabs.ToArray()){
-            if(!closing&&!t.Engine.HasExited){UpdatePin(t);CheckPlanReady(t);CleanDue(t);WatchTick(t);DetectTick(t);}
+            if(!closing&&!t.Engine.HasExited){UpdatePin(t);ContextTick(t);CheckPlanReady(t);CleanDue(t);WatchTick(t);DetectTick(t);}
             if(t.Engine.HasExited){
                 ForgetTransient(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
@@ -373,15 +375,13 @@ namespace Workstation {
         if(e.IsRepeat||locked)return;
         if(e.Key==Key.Escape&&active!=null&&RailOpen){ToggleRail();e.Handled=true;return;}
         var mod=Keyboard.Modifiers;
-        if(active!=null&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))&&
-           (e.Key==Key.Tab?Reserved(active.Target,1):mod!=ModifierKeys.Control&&Reserved(active.Target,KeyInterop.VirtualKeyFromKey(e.Key))))return;
         if(mod==ModifierKeys.Control&&e.Key==Key.K){
-            SetRail(true);Field("Search").Focus();Field("Search").SelectAll();e.Handled=true;
-        } else if(e.Key==Key.Tab&&(mod==ModifierKeys.Control||mod==(ModifierKeys.Control|ModifierKeys.Shift))){
-            Command(mod==ModifierKeys.Control?1:2);e.Handled=true;
-        } else if(mod==(ModifierKeys.Control|ModifierKeys.Shift)&&
-            ((active!=null&&!active.Target.PassStudio&&(e.Key==Key.A||e.Key==Key.G||e.Key==Key.E))||e.Key==Key.T||e.Key==Key.W||e.Key==Key.N||e.Key==Key.D||e.Key==Key.B||e.Key==Key.P||e.Key==Key.J||e.Key==Key.Space)){
-            Command(KeyInterop.VirtualKeyFromKey(e.Key));e.Handled=true;
+            SetRail(true);Field("Search").Focus();Field("Search").SelectAll();e.Handled=true;return;
+        }
+        var site=active==null?new Site{KeyMap=options.KeyMap}:active.Target;
+        int action=Chords(site.KeyMap).FirstOrDefault(x=>x.Value==Chord(e)).Key;
+        if(action!=0&&!Reserved(site,action)){
+            Command(action);e.Handled=true;
         }else if(e.Key==Key.Enter&&mod==ModifierKeys.None&&active==null&&e.OriginalSource is TextBox&&e.OriginalSource!=Field("Search")){
             e.Handled=true;ConnectEditor();
         }
@@ -395,7 +395,7 @@ namespace Workstation {
 #if TEST_BUILD
             return RunChecks(app);
 #else
-            db=new Catalog(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PuTTYWorkstation"));
+            db=new Catalog(DataRoot());
             db.Load();LoadOptions();var home=OpenWindow();
             if(options.Resume&&File.Exists(db.LayoutPath))
                 home.w.Dispatcher.BeginInvoke(new Action(delegate{

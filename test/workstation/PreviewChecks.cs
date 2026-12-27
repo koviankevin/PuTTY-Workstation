@@ -70,6 +70,22 @@ namespace Workstation {
     }
     static void AllPreviews(Workspace a,Session t){
         var path="./reports/";
+        int gallery=0;
+        ExerciseView(a,t,path+"alpha.png",d=>{
+            if(gallery==0){
+                var scroll=ChildrenOf<ScrollViewer>(d).First(x=>x.Content is Image);
+                var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,120){RoutedEvent=Mouse.PreviewMouseWheelEvent};
+                scroll.RaiseEvent(wheel);
+                Check(wheel.Handled&&((Image)scroll.Content).Width>0,"gallery wheel zoom");
+                gallery++;Click(d,"→");return false;
+            }
+            if(t.Files.Busy||!d.Title.Contains("beta.png"))return false;
+            Check(true,"gallery SFTP next image");return true;
+        });
+        ExerciseView(a,t,path+"bad.txt",d=>{
+            Check(ChildrenOf<TextBox>(d).Any(x=>x.Text.Contains("FF FE")),"binary fallback over SFTP");
+            return true;
+        });
         var sample=TextSlice.Read(t,path+"build.log",5UL*1024*1024*1024,Slice.Tail,0);
         Check(sample.Text.Count(c=>c=='\n')==500&&sample.Start>4294967296L&&sample.End==sample.Size,"last 500 lines above 4 GiB");
         var part=TextSlice.Read(t,path+"unicode.txt",270000,Slice.First,0);

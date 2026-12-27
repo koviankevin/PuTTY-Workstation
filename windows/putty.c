@@ -2,6 +2,7 @@
 #include "storage.h"
 #ifdef PUTTY_WORKSTATION
 #include "workstation.h"
+#include "wsroute.h"
 
 static unsigned ws_pref(const char *name, unsigned fallback, unsigned limit)
 {
@@ -97,6 +98,8 @@ static void configure_tab(Conf *conf)
                                  (palettes[theme][i] >> (16-8*j)) & 255);
     cmdline_arg_list_free(a);
     prepare_session(conf);
+    if (!ws_route(conf, 1))
+        cmdline_error("Invalid SSH jump route");
     workstation_tab = true;
 }
 #endif

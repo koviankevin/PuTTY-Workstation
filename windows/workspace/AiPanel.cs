@@ -62,7 +62,7 @@ namespace Workstation {
         return !hint.Success?"":hint.Value.ToLowerInvariant()=="codex"?"Codex":"Claude Code";
     }
     static bool SameLogin(Session a,Session b){
-        return a==b||(!String.IsNullOrEmpty(a.Target.User)&&a.Target.Endpoint==b.Target.Endpoint);
+        return a==b||(!String.IsNullOrEmpty(a.Target.User)&&a.Target.LoginId==b.Target.LoginId);
     }
     static Session ExistingTab(AiJob job){
         if(!Live(job.Tab,job.Epoch))return null;
@@ -215,7 +215,7 @@ namespace Workstation {
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var filters=new StackPanel{Orientation=Orientation.Horizontal};
         DockPanel.SetDock(filters,Dock.Right);top.Children.Add(filters);
-        var filter=new ComboBox{ItemsSource=new[]{"全部工作","等待確認","異常","Codex","Claude Code","待處理","等待回答"},
+        var filter=new ComboBox{ItemsSource=new[]{"全部工作","等待確認","異常","Codex","Claude Code","待處理","等待回答","目前目錄"},
             Width=124,Height=34,SelectedIndex=pending?5:0,Margin=new Thickness(0,0,10,0)};
         var pause=PeekAction("暫停更新",delegate{});var reload=PeekAction("重新整理",delegate{});
         var next=PeekAction("下一項  F8",delegate{});
@@ -310,7 +310,9 @@ namespace Workstation {
                 (filter.SelectedIndex==3&&j.Agent=="Codex")||
                 (filter.SelectedIndex==4&&j.Agent=="Claude Code")||
                 (filter.SelectedIndex==5&&NeedsAction(j.State))||
-                (filter.SelectedIndex==6&&j.State==WorkState.Input)).ToList();
+                (filter.SelectedIndex==6&&j.State==WorkState.Input)||
+                (filter.SelectedIndex==7&&active!=null&&SameLogin(active,j.Tab)&&j.Frame!=null&&
+                    FilePick.Absolute(j.Frame.Directory)&&j.Frame.Directory.TrimEnd('/')==ProjectRoot(active).TrimEnd('/'))).ToList();
             ListBoxItem choice=null,first=null;
             foreach(var host in hosts){
                 var group=visible.Where(j=>j.Tab==host.Tab).OrderByDescending(j=>NeedsAction(j.State)).ThenBy(j=>j.State).ThenBy(j=>j.Project).ToArray();

@@ -118,6 +118,21 @@ def main():
     if not (args.publish or args.verify):
         return
 
+    detached = package.with_suffix(".zip.sig")
+    signed = tuple(map(int,tag[1:].split("-")[0].split("."))) >= (1,8,0)
+    if signed:
+        require(detached.is_file() and detached.stat().st_size == 384,
+                "Missing detached release signature")
+        import base64
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import rsa, padding
+        pem = git("show", f"{commit}:windows/workspace/Distribution.cs")
+        pinned = re.search(br"<Modulus>([^<]+)</Modulus><Exponent>AQAB</Exponent>", pem)
+        require(pinned, "Missing RSA key in tagged release")
+        modulus = int.from_bytes(base64.b64decode(pinned[1], validate=True), "big")
+        key = rsa.RSAPublicNumbers(65537, modulus).public_key()
+        key.verify(detached.read_bytes(), package.read_bytes(), padding.PKCS1v15(), hashes.SHA256())
+
     def gh(*cmd):
         return subprocess.check_output([args.gh, *cmd]).decode("utf-8")
 
@@ -133,6 +148,8 @@ def main():
     check_remote()
     preview = tag.endswith("-preview")
     signature = "兩個執行檔均未簽章。" if unsigned else ""
+    if signed:
+        signature += "免安裝包另附專案 RSA-SHA256 分離簽章 (.zip.sig)。"
     base = f"https://github.com/{REPO}/blob/{tag}/"
     changes = changes.replace("](WINDOWS-QA.md)", f"]({base}WINDOWS-QA.md)")
     notes = (
@@ -150,7 +167,8 @@ def main():
             notes_file = out / "release.md"
             notes_file.write_text(notes, encoding="utf-8")
             flags = ["--prerelease", "--latest=false"] if preview else []
-            print(gh("release", "create", tag, str(package), str(manifest), *repo_args,
+            print(gh("release", "create", tag, str(package), str(manifest),
+                     *([str(detached)] if signed else []), *repo_args,
                      "--verify-tag", "--title", f"PuTTY Workstation {tag} · Windows x64",
                      "--notes-file", str(notes_file), *flags).strip(), flush=True)
         release = json.loads(gh("release", "view", tag, *repo_args, "--json",
@@ -158,16 +176,19 @@ def main():
         require(release["tagName"] == tag and not release["isDraft"] and
                 release["isPrerelease"] == preview, "Unexpected release state")
         expected = {package.name: sha, MANIFEST: digest(manifest.read_bytes())}
+        if signed:
+            expected[detached.name] = digest(detached.read_bytes())
         require(expected.keys() <= {a["name"] for a in release["assets"]}, "Missing assets")
         dest = out / "download"
         dest.mkdir()
         gh("release", "download", tag, *repo_args, "--dir", str(dest),
-           "--pattern", package.name, "--pattern", MANIFEST)
+           "--pattern", package.name, "--pattern", MANIFEST,
+           *(["--pattern", detached.name] if signed else []))
         for name, checksum in expected.items():
             require(digest((dest / name).read_bytes()) == checksum, f"Download differs: {name}")
         check_remote()
         print("VERIFIED", release["url"], args.visibility, "prerelease" if preview else "stable",
-              "downloaded ZIP and checksum match")
+              "downloaded assets match")
 
 
 if __name__ == "__main__":

@@ -128,6 +128,7 @@ namespace Workstation {
                s.Port.ToString(CultureInfo.InvariantCulture)+(s.User==""?"":" -l "+s.User)+" -- "+s.Host;
     }
     void LinuxGui(Session t){
+        if(!String.IsNullOrEmpty(t.Target.Via)){Warn("獨立的 WSLg 圖形連線無法沿用 PuTTY 跳板。已停止，未嘗試直連。");return;}
         if(t!=active||locked||!Ask("開啟獨立的 Ubuntu / WSLg 圖形連線？\n"+Tag(t.Target)+"   "+t.Target.Endpoint+
             "\n\n使用 WSL 的 OpenSSH、金鑰與主機信任紀錄，可能需再次登入。請核對主機指紋，只對受信任的主機啟用 X11。"+
             "\n\n登入後輸入 gvim 等程式名稱。此視窗獨立於工作台，鎖定工作台不會隱藏它。"))return;
@@ -173,9 +174,9 @@ namespace Workstation {
         }catch(Exception ex){state.Error=true;state.Note="無法預覽。"+ex.Message;}
         finally{FinishRequest(t);}
         if(src==null||locked||t!=active||!tabs.Contains(t)||epoch!=t.Epoch)return;
-        ShowBitmap(w,t,e,src);
+        ShowBitmap(w,t,e,src,state.Directory);
     }
-    void ShowBitmap(Window owner,Session t,RemoteEntry e,BitmapSource src){
+    void ShowBitmap(Window owner,Session t,RemoteEntry e,BitmapSource src,string dir=null){
         var d=Sheet("圖片預覽   ·   "+e.Name,840,590);d.Owner=owner;
         var root=Body(d);var footer=Footer(root);
         var caption=Info(e.Name+"    ·    "+src.PixelWidth+" × "+src.PixelHeight+"    ·    "+t.Target.Endpoint);
@@ -190,6 +191,34 @@ namespace Workstation {
             img.Width=zoom?src.PixelWidth:Double.NaN;img.Height=zoom?src.PixelHeight:Double.NaN;
             toggle.Content=zoom?"符合視窗":"原尺寸";
         };
+        int epoch=t.Epoch;
+        scroll.PreviewMouseWheel+=(o,args)=>{
+            args.Handled=true;
+            double scale=Double.IsNaN(img.Width)?Math.Min(scroll.ActualWidth/src.PixelWidth,scroll.ActualHeight/src.PixelHeight):img.Width/src.PixelWidth;
+            scale=Math.Max(.02,Math.Min(12,scale*(args.Delta>0?1.25:.8)));
+            scroll.VerticalScrollBarVisibility=scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;
+            img.Width=src.PixelWidth*scale;img.Height=src.PixelHeight*scale;toggle.Content="符合視窗";
+        };
+        Action<int> browse=async step=>{
+            if(dir==null||!Live(t,epoch)||t.Files.Busy)return;
+            t.Files.Busy=true;
+            try{
+                var images=await Task.Run(()=>Sftp.Run(t.Engine,Sftp.List,dir,null).Where(Viewable).OrderBy(x=>x.Name).ToArray());
+                int index=Array.FindIndex(images,x=>x.Name==e.Name);
+                if(index<0||images.Length<2||!d.IsVisible||!Live(t,epoch))return;
+                var next=images[(index+step+images.Length)%images.Length];
+                var frame=await Task.Run(()=>FetchPreview(t,next,Sftp.Join(dir,next.Name)));
+                if(!Live(t,epoch)||!d.IsVisible)return;
+                e=next;src=frame;img.Source=frame;img.Width=img.Height=Double.NaN;
+                scroll.VerticalScrollBarVisibility=scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
+                toggle.Content="原尺寸";d.Title="圖片預覽   ·   "+e.Name;
+                caption.Text=e.Name+"    ·    "+src.PixelWidth+" × "+src.PixelHeight+"    ·    "+t.Target.Endpoint;
+            }catch(Exception ex){caption.Text=ex.Message;}finally{t.Files.Busy=false;}
+        };
+        if(dir!=null){
+            footer.Children.Add(PeekAction("←",()=>browse(-1)));footer.Children.Add(PeekAction("→",()=>browse(1)));
+            d.PreviewKeyDown+=(o,k)=>{if(k.Key==Key.Left||k.Key==Key.Right){k.Handled=true;browse(k.Key==Key.Left?-1:1);}};
+        }
         footer.Children.Add(toggle);footer.Children.Add(Link("關閉",()=>d.Close(),true));d.ShowDialog();img.Source=null;
     }
  }

@@ -42,6 +42,7 @@ namespace Workstation {
         var page=Page("工作完成報告",t.Target.Endpoint+"    ·    "+tool+"    ·    "+Brief(key)+"    ·    "+cwd);
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var text=ReadOnlyText();text.Text="讀取中…";root.Children.Add(text);
+        foot.Children.Add(PeekAction("成果與比對",()=>Results(d,t,epoch,Linked(t,tool+"."+key),cwd)));
         var diff=PeekAction("目前 Git Diff",()=>Changes(d,t,cwd));foot.Children.Add(diff);
         var handoff=PeekAction("工作交接",()=>Handoff(d,t,cwd,tool+"."+key,text.Text));
         handoff.IsEnabled=false;foot.Children.Add(handoff);
@@ -64,6 +65,7 @@ namespace Workstation {
                 buffer.AppendLine().Append("Token 用量").Append(tool=="claude"?"（最近訊息）    ":"（工作累計）    ");
                 buffer.Append(result.tokens>0?result.tokens.ToString("N0"):"未提供");
                 buffer.Append("    ·    上下文剩餘估計    ").AppendLine(result.remaining>=0?result.remaining.ToString("N0"):"未提供");
+                buffer.AppendLine().AppendLine(TestSummary(result.detail));
                 buffer.AppendLine("\n最近指令與測試輸出節錄").AppendLine(CleanText(String.IsNullOrEmpty(result.detail)?"未提供":result.detail));
                 buffer.AppendLine("\n最後回覆節錄").AppendLine(CleanText(String.IsNullOrEmpty(result.text)?"未提供":result.text));
             }catch(Exception ex){buffer.AppendLine("\n未取得工具紀錄。"+ex.Message);}

@@ -45,6 +45,10 @@ one.reports={
     'bad.txt':b'\xff\xfe',
     'broken.pdf':b'not a pdf',
 }
+for img,color in [('alpha.png','blue'),('beta.png','green')]:
+    data=io.BytesIO()
+    Image.new('RGB',(90,60),color).save(data,'PNG')
+    one.reports[img]=data.getvalue()
 one.sparse_reads=[]
 one.preview_dir=run
 listener=socket.socket()
@@ -100,6 +104,12 @@ try:
                 assert srv.ready.wait(5),'shell never opened'
                 print('PASS verified loopback host fingerprint, connect once',j)
                 (run/('ready'+str(j))).write_text('ready')
+                if j==1:
+                    wait(lambda:(run/'recording').exists() or a.done(),35,'start recording')
+                    assert not a.done()
+                    stream=next(x for x in one.t._channels.values() if x.active)
+                    stream.sendall(b'\x1b]7;file:///work/with%20space\x07\x1b]777;PW+C\x07sample\r\n\x1b]777;PW+D;2;31;bWFrZSB0ZXN0\x07')
+                    (run/'recorded').write_text('yes')
                 if j==2:exercise_tunnels()
                 if j==2 and pictures:
                     wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),60,'docked image')
@@ -181,7 +191,7 @@ try:
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
             extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
-            assert one.received==b'\x1b[1;2Da/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
+            assert one.received==b'\x1b[1;2Da/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'

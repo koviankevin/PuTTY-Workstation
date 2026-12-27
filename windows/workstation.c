@@ -83,6 +83,30 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         int rc = ssh_workspace_forward(wgs->backend, make_ptrlen(r->u+9,path), body);
         unsigned char state = (unsigned char)rc;
         file_result(b, rc < 0 ? WS_FAILED : WS_OK, make_ptrlen(&state,1), NULL);
+    } else if (op == WS_NEXT_KEY && !disabled) {
+        wgs->ws_next_key = true;
+        file_result(b, WS_OK, make_ptrlen(NULL,0), NULL);
+    } else if (op == WS_RECORD && !disabled && size == 1) {
+        Terminal *t = wgs->term;
+        t->ws_enabled = *(const unsigned char *)body.ptr == '1';
+        t->ws_running = false;
+        t->ws_head = t->ws_count = 0;
+        smemclr(t->ws_blocks, sizeof(t->ws_blocks));
+        file_result(b, WS_OK, make_ptrlen(NULL,0), NULL);
+    } else if (op == WS_CONTEXT && !disabled) {
+        Terminal *t = wgs->term;
+        strbuf *data = strbuf_new_nm();
+        put_stringz(data, t->workstation_cwd);
+        while (t->ws_count) {
+            unsigned i = (t->ws_head + lenof(t->ws_blocks) - t->ws_count--)
+                % lenof(t->ws_blocks);
+            put_stringz(data, t->ws_blocks[i].meta);
+            put_string(data, t->ws_blocks[i].data,
+                       sizeof(wchar_t) * t->ws_blocks[i].used);
+            smemclr(&t->ws_blocks[i], sizeof(t->ws_blocks[i]));
+        }
+        file_result(b, WS_OK, ptrlen_from_strbuf(data), NULL);
+        strbuf_free(data);
     } else if (op == WS_PREVIOUS && wgs->ws_previous) {
         file_result(b, WS_OK, ptrlen_from_strbuf(wgs->ws_previous), NULL);
     } else if (op == WS_IMAGEPATH && !disabled && wgs->image_path[0]) {

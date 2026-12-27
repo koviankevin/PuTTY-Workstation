@@ -52,6 +52,7 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="tmux Vim Codex",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="Shell 整合",Detail="Bash、Zsh 指令時間軸",Run=()=>Timeline(w,current)};
         yield return new JumpResult{Type="工具",Title="指令區塊",Detail="耗時及輸出",Run=()=>CommandBlocks(current)};
         yield return new JumpResult{Type="工具",Title="斷線前畫面",Detail="最後一次快照",Run=()=>Previous(current)};
         yield return new JumpResult{Type="工具",Title="AI 審查與復原",Detail="Git 檢查點",Run=()=>Checkpoints(w,current,null)};
@@ -63,7 +64,7 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="轉送組合",Detail=current.Target.Endpoint,Keywords="Port forwarding",Run=()=>Projects(w,current)};
         yield return new JumpResult{Type="工具",Title="偵測開發服務",Detail=current.Target.Endpoint,Keywords="localhost",Run=()=>Services(w,current)};
         yield return new JumpResult{Type="工具",Title="遠端環境健康檢查",Detail=current.Target.Endpoint,Keywords="health",Run=()=>{if(active==current)Health(current);}};
-        yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>Changes(w,current,current.Files.Directory)};
+        yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>Changes(w,current,ProjectRoot(current))};
         yield return new JumpResult{Type="工具",Title="tmux 工作台",Detail="所有主機",Run=TmuxPanel};
         yield return new JumpResult{Type="工具",Title="SFTP 檔案總管",Detail=current.Target.Endpoint,
             Run=()=>{if(active==current)ToggleFiles(true);}};

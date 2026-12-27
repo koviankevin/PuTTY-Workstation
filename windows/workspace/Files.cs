@@ -278,7 +278,7 @@ namespace Workstation {
     void EnterEntry(){
         var entry=Chosen;
         if(entry==null||active==null)return;
-        if(Viewable(entry)||(!entry.Folder&&Regex.IsMatch(entry.Name,@"(?i)\.(pdf|csv|tsv|md|markdown|txt|log|py|js|ts|c|cpp|h|cs|v|sv|vhd|tcl|sh|json|xml|yaml|toml|ini|rpt|out|err)$"))){
+        if(Viewable(entry)||(!entry.Folder&&Regex.IsMatch(entry.Name,@"(?i)\.(pdf|csv|tsv|md|markdown|txt|log|py|js|ts|c|cpp|h|cs|v|sv|vhd|tcl|sh|json|xml|yaml|yml|svg|vcd|bin|zip|gz|tgz|tar|toml|ini|rpt|out|err)$"))){
             PreviewEntry(active,entry);return;
         }
         if(!entry.Folder){Download();return;}

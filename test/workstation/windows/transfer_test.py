@@ -102,8 +102,11 @@ class Fixture(p.ServerInterface):
                             data=dict(path=dest,stamp=len(raw),key=hashlib.sha256(raw).hexdigest(),detail="f"*64)
                         else:
                             data=dict(path=dest,stamp=0)
+                    elif op=='artifacts':
+                        data=dict(entries=[dict(path=args[0]+'/timing.rpt',title='timing.rpt',tokens=2812),
+                                           dict(path=args[0]+'/figures/plot.png',title='figures/plot.png',tokens=65332)])
                     elif op=='review':
-                        data=dict(key='b'*40,entries=[dict(path='/work/rtl/src/core.sv',title='src/core.sv')])
+                        data=dict(key='b'*40,entries=[dict(path=args[0]+'/src/core.sv',title='src/core.sv')])
                     elif op in ('search','search-git'):
                         data=dict(entries=[dict(path='/work/rtl/src/core.sv',title='assign enable = 1;',stamp=12,key='f'*40)])
                     elif op=='history':
@@ -195,7 +198,7 @@ class Fixture(p.ServerInterface):
                     answer=b'$7|1700000000|%1|claude|/work/demo\n$ ls\npreview.png   notes.txt\n$ claude\nReady\n'
                 elif command.startswith(b'tmux list-panes '):
                     w,h=self.sizes[-1]
-                    answer=f'$7|1700000000|1|%1|0|0|{w}|{h-1}|{w}|{h-1}|codex|/work/demo\n'.encode()
+                    answer=f'$7|1700000000|A|%1|0|0|{w}|{h-1}|{w}|{h-1}|codex|/work/demo\n'.encode()
                 else:answer=b'cpu 120 50\nram 30 60\ndisk 20 100\ngpu 41\ncpu 220 90\n'
                 c.sendall(answer)
                 c.send_exit_status(0);c.shutdown_write();c.close()

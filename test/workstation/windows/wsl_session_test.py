@@ -50,6 +50,10 @@ def tmux(root):
         panes=call('list-panes','-a','-F',fmt).splitlines()
         assert len(panes)==2 and all(len(row.split('|'))==12 for row in panes)
         assert all(row.startswith(sid+'|'+created+'|1|%') for row in panes)
+        current=fmt.replace('#{window_active}', '#{?window_active,#{?pane_active,A,1},0}')
+        active=call('list-panes','-a','-F',current).splitlines()
+        assert sorted(row.split('|')[2] for row in active)==['1','A']
+        print('PASS unique active tmux pane among two path hints')
         assert len(set(row.split('|')[4] for row in panes))==2
         assert 'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid+':','-S','-80')
         def same_session(expected):

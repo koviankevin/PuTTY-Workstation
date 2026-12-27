@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.7.0 · Windows x64 正式版
+# PuTTY Workstation 1.8.0 · Windows x64 正式版
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.7.0/PuTTY-Workstation-1.7.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.8.0/PuTTY-Workstation-1.8.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 原始碼與 Windows 下載已公開。在 Release 附件中選擇檔名以 `-win64.zip` 結尾的完整套件。
 
@@ -20,6 +20,46 @@
 
 - 換連線用 Ctrl + Tab。按 Ctrl + Shift + B 可以叫出分頁、工具列、連線欄與狀態列，再按一次收起。分割時保留兩邊的主機名稱。
 - **Shift + ←** 預設傳出 `ESC [ 1 ; 2 D`，遠端切到應用程式游標模式時仍會保留 Shift。若舊工具需要傳統行為，在「進階設定 → 指令與快捷鍵 → Shift／Ctrl／Alt ＋ 方向鍵」選「PuTTY 傳統模式」，儲存並重新連線。遠端程式和 tmux 仍可自訂按鍵。參考 [PuTTY Keyboard 設定](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-sharrow)。
+
+## 1.8 的七項更新
+
+連線後仍然是滿版終端機。以下是預設鍵位。若用過改鍵，標題列右鍵也可以開啟工作台選單。
+
+| 功能 | 入口與用法 |
+|---|---|
+| 跟隨目錄 | 站台 → 進階設定 → 連線與登入。開啟後，SFTP、Git、專案搜尋與 AI 新工作的預設路徑跟隨目前分頁。在 AI 工作台選「目前目錄」可篩選同一登入與路徑。 |
+| 快速預覽 | 站台可選擇開啟 Ctrl 懸停。Ctrl + Shift + 左鍵開完整預覽，SFTP 可按空白鍵。圖片用滾輪縮放，← / → 切圖。文字檔可按 F2 編輯，Esc 關閉。 |
+| AI 工作成果 | 工作完成報告 → 成果與比對。彙整 Git 起點以來的變更和近期圖片、文件、報告，顯示測試統計節錄，可切換同一主機上的其他工作目錄、預覽兩側並排文字。 |
+| Shell 整合 | Ctrl + Shift + Space 搜尋「Shell 整合」，選 Bash 或 Zsh。先核對一次性掛鉤，再於提示符按 Enter。時間軸可摺疊、搜尋、複製、交給 AI 或重新填入指令。 |
+| SSH 跳板 | 先儲存跳板站台，再到目的站台的進階設定指定上一站。各跳可分別使用帳號、連接埠及 PPK，最多四層，逐跳核對主機指紋。 |
+| 快捷鍵 | 工作台設定 → 全域快捷鍵，或站台的快捷鍵一覽 → 改鍵。點操作再按新組合鍵。可用功能鍵與 Ctrl 組合、套用範本、還原預設或讓下一鍵交給 PuTTY。下次連線生效。 |
+| 更新與可攜設定 | 工作台設定 → 更新驗證 → 檢查線上更新。跨電腦頁面提供可攜模式及密碼備份。 |
+
+### 目錄、指令與連線
+
+- 目錄跟隨與懸停預設關閉。連線中的分頁依 tmux 工作階段和活動窗格取得目錄，普通 Shell 需有 OSC 7。tmux 分割內的懸停會按游標位置選擇窗格。請在信任的主機開啟，並留意切換目錄後的上傳位置。懸停只讀取可辨識目錄內大小不超過 2 MiB 的檔案，放開 Ctrl 就收起。
+- Shell 掛鉤不改啟動檔。需要 base64、sed 等工具，Bash 依賴 PS0 及歷史記錄。留意停用歷史、忽略重複指令、全螢幕程式、複雜提示符與 tmux 攔截 OSC 都可能影響記錄。時間軸是遠端提供的提示，每分頁記憶體最多 80 筆，每筆保留前 8192 個輸出字元，可能含敏感資訊。啟用站台響鈴通知後，耗時至少 30 秒的指令也會通知。可停止接收並清空，離開 Shell 移除掛鉤。
+- 同一條 SSH 連線承載終端、SFTP 與轉送。跳板不轉送代理。獨立的 WSLg 連線不能沿用這條路徑，已設定跳板時會停止，避免意外直連。修改或刪除跳板站台前，請先調整使用它的站台。
+
+![指令時間軸](screenshots/timeline.png)
+
+### 看檔案與比對成果
+
+- 文字預覽的工具列可開 JSON 樹、YAML 縮排樹、CSV / TSV 最後一個數值欄的折線圖，以及基本 SVG 幾何。SVG 不載入外部圖像、腳本或樣式。VCD 取目前區段前十個單位元訊號，最多 12,000 個事件，X / Z 放在中線。
+- ZIP、TAR、TGZ 與 GZ 提供目錄或標頭預覽。只讀取 16 MiB 以內的壓縮檔，最多列 500 項，TAR 最多掃描約 32 MiB 的資料，不寫出檔案。未知二進位檔顯示開頭 64 KiB 的 Hex。這些預覽界線不影響 SFTP 大檔傳輸。
+- 工作成果以工作建立時間篩選，沒有起始時間時取最近 24 小時。最多掃描 5,000 項、列 300 份產物，略過隱藏目錄、符號連結及常見依賴目錄。Git 變更需要可用的起始提交。重疊以相對路徑比對，其他人或工具也可能改動檔案。兩端時鐘不一致會影響結果。測試統計取自近期輸出，無法保證完整。並排文字沿用遠端編輯器的檔案與權限限制。
+
+![工作成果](screenshots/results.png)
+
+![VCD 波形](screenshots/vcd.png)
+
+### 更新與搬移
+
+- 1.7 或更早的版本請先手動下載 1.8。自 1.8 起可手動查詢 [GitHub 最新正式版](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。同意下載後，工作台核對 ZIP 的 SHA-256、以內建公鑰驗證分離式 RSA-SHA256 簽章，再比對工作台版本。只將兩個執行檔及授權解到新的 Updates 子目錄，保留現有版本。仍有連線時不會重啟。專案簽章只涵蓋 ZIP，不會讓 Windows 顯示已驗證的 EXE 發行人。
+- 切換可攜模式後，下次啟動改用程式旁的 Data 目錄。原設定留在原處。跨機時先匯出 .pwb2 密碼備份，到新位置再還原。備份含站台、常用指令、PPK 檔案路徑及上次工作區。請另行保管私鑰，重新核對主機指紋。主機信任、Windows Hello、DPAPI 綁定資料、AI 歷史、全域偏好與本機帳號的憑證不隨備份搬移。
+- Data 中的站台 XML 仍是明文，請保護可攜磁碟。跨機備份使用 [PBKDF2](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rfc2898derivebytes.-ctor) 搭配 SHA-256、600,000 次迭代及分離的 AES-256 和 HMAC-SHA256 金鑰，還原前先驗證。密碼至少 12 個字元，遺失無法代為復原。
+
+![快捷鍵設定](screenshots/keymap.png)
 
 ## 1.7 工作接續與快捷鍵
 
@@ -326,7 +366,7 @@ Codex 讀最近一輪，若本機工作紀錄有 token_count 才列累計用量�
 
 - **安全性**　開啟 Windows Hello 前先驗證裝置。可在「⋯」手動鎖定，或在 Windows 閒置 5、10、15、30 分鐘後自動鎖定。只遮蔽本次執行的工作台視窗，連線持續運作。傳統 PuTTY 獨立視窗不在範圍內。離開電腦時請用 Win + L。
 - **備份與還原**　以 Windows DPAPI 加密站台和上次儲存的工作區，產生 `.pwb`，請在原電腦、原 Windows 帳戶還原。還原前會確認取代範圍。不含私鑰檔、Windows Hello、更新信任設定與傳統站台。
-- **更新驗證**　可手動選擇具有同名 `.zip.p7s` 簽章的 ZIP，或指定本機資料夾，在啟動時尋找 `PuTTY-Workstation-update.zip` 及其簽章。須提供可信來源的發行憑證 SHA-256 指紋。驗證成功的較新版本會解壓到 `%LOCALAPPDATA%\PuTTYWorkstation\Updates`，由你選擇何時開啟。本版未附發行憑證或線上更新來源。GitHub Release 的 ZIP 請手動解壓到新資料夾。
+- **更新驗證**　可手動選擇具有同名 `.zip.p7s` 簽章的 ZIP，或指定本機資料夾，在啟動時尋找 `PuTTY-Workstation-update.zip` 及其簽章。須提供可信來源的發行憑證 SHA-256 指紋。驗證成功的較新版本會解壓到 `%LOCALAPPDATA%\PuTTYWorkstation\Updates`，由你選擇何時開啟。此為獨立的本機 CMS 更新選項。GitHub 正式版另使用 .zip.sig 專案簽章。
 - **本機檔案**　`%LOCALAPPDATA%\PuTTYWorkstation` 下的 `sites.xml`、`workspace.xml` 及 `desktop.xml` 以明文保存站台、工作區和工作台選項，可能含帳號、主機、私鑰路徑和常用指令。程式不記錄登入密碼或私鑰內容。刪除站台不會清除先前的工作區快照。
 - **傳統站台**　「傳統 PuTTY 設定」在獨立視窗開啟完整設定。兩種介面各自保存站台，使用相同的 PuTTY 主機金鑰快取。
 

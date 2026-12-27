@@ -60,12 +60,14 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 
 1. 更新 `version.h`、工作台組件版本、README 下載連結、CHANGELOG.md 與 WINDOWS-QA.md。版本紀錄使用 `## vX.Y.Z-preview` 或 `## vX.Y.Z` 標題。完成上方建置與回歸測試後提交，推送 main 與對應標籤。
 2. 指定剛建立的版本標籤和 ZIP 路徑。用 `--pack-from` 指向已測試的兩個執行檔所在目錄。腳本只收錄指定的兩個 x64 執行檔、標籤中的授權、使用說明、測試報告、版本紀錄、快速入門和截圖，並計算包內每個檔案的校驗值。若已打包，省略 `--pack-from` 即可單獨檢查既有 ZIP。
-3. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，附上 Windows ZIP 與套件校驗檔，並下載兩者核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
+3. 從 1.8 起用 PowerShell 7 執行 `windows/Sign-Release.ps1 -Package $zip -Sign`，指定與程式內公開金鑰相符的當前使用者 CNG 簽章金鑰。金鑰保留在 Windows 帳戶。若遺失則既有安裝無法驗證新金鑰，須手動發布換鑰版本。不要把私鑰放到專案或 Release。可省略 -Sign 只檢查簽章。Python 發行工具使用 cryptography 再依標籤原始碼的公鑰核對。參考 [RSACng](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rsacng.-ctor)。
+4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，附上 Windows ZIP、SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.7.0'
+$tag = 'v1.8.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
+& ./windows/Sign-Release.ps1 -Package $zip -Sign
 python windows/publish_release.py $tag $zip --publish
 ```
 
@@ -80,6 +82,20 @@ python windows/publish_release.py $tag $zip --publish
 ```
 
 腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的兩個執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
+
+## 1.8.0 跳板、指令與發行測試
+
+在 Windows 測試環境跑上述工作台、站台、鍵盤、SFTP、剪貼簿與穩定性項目，並增加以下項目。跳板測試的每一跳只可連到固定的下一台回環測試站。hooks_test.py 使用隔離的互動式 Shell，缺少 Zsh 會顯示 SKIP。請確認兩個 Shell 的結果。保留 $zip 參數供打包後額外驗證。--online 只在要求查詢公開來源時使用，當線上版本相同時下載並核對更新包，拒絕覆蓋目前版本。
+
+```powershell
+python test/workstation/windows/jump18.py
+wsl.exe -d Ubuntu -- python3 -B test/workstation/windows/hooks_test.py
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\distribution-checks.exe test\workstation\DistributionChecks.cs
+$exe = './stable/PuTTY-Workstation/PuTTY-Workstation.exe'
+& ./qa/distribution-checks.exe $exe
+& ./qa/distribution-checks.exe $exe $zip
+& ./qa/distribution-checks.exe $exe --online
+```
 
 ## 1.7.0 續傳、穩定性與剪貼簿
 

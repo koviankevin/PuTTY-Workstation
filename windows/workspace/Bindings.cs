@@ -15,6 +15,7 @@ namespace Workstation {
     public string Endpoint,Identity,Name="",Group="",Pane="";
     public int Accent;
     public bool Star;
+    public long Started;
     public string Root="",Base="";
     internal JobLink Clone(){return (JobLink)MemberwiseClone();}
     [XmlIgnore] internal Session Direct;
@@ -46,7 +47,7 @@ namespace Workstation {
         return links=result;
     }
     static JobLink Linked(Session t,string key){
-        try{return Links().FirstOrDefault(v=>v.Identity==key&&v.Endpoint==t.Target.Endpoint&&
+        try{return Links().FirstOrDefault(v=>v.Identity==key&&v.Endpoint==t.Target.LoginId&&
             (v.Scope!=null?v.Scope==t&&v.Epoch==t.Epoch:!String.IsNullOrEmpty(t.Target.User)));}
         catch(Exception){return null;}
     }
@@ -54,7 +55,7 @@ namespace Workstation {
         var old=Linked(t,key);
         var list=Links().Where(v=>v!=old).ToList();
         if(value!=null){
-            value.Identity=key;value.Endpoint=t.Target.Endpoint;
+            value.Identity=key;value.Endpoint=t.Target.LoginId;
             if(!value.Legal())throw new InvalidDataException("請檢查工作名稱、分類與目標。");
             if(String.IsNullOrEmpty(t.Target.User))value.Scope=t;
             value.Epoch=value.Direct==null?t.Epoch:value.Direct.Epoch;
@@ -134,7 +135,7 @@ namespace Workstation {
             if(!Live(t,j.Epoch)||target.SelectedIndex<0)return;
             try{
                 var obj=targets[target.SelectedIndex];
-                SaveLink(t,j.Key,new JobLink{Star=old!=null&&old.Star,Base=old==null?"":old.Base,Root=old==null?"":old.Root,Name=name.Text.Trim(),Group=group.Text.Trim(),Accent=accent.SelectedIndex,
+                SaveLink(t,j.Key,new JobLink{Star=old!=null&&old.Star,Started=old==null?0:old.Started,Base=old==null?"":old.Base,Root=old==null?"":old.Root,Name=name.Text.Trim(),Group=group.Text.Trim(),Accent=accent.SelectedIndex,
                     Direct=obj as Session,Pane=obj as string??""});
                 d.Close();
             }catch(Exception e){note.Text="無法儲存。"+e.Message;}
@@ -147,13 +148,14 @@ namespace Workstation {
     static async Task<Site> StartLinked(Session t,int epoch,bool claude,string directory,string name,StudioRow baseline=null){
         if(!FilePick.Absolute(directory)&&directory!=".")throw new IOException("目錄需為絕對路徑或 .");
         if(name.Length>55||Regex.IsMatch(name,@"[\p{Cc}\p{Cf}]"))throw new IOException("工作名稱無效。");
+        long started=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var result=ReadReport<StartResult>(await Query(t,epoch,claude?Sftp.StartClaude:Sftp.StartCodex,directory));
         Guid id;
         if(result==null||!Guid.TryParseExact(result.key,"D",out id)||result.pane==null||
            !Site.ValidTarget(result.pane)||result.pane.Split('.').Length!=4)
             throw new IOException("無法確認啟動結果。請檢查 tmux、CLI 與 Codex 共用服務，重試前請先核對遠端工作。");
         string key=(claude?"claude.":"codex.")+result.key;
-        SaveLink(t,key,new JobLink{Name=name,Pane=result.pane,Accent=claude?2:0,
+        SaveLink(t,key,new JobLink{Started=started,Name=name,Pane=result.pane,Accent=claude?2:0,
             Root=baseline==null?"":baseline.path,Base=baseline==null?"":baseline.key});
         var site=t.Target.Copy();site.Attach=result.pane;site.Launch=1;site.Check();
         return site;
@@ -166,7 +168,8 @@ namespace Workstation {
         var page=Page("啟動並綁定","建立新的 tmux 工作階段並在新 SSH 分頁接回。請選擇信任的主機與專案。");
         var dest=Choice(page,"連線",tabs.Select(t=>Tag(t.Target)+"    "+t.Target.Endpoint).ToArray(),0);
         var tool=Choice(page,"工具",new[]{"Codex","Claude Code"},0);
-        var dir=Input(page,"專案絕對路徑  ·  . 代表登入目錄",folder??".",4096);
+        var dir=Input(page,"專案絕對路徑  ·  . 代表登入目錄",folder??tabs[0].Cwd??".",4096);
+        dest.SelectionChanged+=delegate{if(dest.SelectedIndex>=0&&folder==null)dir.Text=tabs[dest.SelectedIndex].Cwd??".";};
         var name=Input(page,"工作名稱  ·  選填","",55);
         var capture=Flag(page,"記錄乾淨的 Git 起點，供審查及復原",true);
         var create=Flag(page,"先從 HEAD 新建獨立 worktree，自動記錄起點",false);

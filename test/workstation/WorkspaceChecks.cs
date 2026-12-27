@@ -504,6 +504,7 @@ namespace Workstation {
             Check(!a.Get<System.Windows.Controls.Border>("HeaderBar").IsVisible&&!a.Get<System.Windows.Controls.Border>("FooterBar").IsVisible&&
                   Math.Abs(a.pane.ActualHeight-((FrameworkElement)a.w.Content).ActualHeight)<1,"terminal uses full client height");
             if(pictures)Snapshot(a,"terminal");
+            Checks18(a,first);
             Stroke(first,37,0x14b,false,true);
             Stroke(first,'P',25,true,true);
             Until(()=>a.popup!=null&&a.popup.IsOpen,"native Ctrl+Shift+P opens management");
@@ -515,9 +516,13 @@ namespace Workstation {
             a.popup.IsOpen=false;Pump(200);
             Stroke(first,'B',48,true,true);Pump(250);
             Check(a.RailOpen&&a.Get<System.Windows.Controls.ColumnDefinition>("RailCol").ActualWidth==248,"Ctrl+Shift+B shows connection sidebar");
-            a.Open(db.All[1]);Session second=a.active;
+            db.All[1].KeyMap="80=120";a.Open(db.All[1]);Session second=a.active;
             File.WriteAllText("pid2",second.Engine.Id.ToString());
             Until(()=>second.Docked && File.Exists("ready2"),"second SSH tab docked");
+            Stroke(second,120,67);Until(()=>a.popup!=null&&a.popup.IsOpen,"native F9 opens remapped menu");
+            a.popup.IsOpen=false;Pump(200);
+            Sftp.Operation(second.Engine,36);Stroke(second,120,67);
+            Check(a.popup==null,"pass next F9 to PuTTY");
             Stroke(second,37,0x14b,false,true);
             Stroke(second,9,15,true);Check(a.active==first&&a.RailOpen,"terminal Ctrl+Tab preserves sidebar choice");
             a.Btn("Rail").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));

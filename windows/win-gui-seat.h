@@ -62,7 +62,7 @@ struct WinGuiSeat {
     HWND term_hwnd;
     bool image_busy, image_trusted, image_complete;
     strbuf *ws_preview, *ws_history, *ws_pick;
-    bool ws_picking;
+    bool ws_picking, ws_next_key;
     unsigned ws_pick_kind;
     bool ws_started;
     unsigned ws_retries;

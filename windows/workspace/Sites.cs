@@ -13,12 +13,15 @@ namespace Workstation {
     public string Name, Host, User;
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
     public bool RestorePorts;
-    public string RemoteKeys="";
+    public string RemoteKeys="",Via="",KeyMap="";
+    public bool Follow,Hover;
     public bool PassSpace,SelectionMenu,PassStudio;
     public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
     public int Accent, Font, TextSize=12, Theme, Opacity=100, Expire;
     [XmlIgnore] public string Attach;
+    [XmlIgnore] internal string RouteId="";
+    internal string LoginId {get{return Endpoint+RouteId;}}
     public int Port = 22, Paste = 1, Launch;
     public string Endpoint { get { return (String.IsNullOrEmpty(User) ? "" : User+"@") +
         (Host.Contains(":") ? "["+Host+"]" : Host) + ":" + Port; } }
@@ -40,6 +43,8 @@ namespace Workstation {
             throw new ArgumentException("請選擇登入和貼圖設定。");
     }
     public void CheckExtras(){
+        if(Via==null||Via.Length>64||Regex.IsMatch(Via,@"[\p{Cc}\p{Cf}]"))throw new InvalidDataException();
+        Workspace.NativeKeys(this);
         if(RemoteKeys==null||RemoteKeys.Length>30||Regex.IsMatch(RemoteKeys,@"[^TNDWBFPJAGE123456#]"))
             throw new ArgumentException("快捷鍵設定無效。");
         if(Group==null||Group.Length>48||Regex.IsMatch(Group,@"[\p{Cc}\p{Cf}]")||
@@ -110,7 +115,7 @@ namespace Workstation {
         Replace(next);
     }
     internal void Replace(List<Site> next){
-        foreach(var s in next)s.Check();
+        foreach(var s in next){s.Check();Workspace.Route(s,next);}
         if(next.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=next.Count)throw new InvalidDataException();
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         using(var gate=new FileStream(path+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)) {

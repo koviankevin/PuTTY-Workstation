@@ -26,7 +26,7 @@ namespace Workstation {
  public class DesktopOptions {
     public bool Hello, Resume;
     public int Idle;
-    public string Publisher="", Directory="";
+    public string KeyMap="",Publisher="", Directory="";
  }
  internal static class Consent {
     [ComImport,Guid("39E050C3-4E74-441A-8DC0-B81104DF949C"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -101,6 +101,7 @@ namespace Workstation {
         if(!File.Exists(SettingsPath))return;
         if(new FileInfo(SettingsPath).Length>65536)throw new InvalidDataException();
         options=Deserialize<DesktopOptions>(File.ReadAllBytes(SettingsPath));
+        Chords(options.KeyMap);
         if(options.Idle<0||options.Idle>4)throw new InvalidDataException();
     }
     static readonly byte[] purpose=Encoding.UTF8.GetBytes("PuTTYWorkstation/settings/v1");
@@ -110,6 +111,9 @@ namespace Workstation {
     }
     static Archive Recover(byte[] data){
         var saved=Deserialize<Archive>(ProtectedData.Unprotect(data,purpose,DataProtectionScope.CurrentUser));
+        return CheckedArchive(saved);
+    }
+    static Archive CheckedArchive(Archive saved){
         if(saved.Sites==null||saved.Sites.Count>10000)throw new InvalidDataException();
         foreach(var site in saved.Sites)site.Check();
         if(saved.Windows!=null&&saved.Windows.Count!=0)Validate(saved.Windows);
@@ -126,6 +130,10 @@ namespace Workstation {
             if(open.ShowDialog(owner)!=true)return;
             if(new FileInfo(open.FileName).Length>6291456)throw new InvalidDataException();
             var archive=Recover(File.ReadAllBytes(open.FileName));
+            RestoreArchive(owner,archive);
+        }catch(Exception e){MessageBox.Show(owner,"備份或還原失敗。\n"+e.Message);}
+    }
+    void RestoreArchive(Window owner,Archive archive){
             bool has=archive.Windows!=null&&archive.Windows.Count!=0;
             if(MessageBox.Show(owner,"以備份內的 "+archive.Sites.Count+" 個站台"+(has?"與工作區":"")+" 取代本機設定？目前的 SSH 連線會保留。",
                 "確認還原",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -135,7 +143,6 @@ namespace Workstation {
             catch{db.Replace(before);throw;}
             foreach(var v in windows){v.editing=null;v.RefreshSites();v.ShowRestore();v.EditorMode();}
             MessageBox.Show(owner,"已還原。請重新選取站台並確認登入資訊。");
-        }catch(Exception e){MessageBox.Show(owner,"備份或還原失敗。\n"+e.Message);}
     }
     static string VerifyPackage(string path,string pin){
         if(!Regex.IsMatch(pin??"",@"\A[0-9A-Fa-f]{64}\z"))throw new InvalidDataException("請先設定發行憑證的 SHA-256 指紋。");
@@ -157,7 +164,9 @@ namespace Workstation {
             chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.3"));
             if(!chain.Build(certificate))throw new InvalidDataException("程式碼簽章憑證不受信任。");
         }
-        string target=Path.Combine(HomePath,"Updates",Guid.NewGuid().ToString("N"));
+        return StagePackage(bytes,null);
+    }
+    static string StagePackage(byte[] bytes,Version expected){
         var payload=new Dictionary<string,byte[]>();
         using(var zip=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read)){
             foreach(string file in new[]{"PuTTY-Workstation.exe","PuTTY-Core.exe","LICENCE"}){
@@ -171,8 +180,10 @@ namespace Workstation {
             }
         }
         var version=System.Reflection.Assembly.ReflectionOnlyLoad(payload["PuTTY-Workstation.exe"]).GetName().Version;
+        if(expected!=null&&version!=expected)throw new InvalidDataException("更新版本不符。");
         if(version<=System.Reflection.Assembly.GetExecutingAssembly().GetName().Version)return "目前已是相同或更新的版本。";
-        target=Path.Combine(HomePath,"Updates",version.ToString());
+        string target=Path.Combine(HomePath,"Updates",version.ToString()+(expected==null?"":"-"+Guid.NewGuid().ToString("N")));
+        if(File.Exists(PortableFlag))payload.Add("portable.flag",Encoding.ASCII.GetBytes("shared"));
         if(!Directory.Exists(target)){
             string stage=target+"-"+Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(stage);
@@ -180,6 +191,7 @@ namespace Workstation {
             Directory.Move(stage,target);
         }else foreach(var part in payload)if(!File.ReadAllBytes(Path.Combine(target,part.Key)).SequenceEqual(part.Value))
             throw new InvalidDataException("已解壓縮的版本內容不同，已停止更新。");
+        if(expected!=null)return target;
         return "已驗證並準備新版 "+version+"。請在工作結束後開啟\n"+target;
     }
     async void CheckUpdate(string path,string pin,Window owner){
@@ -241,6 +253,7 @@ namespace Workstation {
     void Preferences(){
         var d=Sheet("工作台設定",700,500);var root=Body(d);var foot=Footer(root);
         var safety=Page("鎖定工作台","適用本次程式的所有工作台視窗。傳統 PuTTY 獨立視窗不受影響。");
+        safety.Children.Add(Link("全域快捷鍵…",()=>Customize(d,null,false)));
         var hello=Flag(safety,"使用 Windows Hello 解鎖",options.Hello);
         var idle=Choice(safety,"Windows 閒置後鎖定",new[]{"手動鎖定","5 分鐘","10 分鐘","15 分鐘","30 分鐘"},options.Idle);
         safety.Children.Add(Info("儲存時先驗證裝置是否可用。若要保護整台電腦，請使用 Win + L。這項功能不會加密正在使用的本機設定。"));
@@ -249,21 +262,29 @@ namespace Workstation {
         archive.Children.Add(Link("加密備份…",()=>Backup(d,false)));
         archive.Children.Add(Link("從備份還原…",()=>Backup(d,true)));
         archive.Children.Add(Info("備份不包含密碼、PPK 檔案、Windows Hello、更新信任設定或傳統 PuTTY 登錄資料。"));
-        var updates=Page("更新驗證","只接受簽章有效、憑證受信任且指紋相符的新版套件。舊版會保留，不自動執行。");
+        var moving=Page("可攜設定","啟用後，下次啟動會使用程式旁的 Data 目錄。舊設定留在原處，請自行匯出並在新位置還原。PuTTY 主機金鑰仍由 Windows 帳戶記錄。");
+        moving.Children.Add(Info("Data 內的站台不是加密備份。請使用受保護的磁碟，避免在指令欄填入密碼。"));
+        bool wasPortable=File.Exists(PortableFlag);
+        var portable=Flag(moving,"使用可攜模式",wasPortable);
+        moving.Children.Add(Link("匯出跨電腦加密備份…",()=>PortableArchive(d,false)));
+        moving.Children.Add(Link("還原跨電腦加密備份…",()=>PortableArchive(d,true)));
+        var updates=Page("更新驗證","手動向 GitHub 查詢正式版，下載前詢問，核對專案簽章與 SHA-256。保留舊版。");
+        updates.Children.Add(Link("檢查線上更新…",()=>Online(d)));
+        updates.Children.Add(Info("以下為選用的本機 CMS 更新來源。"));
         var pin=Input(updates,"發行憑證 SHA-256 指紋",options.Publisher,95);
         var dir=Input(updates,"啟動時自動驗證並解壓的本機資料夾  ·  留空停用",options.Directory,500);
-        updates.Children.Add(Info("自動檢查 PuTTY-Workstation-update.zip 與同名 .zip.p7s。此版本未附發行憑證或更新來源。"));
+        updates.Children.Add(Info("自動檢查 PuTTY-Workstation-update.zip 與同名 .zip.p7s。需自行提供憑證。"));
         updates.Children.Add(Link("手動驗證更新包…",delegate{
             var file=new OpenFileDialog{Filter="有簽章的更新包|*.zip"};
             if(file.ShowDialog(d)==true)CheckUpdate(file.FileName,pin.Text.Replace(" ",""),d);
         }));
-        Pages(root,new[]{"安全性","備份與還原","更新驗證"},safety,archive,updates);
+        Pages(root,new[]{"安全性","備份與還原","跨電腦","更新驗證"},safety,archive,moving,updates);
         foot.Children.Add(Link("取消",()=>d.Close()));
         var save=Link("儲存",delegate{},true);
         save.Click+=async delegate{
             save.IsEnabled=false;
             try{
-                var choices=new DesktopOptions{Hello=hello.IsChecked==true,Idle=idle.SelectedIndex,Resume=resume.IsChecked==true,
+                var choices=new DesktopOptions{KeyMap=options.KeyMap,Hello=hello.IsChecked==true,Idle=idle.SelectedIndex,Resume=resume.IsChecked==true,
                     Publisher=pin.Text.Replace(" ",""),Directory=dir.Text.Trim()};
                 if(!choices.Hello&&choices.Idle>0)throw new IOException("自動鎖定需要先啟用 Windows Hello。");
                 if(choices.Publisher!=""&&!Regex.IsMatch(choices.Publisher,@"\A[A-Fa-f0-9]{64}\z"))
@@ -272,7 +293,15 @@ namespace Workstation {
                     throw new IOException("請指定存在的本機資料夾及憑證指紋。");
                 if((choices.Hello||options.Hello)&&!await Consent.Confirm(d))throw new IOException("Windows Hello 無法使用或未完成驗證，原設定未變更。");
                 if(!d.IsVisible)return;
-                Atomic(SettingsPath,Serialize(choices));options=choices;d.Close();
+                Atomic(SettingsPath,Serialize(choices));options=choices;
+                if(wasPortable!=(portable.IsChecked==true)){
+                    if(wasPortable){
+                        if(new FileInfo(PortableFlag).Length>6)throw new IOException("既有標記非空，請確認 portable.flag。");
+                        File.Delete(PortableFlag);
+                    }else using(File.Open(PortableFlag,FileMode.CreateNew,FileAccess.Write)){}
+                    MessageBox.Show(d,"設定位置將於下次啟動切換。");
+                }
+                d.Close();
             }catch(Exception e){if(d.IsVisible)MessageBox.Show(d,e.Message);}
             finally{save.IsEnabled=true;}
         };

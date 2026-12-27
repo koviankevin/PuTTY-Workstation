@@ -1303,3 +1303,8 @@ CONF_OPTION(workstation_launch,
     DEFAULT_INT(0),
     SAVE_KEYWORD("WorkstationLaunch"),
 )
+CONF_OPTION(workstation_hop,
+    VALUE_TYPE(INT),
+    DEFAULT_INT(0),
+    NOT_SAVED,
+)

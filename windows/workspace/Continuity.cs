@@ -37,7 +37,8 @@ namespace Workstation {
         var boxes=new Dictionary<char,CheckBox>();
         foreach(var item in Keys17){
             char k=item[0];
-            string key=k=='#'?"Ctrl + Tab  /  Ctrl + Shift + Tab":"Ctrl + Shift + "+(k==' '?"Space":k.ToString());
+            var keys=Chords(String.IsNullOrEmpty(site.KeyMap)?options.KeyMap:site.KeyMap);
+            string key=k=='#'?KeyText(keys[1])+"  /  "+KeyText(keys[2]):KeyText(keys[k]);
             var b=Flag(body,key+"      ·      "+item.Substring(1),!Reserved(site,k));boxes.Add(k,b);
             b.IsEnabled=!save||saved!=null;
         }
@@ -67,6 +68,7 @@ namespace Workstation {
         check();
         if(save&&active!=null)foot.Children.Add(PeekAction("診斷",()=>{d.Close();Diagnostics(active);}));
         if(!save||saved!=null){
+            foot.Children.Add(PeekAction("改鍵…",()=>Customize(d,site,save)));
             foot.Children.Add(PeekAction("全部交給 PuTTY",()=>{foreach(var b in boxes.Values)b.IsChecked=false;check();}));
             foot.Children.Add(PeekAction("預設",()=>{foreach(var b in boxes.Values)b.IsChecked=true;check();}));
             foot.Children.Add(Link(save?"儲存站台":"套用",delegate{

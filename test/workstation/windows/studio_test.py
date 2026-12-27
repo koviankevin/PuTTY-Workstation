@@ -20,6 +20,20 @@ with tempfile.TemporaryDirectory() as tmp:
     def git(where,*args):
         subprocess.run(["git","-C",str(where),*args],check=True,env=env,stdout=subprocess.DEVNULL)
 
+    artifacts=home/"results"
+    artifacts.mkdir()
+    (artifacts/"plot.png").write_bytes(b"demo")
+    (artifacts/"prior.md").write_bytes(b"old")
+    os.utime(artifacts/"prior.md",(10,10))
+    (artifacts/"ignore.png").symlink_to(artifacts/"plot.png")
+    (artifacts/"sub").mkdir()
+    (artifacts/"sub"/"report.rpt").write_text("ok")
+    (artifacts/"sub"/"loop").symlink_to(artifacts)
+    rows=run("artifacts",str(artifacts),"100")["entries"]
+    assert sorted((x["title"],x["tokens"]) for x in rows)==[("plot.png",4),("sub/report.rpt",2)]
+    run("artifacts","/","100",error="invalid")
+    print("PASS bounded artifact scan, timestamps, nested reports and symlinks")
+
     root=home/"測試 ' $(false)"
     root.mkdir()
     folder=home/"branch one"

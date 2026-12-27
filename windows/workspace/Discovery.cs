@@ -16,7 +16,7 @@ namespace Workstation {
  internal partial class Workspace {
 
     static string ProjectRoot(Session t){
-        return t.ProjectDirectory??t.Files.Directory;
+        return (t.Target.Follow?t.Cwd:null)??t.ProjectDirectory??t.Files.Directory;
     }
     Session[] SearchScope(Window owner,Session[] tabsNow,string term,out bool deep){
         var d=Sheet("搜尋內容",736,498);d.Owner=owner;var root=Body(d);var foot=Footer(root);
@@ -139,6 +139,7 @@ namespace Workstation {
         var command=Input(page,"單行指令  ·  不儲存，請勿填入密碼","",1700);
         var note=Info("只辨識終端捲動記錄內完整的標記。");page.Children.Add(note);
         var body=ReadOnlyText();root.Children.Add(body);
+        foot.Children.Add(PeekAction("Shell 整合…",()=>Timeline(d,t)));
         foot.Children.Add(PeekAction("讀取結果",async delegate{
             try{
                 var history=Encoding.Unicode.GetString(await Query(t,epoch,Sftp.History));

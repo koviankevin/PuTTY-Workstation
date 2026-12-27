@@ -2345,6 +2345,36 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         return 0;
       }
       case WM_TIMER:
+        if (workstation_tab && wParam == 0x5454) {
+            KillTimer(hwnd, 0x5454);
+            POINT pt;
+            if (GetFocus() == hwnd && (GetKeyState(VK_CONTROL) & 0x8000) &&
+                !is_alt_pressed() && !wgs->ws_history && !wgs->ws_pick &&
+                GetCursorPos(&pt) && WindowFromPoint(pt) == hwnd &&
+                ScreenToClient(hwnd, &pt)) {
+                Terminal *t = wgs->term;
+                int x = (pt.x-wgs->offset_width)/wgs->font_width;
+                int y = (pt.y-wgs->offset_height)/wgs->font_height;
+                if (x >= 0 && x < t->cols && y >= 0 && y < t->rows && !t->disptop) {
+                    strbuf *row = wgs->ws_history = strbuf_new_nm();
+                    term_copy_row(t, y, x+1, WS_HISTORY_CLIP);
+                    size_t n = row->len / sizeof(wchar_t);
+                    if (n && !((wchar_t *)row->u)[n-1]) n--;
+                    strbuf_clear(row);
+                    put_uint32(row, n);
+                    put_uint32(row, x);
+                    put_uint32(row, y);
+                    put_uint32(row, t->cols);
+                    put_uint32(row, t->rows);
+                    put_uint32(row, 0);
+                    put_stringz(row, t->workstation_cwd);
+                    term_copy_row(t, y, t->cols, WS_HISTORY_CLIP);
+                    wgs->ws_history = NULL;
+                    work_pick(wgs, 11, row);
+                }
+            }
+            return 0;
+        }
         if (workstation_tab && wParam == 0x5451) {
             KillTimer(hwnd, wParam);
             if (wgs->session_closed && !wgs->backend)
@@ -2965,6 +2995,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         return 0;
       case WM_MOUSEMOVE:
 #ifdef PUTTY_WORKSTATION
+        if (workstation_tab && wParam == MK_CONTROL &&
+            GetEnvironmentVariableA("PW_HOVER", NULL, 0))
+            SetTimer(hwnd, 0x5454, 460, NULL);
+        else if (workstation_tab)
+            KillTimer(hwnd, 0x5454);
         if (wgs->ws_picking && (wParam & MK_LBUTTON))
             return 0;
 #endif
@@ -4734,7 +4769,33 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             return 0;
         }
 #ifdef PUTTY_WORKSTATION
-        if (workstation_tab && !left_alt &&
+        bool bypass = false, mapped = false;
+        if (workstation_tab && (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+            if (wgs->ws_next_key && wParam != VK_CONTROL && wParam != VK_SHIFT &&
+                wParam != VK_MENU && !(wParam >= VK_LSHIFT && wParam <= VK_RMENU)) {
+                bypass = true;
+                if (!(HIWORD(lParam) & KF_REPEAT))
+                    wgs->ws_next_key = false;
+            }
+            char table[1024];
+            DWORD n = GetEnvironmentVariableA("PW_MAP", table, lenof(table));
+            mapped = n && n < lenof(table);
+            if (mapped && !bypass && !left_alt && !is_alt_pressed()) {
+                for (char *p = table; p && *p; ) {
+                    unsigned mod, vk, action;
+                    if (sscanf(p, "%u:%u:%u", &mod, &vk, &action) == 3 &&
+                        mod == (unsigned)shift_state && vk == wParam) {
+                        if (!(HIWORD(lParam) & KF_REPEAT))
+                            PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT),
+                                        WM_TAB_ACTION, action, (LPARAM)wgs->term_hwnd);
+                        return 0;
+                    }
+                    p = strchr(p, ',');
+                    if (p) p++;
+                }
+            }
+        }
+        if (workstation_tab && !mapped && !bypass && !left_alt &&
             (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
             bool cycle = wParam == VK_TAB && (shift_state == 2 || shift_state == 3);
             char passed[64] = {0};
@@ -4761,7 +4822,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
                 return 0;
             }
         }
-        if (wParam == 'V' && shift_state == 2 && !left_alt &&
+        if (!bypass && wParam == 'V' && shift_state == 2 && !left_alt &&
             workstation_paste(wgs, (HIWORD(lParam) & KF_REPEAT) != 0))
             return 0;
 #endif

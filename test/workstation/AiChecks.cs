@@ -28,6 +28,58 @@ namespace Workstation {
         if(fail!=null)throw fail;
         Check(done,"open and close "+title);
     }
+    static void Checks18(Workspace a,Session first){
+        var endpoint=first.Target.Copy();
+        var tagged=endpoint.Copy();tagged.RouteId="|fixture@relay:22";
+        Check(endpoint.LoginId!=tagged.LoginId,"different routes keep AI identities separate");endpoint.Name="end";endpoint.Via="near";
+        var near=endpoint.Copy();near.Name="near";near.Via="far";
+        var far=endpoint.Copy();far.Name="far";far.Via="";
+        var sites=new[]{endpoint,near,far};
+        Check(Route(endpoint,sites).SequenceEqual(new[]{near,far}),"route order two jump hosts");
+        far.Via="end";bool refused=false;
+        try{Route(endpoint,sites);}catch(IOException){refused=true;}
+        Check(refused,"jump cycle rejected");
+        refused=false;
+        try{Chords("80=120;71=120");}catch(IOException){refused=true;}
+        Check(refused&&!LegalKey(512+'V')&&!LegalKey('A'),"duplicate and reserved key protection");
+        Check(Chords("80=120")[80]==120&&KeyText(120)=="F9","remap key");
+        Check(TestSummary("passed: 7, 3 failed").Contains("3 failed"),"test output summary");
+        Check(DataTree("a.json","{\"key\":[true,2]}").Items.Count==1&&DataTree("a.yml","name:\n  tag: test").Items.Count==1,"JSON and indentation trees");
+        Check(Chart("a.csv","x,y\n1,20\n2,30\n3,22\n")!=null&&Chart("t.vcd","$var wire 1 ! clk $end\n#0\n0!\n#10\n1!\n#20\n0!")!=null,"CSV and VCD chart");
+        Check(Vector("<svg><circle cx='5' cy='5' r='2' fill='#996677'/></svg>")!=null,"safe SVG geometry");
+        refused=false;try{Vector("<!DOCTYPE svg><svg/>");}catch(System.Xml.XmlException){refused=true;}
+        Check(refused,"SVG DTD rejected");
+        refused=false;try{Vector("<svg><image href='file:///unavailable'/></svg>");}catch(IOException){refused=true;}
+        Check(refused,"SVG external resources rejected");
+        Check(HexDump(new byte[]{0,10,65,255}).Contains("00 0A 41 FF"),"binary preview");
+        using(var ms=new MemoryStream()){
+            using(var z=new System.IO.Compression.ZipArchive(ms,System.IO.Compression.ZipArchiveMode.Create,true))z.CreateEntry("../read-only.txt");
+            Check(ArchiveList("a.zip",ms.ToArray()).Contains("../read-only.txt")&&!File.Exists("../read-only.txt"),"archive display without extraction");
+        }
+        byte[] tar=new byte[1024];Encoding.ASCII.GetBytes("report").CopyTo(tar,0);tar[124]=48;
+        Check(ArchiveList("a.tar",tar).Contains("report"),"tar bounded metadata");
+        Check(!ValidRelease(tar,new byte[384]),"release rejects invalid detached signature");
+        PanelCheck(a,"自訂站台快捷鍵",()=>a.Customize(a.w,first.Target,false),d=>{Screen(d,"keymap");return true;});
+        PanelCheck(a,"資料預覽   ·   logic.vcd",()=>a.ShowFormat(a.w,"logic.vcd",
+            "$var wire 1 ! clk $end\n$var wire 1 & ready $end\n$var wire 1 % valid $end\n#0\n0!\n0&\n0%\n#10\n1!\n1%\n#20\n0!\n1&\n#30\n1!\n#40\n0!\n0%\n#50\n1!\n0&\n#60\n0!\n#70\n1!\n1%\n#80\n0!"),d=>{Screen(d,"vcd");return true;});
+        Check(PaneDirectory(first.Target,"$7|1700000000|A|%2|0|0|80|20|80|20|codex|/work/demo") == "/work/demo","active pane identity and directory");
+        first.Recording=true;
+        Sftp.Operation(first.Engine,37,".","1");
+        File.WriteAllText("recording","1");
+        Until(()=>File.Exists("recorded"),"native OSC marker stream");
+        Pump(260);
+        var current=CollectContext(first,Sftp.Operation(first.Engine,35));
+        Check(current=="/work/with space","OSC 7 directory "+current);
+        Check(first.Blocks.Count==1&&first.Blocks[0].Output.Contains("sample")&&first.Blocks[0].Status==2&&first.Blocks[0].Elapsed==31&&first.Blocks[0].Command=="make test","native command transcript and duration");
+        Sftp.Operation(first.Engine,37,".","0");first.Recording=false;
+        PanelCheck(a,"Shell 整合",()=>a.Timeline(a.w,first),d=>{
+            ChildrenOf<Expander>(d).Single().IsExpanded=true;Screen(d,"timeline");return true;
+        });first.Blocks.Clear();
+        first.Target.Follow=true;first.NextContext=DateTime.MinValue;a.ContextTick(first);
+        Until(()=>first.Cwd=="/work/demo"&&!first.Files.Busy,"active tmux cwd follows over actual SSH");
+        Check(ProjectRoot(first)==first.Files.Directory&&first.Files.Directory=="/work/demo","SFTP and project root agree");
+        first.Target.Follow=false;first.Cwd=null;first.Files.Directory=".";
+    }
     static void ContinuityChecks(Workspace a,Session first,Session second){
         var test=first.Target.Copy();test.RemoteKeys="G#";test.Check();
         Check(Reserved(test,'G')&&Reserved(test,1)&&!Reserved(test,'A'),"per-key pass-through");
@@ -116,6 +168,17 @@ namespace Workstation {
             Check(body.Contains("src/core.sv")&&body.Contains("obsolete.txt")&&body.Contains("make test"),"report includes baseline, command, status and message");
             Screen(d,"report");return true;
         });
+        var related=new JobLink{Name="Timing review",Root="/work/review",Base=new string('b',40)};
+        SaveLink(t,"claude.review18",related);int sections=0;
+        PanelCheck(a,"成果與比對",()=>a.Results(a.w,t,t.Epoch,link,"/work/rtl"),d=>{
+            if(ChildrenOf<ListBox>(d).Single().Items.Count!=3)return false;
+            Check(ChildrenOf<TextBlock>(d).Any(x=>x.Text=="figures/plot.png"),"report and Git results in one view");
+            if(sections==0){sections++;ChildrenOf<ComboBox>(d).First().SelectedIndex=1;return false;}
+            if(!ChildrenOf<ComboBox>(d).First().IsEnabled)return false;
+            Check(ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("3 個重疊")),"overlap across worktrees");
+            Screen(d,"results");return true;
+        });
+        SaveLink(t,"claude.review18",null);
         PanelCheck(a,"工作交接",()=>a.Handoff(a.w,t,"/work/rtl","codex."+id,"Timing checks completed. All 12 tests passed."),d=>{
             Check(ChildrenOf<TextBox>(d).Single().Text.Contains("尚未完成")&&ActionButton(d,"加入 Git Diff").IsEnabled,"handoff is editable and bound to checkpoint");
             Screen(d,"handoff");return true;

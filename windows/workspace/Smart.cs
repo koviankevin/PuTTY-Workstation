@@ -129,7 +129,7 @@ namespace Workstation {
         Func<bool> valid=()=>active==t&&Live(t,epoch);
         Menu(menu,"複製",delegate{if(valid())try{Clipboard.SetText(value);}catch(Exception){Warn("剪貼簿忙碌中。");}});
         Menu(menu,"另存文字…",()=>{if(valid())SaveText(w,"selection.txt",value);});
-        Menu(menu,"交給 AI 分析…",()=>{if(valid())Handoff(w,t,t.ProjectDirectory??t.Files.Directory,"terminal",value);});
+        Menu(menu,"交給 AI 分析…",()=>{if(valid())Handoff(w,t,ProjectRoot(t),"terminal",value);});
         string line=value.Trim();
         if(line.Length<=256&&!line.Contains("\n"))Menu(menu,"搜尋終端",()=>{if(valid())SearchOutput(t,line);});
         var uri=WebAddress(line);
@@ -158,11 +158,12 @@ namespace Workstation {
             }else if(kind==10)Floating(t,epoch,Encoding.Unicode.GetString(bytes).TrimEnd('\0'));
             else{
                 var hit=FilePick.Decode(bytes);
+                if(kind==11){await HoverFile(t,epoch,hit);return;}
                 var uri=WebAddress(hit.Name);
                 if(uri!=null)Visit(t,uri);
                 else if(kind==7&&!SmartToken(t,hit))PickedFile(t,hit);
             }
-        }catch(Exception e){if(Live(t,epoch)&&t==active&&kind!=10)Warn(e.Message);}
+        }catch(Exception e){if(Live(t,epoch)&&t==active&&kind!=10&&kind!=11)Warn(e.Message);}
     }
  }
 }

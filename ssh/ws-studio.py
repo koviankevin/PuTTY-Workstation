@@ -587,8 +587,42 @@ def transfer(op, dest, part="", token="", length=""):
             return dict(path=dest, key=h.hexdigest(), detail=identity, stamp=st.st_size)
 
 
+def artifacts(path, since):
+    """Bound both the walk and the returned metadata. Never follow links."""
+    root = absolute(path)
+    check(root == os.path.realpath(root) and root != "/" and since.isdecimal())
+    stamp = int(since)
+    stack, entries, budget = [root], [], 5000
+    types = {".png", ".jpeg", ".jpg", ".svg", ".bmp", ".pdf", ".html", ".md",
+             ".csv", ".txt", ".log", ".json", ".rpt", ".vcd", ".xml", ".zip"}
+    while stack and budget and len(entries) < 300:
+        base = stack.pop()
+        try:
+            with os.scandir(base) as files:
+                for f in files:
+                    budget -= 1
+                    if not budget or len(entries) >= 300:
+                        break
+                    if f.name.startswith(".") or re.search(r"[\x00-\x1f\\]", f.name):
+                        continue
+                    if f.is_dir(follow_symlinks=False):
+                        if f.name not in ("node_modules", "venv", "__pycache__"):
+                            stack.append(f.path)
+                    elif os.path.splitext(f.name)[1].lower() in types:
+                        info = f.stat(follow_symlinks=False)
+                        if stat.S_ISREG(info.st_mode) and info.st_mtime >= stamp:
+                            entries.append(dict(path=f.path, title=os.path.relpath(f.path, root),
+                                                stamp=int(info.st_mtime), tokens=info.st_size))
+        except OSError:
+            continue
+    return dict(entries=sorted(entries, key=lambda x: -x["stamp"]),
+                limited=not budget or len(entries) >= 300)
+
+
 def studio(request):
     op, *args = request
+    if op == "artifacts":
+        return artifacts(*args)
     if op in ("review", "compare-file", "undo-preview", "undo", "patch"):
         return review(op, *args)
     if op in ("process", "commit", "search", "search-git"):

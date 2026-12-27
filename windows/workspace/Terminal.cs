@@ -99,10 +99,11 @@ namespace Workstation {
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
-            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","RECOVER"})
+            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","RECOVER","MAP","HOVER"})
                 info.EnvironmentVariables.Remove("PW_"+name);
             if(s!=null){
                 var env=info.EnvironmentVariables;
+                Workspace.PrepareRoute(s,env);
                 env["PW_AGENT"]=s.Agent?"1":"0";
                 if(s.KeyFile!=""){
                     if(!File.Exists(s.KeyFile))throw new FileNotFoundException("找不到站台指定的 PPK 私鑰。");
@@ -131,6 +132,10 @@ namespace Workstation {
     public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
     public DateTime LastAlert=DateTime.MinValue;
     public bool Retrying,NotifyOnce;
+    internal string Cwd;
+    internal DateTime NextContext;
+    internal bool Recording;
+    internal readonly List<CommandEntry> Blocks=new List<CommandEntry>();
     internal string ResumeKey,ProjectBranch,ProjectDirectory;
     internal SessionPlan PendingPlan,RecoveryPlan;
     internal TmuxWatch[] ResumeWatches;

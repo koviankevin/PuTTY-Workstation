@@ -71,7 +71,7 @@ namespace Workstation {
         var result=new List<string>();
         foreach(var line in Encoding.UTF8.GetString(panes).Split('\n')){
             var f=line.TrimEnd('\r').Split(new[]{'|'},12);
-            if(f.Length!=12||f[2]!="1"||!Absolute(f[11])||!Regex.IsMatch(f[0],@"^\$[0-9]+$")||
+            if(f.Length!=12||(f[2]!="1"&&f[2]!="A")||!Absolute(f[11])||!Regex.IsMatch(f[0],@"^\$[0-9]+$")||
                !Regex.IsMatch(f[1],@"^[0-9]+$")||!Regex.IsMatch(f[3],@"^%[0-9]+$"))continue;
             if((site.Attach!=null||site.TmuxName!=null)&&!site.AttachedTo(f[0].Substring(1)+"."+f[1],f[10]))continue;
             int x,y,width,height,cols,rows;
@@ -158,7 +158,7 @@ namespace Workstation {
         string name=path.Substring(slash+1);
         bool root=path=="/"||path==".";
         if(!root)path=Sftp.Join(dir,name);
-        RemoteEntry file=null;BitmapSource image=null;TextSlice text=null;byte[] pdf=null;
+        string special=null;RemoteEntry file=null;BitmapSource image=null;TextSlice text=null;byte[] pdf=null;
         List<RemoteEntry> folder=null;
         t.Files.Busy=true;
         try{
@@ -167,12 +167,24 @@ namespace Workstation {
                 if(file.Folder)folder=Sftp.Run(t.Engine,Sftp.List,path,null);
                 else if(Viewable(file))image=FetchPreview(t,file,path);
                 else if(name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))pdf=ReadPdf(t,file,path);
-                else text=line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);
+                else if(Regex.IsMatch(name,@"(?i)\.(zip|tar|tgz|gz)$")){
+                    if(file.Size>16UL*1024*1024)throw new IOException("壓縮目錄預覽上限為 16 MiB。仍可下載原檔。");
+                    special=ArchiveList(name,PeekBytes(t,path,file.Size,16777216));
+                }else if(Regex.IsMatch(name,@"(?i)\.(bin|dat|o|so|exe|dll|elf|raw)$"))
+                    special=HexDump(PeekBytes(t,path,file.Size,65536));
+                else try{text=line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);}
+                catch(IOException ex){
+                    if(!ex.Message.Contains("UTF-8")&&!ex.Message.Contains("二進位"))throw;
+                    special=HexDump(PeekBytes(t,path,file.Size,65536));
+                }
             });
         }finally{t.Files.Busy=false;}
         if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active))return;
         if(folder!=null)ShowFolder(owner,t,epoch,path,folder);
-        else if(image!=null)ShowBitmap(owner,t,file,image);
+        else if(special!=null){
+            var pane=Sheet("資料預覽   ·   "+name,940,610);pane.Owner=owner;
+            var box=ReadOnlyText();box.Text=special;pane.Content=box;pane.ShowDialog();
+        }else if(image!=null)ShowBitmap(owner,t,file,image,dir);
         else if(pdf!=null)ShowPdf(owner,t,epoch,path,name,pdf);
         else ShowText(owner,t,epoch,path,dir,name,text);
     }

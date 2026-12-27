@@ -33,6 +33,9 @@ namespace Workstation {
         bar.Children.Add(PeekAction("關閉",()=>d.Close()));
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
         var page=initial;
+        if(Regex.IsMatch(name,@"(?i)\.(csv|tsv|json|ya?ml|svg|vcd)$"))
+            bar.Children.Insert(0,PeekAction(csv?"折線圖":name.EndsWith(".vcd",StringComparison.OrdinalIgnoreCase)?"波形":
+                name.EndsWith(".svg",StringComparison.OrdinalIgnoreCase)?"基本圖形":"樹狀",()=>ShowFormat(d,name,PlainSlice(page))));
         bool raw=false,reading=false,closed=false,tracking=false;
         if(initial.FocusLine>0)csv=md=false;
         bool atTail=initial.FocusLine==0&&StartsAtTail(name,(ulong)initial.Size);

@@ -11,6 +11,7 @@
 #include "network.h"
 #include "storage.h"
 #include "proxy.h"
+#include "wsroute.h"
 
 const bool ssh_proxy_supported = true;
 
@@ -619,14 +620,23 @@ Socket *sshproxy_new_connection(SockAddr *addr, const char *hostname,
      * that fails, set up a default Conf of our own treating it as a
      * hostname. */
     const char *proxy_hostname = conf_get_str(clientconf, CONF_proxy_host);
-    if (do_defaults(proxy_hostname, sp->conf)) {
+    bool managed = false;
+#ifdef _WIN32
+    int hop = conf_get_int(clientconf, CONF_workstation_hop);
+    managed = hop >= 1 && hop <= 4 &&
+        conf_get_int(clientconf, CONF_proxy_type) == PROXY_SSH_TCPIP;
+#endif
+    if (!managed && do_defaults(proxy_hostname, sp->conf)) {
         if (!conf_launchable(sp->conf)) {
             sp->errmsg = dupprintf("saved session '%s' is not launchable",
                                    proxy_hostname);
             return &sp->sock;
         }
     } else {
-        do_defaults(NULL, sp->conf);
+        if (managed)
+            load_open_settings(NULL, sp->conf);
+        else
+            do_defaults(NULL, sp->conf);
         /* In hostname mode, we default to PROT_SSH. This is more useful than
          * the obvious approach of defaulting to the protocol defined in
          * Default Settings, because only SSH (ok, and bare ssh-connection)
@@ -640,6 +650,29 @@ Socket *sshproxy_new_connection(SockAddr *addr, const char *hostname,
     if (*proxy_username)
         conf_set_str(sp->conf, CONF_username, proxy_username);
 
+#ifdef _WIN32
+    if (managed) {
+        char name[] = "PW_HOP1", spec[400];
+        wchar_t keyname[] = L"PW_HOPKEY1", path[1024];
+        name[6] = keyname[9] = '0' + hop;
+        DWORD n = GetEnvironmentVariableA(name, spec, lenof(spec));
+        DWORD k = GetEnvironmentVariableW(keyname, path, lenof(path));
+        if (!n || n >= lenof(spec) || k >= lenof(path) ||
+            !ws_route(sp->conf, hop + 1)) {
+            sp->errmsg = dupstr("Invalid SSH jump configuration");
+            return &sp->sock;
+        }
+        conf_set_bool(sp->conf, CONF_tryagent, spec[n-1] == '1');
+        conf_set_int(sp->conf, CONF_sshprot, 3);
+        conf_set_bool(sp->conf, CONF_ssh_connection_sharing, false);
+        conf_set_int(sp->conf, CONF_logtype, LGTYP_NONE);
+        if (k) {
+            Filename *key = filename_from_wstr(path);
+            conf_set_filename(sp->conf, CONF_keyfile, key);
+            filename_free(key);
+        }
+    }
+#endif
     const char *proxy_password = conf_get_str(clientconf, CONF_proxy_password);
     if (*proxy_password) {
         sp->proxy_password = dupstr(proxy_password);
