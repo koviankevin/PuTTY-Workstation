@@ -64,7 +64,7 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="轉送組合",Detail=current.Target.Endpoint,Keywords="Port forwarding",Run=()=>Projects(w,current)};
         yield return new JumpResult{Type="工具",Title="偵測開發服務",Detail=current.Target.Endpoint,Keywords="localhost",Run=()=>Services(w,current)};
         yield return new JumpResult{Type="工具",Title="遠端環境健康檢查",Detail=current.Target.Endpoint,Keywords="health",Run=()=>{if(active==current)Health(current);}};
-        yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>Changes(w,current,ProjectRoot(current))};
+        yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>PaneDiff(current)};
         yield return new JumpResult{Type="工具",Title="SFTP 檔案總管",Detail=current.Target.Endpoint,
             Run=()=>{if(active==current)ToggleFiles(true);}};
         yield return new JumpResult{Type="工具",Title="連接埠轉送",Detail="Port forwarding",Run=()=>{if(active==current)Tunnels(current);}};

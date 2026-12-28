@@ -16,6 +16,7 @@ namespace Workstation {
     public string HighlightWords="";
     public string RemoteKeys="",Via="",KeyMap="";
     public bool Follow,Hover;
+    public int PaneMode; // 0 legacy, 1 follow, 2 manual, 3 fixed SFTP
     public bool PassSpace,SelectionMenu,PassStudio;
     public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
@@ -42,6 +43,7 @@ namespace Workstation {
         if(Paste<0 || Paste>2)throw new ArgumentException("請選擇貼圖設定。");
     }
     public void CheckExtras(){
+        if(PaneMode<0||PaneMode>3||PaneMode!=0&&Follow)throw new InvalidDataException();
         if(Via==null||Via.Length>64||Regex.IsMatch(Via,@"[\p{Cc}\p{Cf}]"))throw new InvalidDataException();
         if(HighlightWords==null||HighlightWords.Length>395||
            (HighlightWords!=""&&!Regex.IsMatch(HighlightWords,@"\A[A-Za-z0-9_]{1,32}(?:,[A-Za-z0-9_]{1,32}){0,11}\z")))

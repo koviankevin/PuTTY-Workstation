@@ -9,6 +9,7 @@ fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().r
 class Fixture(p.ServerInterface):
     def __init__(self,mode='ok',listener=None):
         self.mode=mode
+        self.pane_queries=0;self.pane_answers=[];self.tree_roots=[]
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event()
         self.sock=socket.socket() if listener is None else listener.dup()
@@ -68,6 +69,19 @@ class Fixture(p.ServerInterface):
             import shlex, json
             parts=shlex.split(command.decode())
             script=parts[3]
+            if script.startswith('# ws-pane-v1'):
+                self.pane_queries+=1
+                src=ROOT/'ssh/ws-pane.py'
+                if not src.exists():src=ROOT/'source/ssh/ws-pane.py'
+                assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
+                assert len(parts)==4 and self.pane_answers
+                answer=self.pane_answers.pop(0)
+                def pane():
+                    time.sleep(.06)
+                    c.sendall(b'PW-PANE-1 '+answer+b'\n')
+                    c.send_exit_status(0);c.shutdown_write();c.close()
+                threading.Thread(target=pane,daemon=True).start()
+                return True
             name='ws-studio.py' if script.startswith('# ws-studio-v1') else 'ws-diff.py'
             src=ROOT/'ssh'/name
             if not src.exists():src=ROOT/'source'/'ssh'/name
@@ -85,6 +99,7 @@ class Fixture(p.ServerInterface):
                     op,*args=json.loads(line)
                     data={}
                     if op=='trees':
+                        self.tree_roots.append(args[0])
                         data=dict(path='/work/rtl',branch='main',key='a'*40,entries=[
                             dict(path='/work/rtl',branch='main',key='a'*40),
                             dict(path='/work/timing',branch='feature/timing',key='b'*40),
@@ -213,7 +228,7 @@ class Store(p.SFTPServerInterface):
             f=File(path,self.owner)
             if path!='./reports/build.log':f.data=self.owner.reports[path.split('/')[-1]]
             return f
-        if path.startswith('./') or path=='/tmp/sample.txt':
+        if path.startswith('./') or path in ('/tmp/sample.txt','/work/with space/pane-upload.txt','/work/with space/pane-second.txt'):
             if flags&os.O_WRONLY:
                 if re.fullmatch(r'\./\.pw-[0-9a-f]{32}\.part',path) and not flags&os.O_CREAT:
                     assert path in self.owner.files

@@ -71,7 +71,7 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
-    internal const int Screen=20,GitDiff=23,Health=24,Studio=28,KeyTest=29,Ready=30;
+    internal const int Screen=20,GitDiff=23,Health=24,Studio=28,KeyTest=29,Ready=30,Pane=38;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();
@@ -241,6 +241,11 @@ namespace Workstation {
     RemoteEntry Chosen {get{var row=Entries.SelectedItem as ListBoxItem;return row==null?null:row.Tag as RemoteEntry;}}
     void SetupFiles(){
         SetupDrop();
+        Text("Destination").Cursor=Cursors.Hand;
+        Text("Destination").MouseLeftButtonUp+=delegate{
+            if(active==null||locked)return;
+            var menu=new ContextMenu();PaneMenu(menu,active);ShowPopup(menu,active);
+        };
         var context=new ContextMenu();
         Menu(context,"傳輸佇列與資料夾同步…",()=>{if(active!=null)QueuePanel(active);});
         Entries.ContextMenu=context;
@@ -253,7 +258,7 @@ namespace Workstation {
         ActionOn("Files",delegate{if(active!=null)ToggleFiles(!active.Files.Open);});
         ActionOn("Dismiss",delegate{ToggleFiles(false);});
         ActionOn("Reload",Browse);
-        ActionOn("Up",delegate{if(active!=null)Request(active,Sftp.List,Sftp.Parent(active.Files.Directory),null);});
+        ActionOn("Up",delegate{if(active!=null)BrowseTo(active,Sftp.Parent(active.Files.Directory));});
         ActionOn("Send",Upload);
         ActionOn("Receive",Download);
         ActionOn("PreviewFile",delegate{if(active!=null)PreviewEntry(active,Chosen);});
@@ -282,14 +287,15 @@ namespace Workstation {
             PreviewEntry(active,entry);return;
         }
         if(!entry.Folder){Download();return;}
-        try{Request(active,Sftp.List,Sftp.Join(active.Files.Directory,entry.Name),null);}
+        try{BrowseTo(active,Sftp.Join(active.Files.Directory,entry.Name));}
         catch(Exception e){Warn(e.Message);}
     }
-    void Browse(){if(active!=null)Request(active,Sftp.List,Field("Remote").Text,null);}
+    void Browse(){if(active!=null)BrowseTo(active,Field("Remote").Text);}
     void ToggleFiles(bool show){
         if(active==null)return;
         active.Files.Open=show;
-        if(show&&!active.Files.Loaded&&!active.Files.Busy)Request(active,Sftp.List,active.Files.Directory,null);
+        if(show&&active.Target.PaneMode==1){ShowFiles();FollowNow(active,false);}
+        else if(show&&!active.Files.Loaded&&!active.Files.Busy)Request(active,Sftp.List,active.Files.Directory,null);
         else ShowFiles();
     }
     void ShowFiles(){
@@ -299,8 +305,7 @@ namespace Workstation {
         Btn("Files").Background=ColorOf(show?"#23423F":"Transparent");
         if(!show)return;
         var state=active.Files;
-        Text("Destination").Text=active.Target.Endpoint;
-        Text("Destination").ToolTip=active.Target.Endpoint;
+        PaneCaption(active);
         Field("Remote").Text=state.Directory;
         Text("FileNote").Text=state.Note;
         Btn("StopFile").Visibility=Vis(state.Transferring);
@@ -325,7 +330,7 @@ namespace Workstation {
         var t=active;if(t==null||t.Files.Busy)return;
         var dialog=new OpenFileDialog{Title="上傳到 "+t.Target.Endpoint+"   "+t.Files.Directory,CheckFileExists=true,Multiselect=true};
         if(dialog.ShowDialog(w)!=true||active!=t)return;
-        try{ConfirmUpload(t,dialog.FileNames);}catch(Exception e){Warn(e.Message);}
+        UploadHere(t,dialog.FileNames);
     }
     void Download(){
         var t=active;var entry=Chosen;
@@ -334,10 +339,11 @@ namespace Workstation {
         if(entry.Special){Warn("不下載連結或特殊檔案。");return;}
         string file=RemoteDrag.ValidName(entry.Name)?entry.Name:"download.bin";
         var dialog=new SaveFileDialog{Title="下載新檔案   ·   "+t.Target.Endpoint,FileName=file,OverwritePrompt=false,AddExtension=false};
-        if(dialog.ShowDialog(w)!=true||active!=t)return;
+        string source=t.Files.Directory;int epoch=t.Epoch;
+        if(dialog.ShowDialog(w)!=true||active!=t||!Live(t,epoch))return;
         try{
             if(File.Exists(dialog.FileName)||dialog.FileName.IndexOf(':',2)>=0)throw new IOException("請選擇新的檔名。");
-            Request(t,Sftp.Get,Sftp.Join(t.Files.Directory,entry.Name),dialog.FileName,null,entry.Size<=Int64.MaxValue?(long)entry.Size:-1);
+            Request(t,Sftp.Get,Sftp.Join(source,entry.Name),dialog.FileName,null,entry.Size<=Int64.MaxValue?(long)entry.Size:-1);
         }catch(Exception e){Warn(e.Message);}
     }
     static void FinishRequest(Session t){

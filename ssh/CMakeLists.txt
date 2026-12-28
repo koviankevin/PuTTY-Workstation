@@ -24,9 +24,9 @@ add_library(sshcommon OBJECT
 
 add_library(sftpcommon OBJECT sftpcommon.c)
 
-# Embed the two fixed SSH queries at build time. Client-provided data
+# Embed the fixed SSH queries at build time. Client-provided data
 # is passed as a separate encoded argument, never as Python or shell text.
-foreach(query IN ITEMS diff health studio)
+foreach(query IN ITEMS diff health studio pane)
   set(src "${CMAKE_CURRENT_SOURCE_DIR}/ws-${query}.py")
   if(query STREQUAL "health")
     set(src "${CMAKE_CURRENT_SOURCE_DIR}/ws-health.sh")

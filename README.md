@@ -1,8 +1,8 @@
-# PuTTY Workstation 1.11.0 · Windows x64
+# PuTTY Workstation 1.12.0 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.11.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.11.0/PuTTY-Workstation-1.11.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.12.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.12.0/PuTTY-Workstation-1.12.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
-SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按需開啟。1.9 移除 tmux、Herdr 和 Windows AI 工作台整合，可自行在遠端啟動工具。舊站台、工作區的啟動及接回選項不再生效，舊工作綁定檔保留在原處。
+SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按需開啟。如要使用 tmux，請自行在遠端啟動。1.12 可選擇讀取目前窗格的工作目錄。Windows 不會自動啟動或接回 tmux，也不會監看 AI 工作。舊站台、工作區的啟動及接回選項不再生效，舊工作綁定檔保留在原處。
 
 下載後直接開啟 `PuTTY-Workstation.exe`。工作台與原生 PuTTY 已合併為單一檔案，每條 SSH 連線仍會用同一個 EXE 開獨立程序。工作管理員看到多個同名程序是正常的。程式不需要旁邊的 `PuTTY-Core.exe`，也不會在暫存目錄展開另一份核心。
 
@@ -13,6 +13,28 @@ SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按
 [版本紀錄](CHANGELOG.md) · [Windows 測試和安全檢查](WINDOWS-QA.md)
 
 Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站台與工作區。登入前請核對主機指紋。
+
+## 1.12 跟著 tmux 窗格找檔案
+
+先在遠端進入 tmux。按 **Ctrl + Shift + E** 開啟 SFTP，點面板頂端的主機名稱，選「tmux · 自動跟隨目前窗格」。也可以從 **Ctrl + Shift + P → 工具 → 工作目錄** 選擇模式。要記住站台偏好，請到「進階設定 → 連線與登入 → 工作目錄」選好後儲存站台。
+
+| 模式 | 何時換目錄 |
+|---|---|
+| 自動跟隨 | 切換 tmux 窗格、視窗，或在同一窗格換目錄時，開著的 SFTP 在閒置時約每 2.5 秒確認一次。進入 Git 工作台、Git Diff、預覽相對路徑或拖入檔案時會查詢目前位置。 |
+| 手動同步 | 選取時讀一次。之後在選單按「立即同步目前窗格」才重新讀取。 |
+| 固定在目前 SFTP 目錄 | 繼續使用面板上的目錄。自動跟隨時若在 SFTP 手動瀏覽其他目錄，會切至固定模式。 |
+
+例如左窗格在 `/project/rtl`、右窗格在 `/project/logs`。先讓右窗格取得焦點，再按 Ctrl + Shift + 左鍵點 `build.log`，預覽就從 `/project/logs` 讀取。讀取依據是 **目前有焦點的窗格**，不會從畫面文字或滑鼠座標推測非作用中窗格。已開啟的 Git、檔案預覽與已排定的傳輸保留原路徑。切換後請重開對應工具。
+
+從 Windows 拖入檔案時請核對目的地。自動模式在開始傳輸前再次確認窗格與路徑，有變動會停止。傳輸中切換窗格不會改寫目的地。拖入終端的「傳輸成功後填入此分頁」在自動模式預設關閉，勾選後也會再核對窗格。
+
+**從遠端下載**　用 Ctrl 或 Shift 多選，放開修飾鍵，按住滑鼠左鍵從 SFTP 清單拖到本機檔案總管。單一項目也能按「下載」。詳見 [SFTP 檔案與資料夾](#sftp-檔案與資料夾)。
+
+### 支援的遠端環境
+
+預設關閉。請只在信任的 Linux 主機啟用。需 OpenSSH 允許同一連線開啟命令通道、Python 3、可讀取相關程序的 `/proc`、同帳號的預設 tmux socket，以及能存取該路徑的 SFTP。每次查詢會短暫執行內嵌的唯讀 Python 程式，依 SSH 工作程序比對 tmux 用戶端，讀取 `pane_current_path`。沒有第二次登入、常駐服務或 `tmux.conf` 變更。SFTP 收起時不定時查詢。
+
+若無法唯一配對、兩個 tmux 用戶端共用同一 SSH、遠端不允許查詢或目錄無法讀取，面板保留原位置並顯示「tmux 暫停」。自動模式會停止使用舊路徑發起新的窗格上傳。可切回固定模式。自訂 socket、巢狀 tmux、從窗格再 SSH 到另一台主機，以及容器內外不同的路徑，均無法保證對應到內層目錄。
 
 ## 1.11 的連線與分頁
 
@@ -53,7 +75,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 | 功能 | 入口與用法 |
 |---|---|
-| 跟隨目錄 | 站台 → 進階設定 → 連線與登入。開啟後，Shell 透過 OSC 7 回報的目錄可供 SFTP、Git 和專案搜尋使用。 |
+| 跟隨目錄 | 站台 → 進階設定 → 連線與登入 → 工作目錄。可選 Shell 的 OSC 7 提示或目前 tmux 窗格。 |
 | 快速預覽 | 站台可選擇開啟 Ctrl 懸停。Ctrl + Shift + 左鍵開完整預覽，SFTP 可按空白鍵。圖片用滾輪縮放，← / → 切圖。文字檔可按 F2 編輯，Esc 關閉。 |
 | Shell 整合 | Ctrl + Shift + Space 搜尋「Shell 整合」，選 Bash 或 Zsh。先核對一次性掛鉤，再於提示符按 Enter。時間軸可摺疊、搜尋、複製或重新填入指令。 |
 | SSH 跳板 | 先儲存跳板站台，再到目的站台的進階設定指定上一站。各跳可分別使用帳號、連接埠及 PPK，最多四層，逐跳核對主機指紋。 |
@@ -62,7 +84,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 ### 目錄、指令與連線
 
-- 目錄跟隨與懸停預設關閉。這些功能依賴 Shell 的 OSC 7 目錄提示。請在信任的主機開啟，並在切換目錄後確認上傳位置。懸停只讀取不超過 2 MiB 的檔案，放開 Ctrl 就收起。
+- 目錄跟隨與懸停預設關閉。可選 Shell 的 OSC 7 目錄提示或 tmux 的窗格位置。請在信任的主機開啟，並在切換目錄後確認上傳位置。懸停只讀取不超過 2 MiB 的檔案，放開 Ctrl 就收起。
 - Shell 掛鉤不改啟動檔。需要 base64、sed 等工具，Bash 依賴 PS0 及歷史記錄。留意停用歷史、忽略重複指令、全螢幕程式、複雜提示符與中間程式攔截 OSC 都可能影響記錄。時間軸是遠端提供的提示，每分頁記憶體最多 80 筆，每筆保留前 8192 個輸出字元，可能含敏感資訊。啟用站台響鈴通知後，耗時至少 30 秒的指令也會通知。可停止接收並清空，離開 Shell 移除掛鉤。
 - 同一條 SSH 連線承載終端、SFTP 與轉送。跳板不轉送代理。獨立的 WSLg 連線不能沿用這條路徑，已設定跳板時會停止，避免意外直連。修改或刪除跳板站台前，請先調整使用它的站台。
 
@@ -207,7 +229,7 @@ Ctrl + Shift + 左鍵點提交簡碼或 PID，先選擇操作再確認。點 IP:
 
 按住 **Ctrl + Shift 再用左鍵點檔名**。可預覽圖片、PDF、程式碼、UTF-8 文字、CSV、TSV、Markdown 和資料夾。可辨認同一行內帶引號的空格檔名。也支援 `Read(src/main.py:42)` 等檔案參照。
 
-- 點選絕對路徑可直接預覽。已啟用跟隨目錄且收到有效的 OSC 7 提示時，也可開啟當前畫面上的相對路徑。缺少目錄時會先詢問。
+- 點選絕對路徑可直接預覽。已啟用跟隨目錄且取得有效的 OSC 7 提示或 tmux 窗格路徑時，也可開啟當前畫面上的相對路徑。缺少目錄時會先詢問。
 - 捲動記錄、列出子目錄、巢狀 SSH 或全螢幕程式都可能使路徑對應不準。請先核對目錄。
 - 僅透過這條 SSH 連線的 SFTP 讀取，SFTP 必須能列出所在目錄並讀取目標。圖片沿用下方預覽限制。文字以純文字顯示，不執行程式或開啟本機檔案。
 

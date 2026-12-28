@@ -16,6 +16,8 @@ namespace Workstation {
  internal partial class Workspace {
 
     static string ProjectRoot(Session t){
+        if(t.Target.PaneMode==1)return t.Pane.Current==null?null:t.Pane.Current.Path;
+        if(t.Target.PaneMode!=0)return t.Files.Directory;
         return (t.Target.Follow?t.Cwd:null)??t.ProjectDirectory??t.Files.Directory;
     }
     Session[] SearchScope(Window owner,Session[] tabsNow,string term,out bool deep){
@@ -53,10 +55,14 @@ namespace Workstation {
             }
         }catch(Exception){miss++;}
         if(!valid()||!deep)return miss;
+        string root=ProjectRoot(t);
+        if(t.Target.PaneMode==1){
+            try{root=(await ReadPane(t,epoch)).Path;}catch(Exception){return miss+2;}
+        }
         foreach(var op in new[]{"search","search-git"}){
             if(!valid())break;
             try{
-                var data=await Studio(t,epoch,op,ProjectRoot(t),term);
+                var data=await Studio(t,epoch,op,root,term);
                 if(data.limited)miss++;
                 foreach(var item in data.entries){
                     var row=item;

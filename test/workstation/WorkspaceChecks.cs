@@ -692,6 +692,7 @@ namespace Workstation {
             Check(copy.Target.Endpoint==reopened.Target.Endpoint&&copy.Engine.Id!=reopened.Engine.Id,"duplicate process isolation");
             File.WriteAllText("pid6",copy.Engine.Id.ToString());
             Until(()=>copy.Docked&&File.Exists("ready6"),"duplicate logged in");
+            PaneChecks(a,copy,reopened);
             a.CloseEngine(copy);Until(()=>a.tabs.Count==1,"close duplicate");
             a.CloseEngine(reopened);Until(()=>a.tabs.Count==0,"close reopened");
             db.Update(db.All[0],null);var again=new Catalog(dir);again.Load();

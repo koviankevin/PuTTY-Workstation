@@ -91,7 +91,7 @@ namespace Workstation {
         if(s.Group!="")summary.Add(s.Group);
         if(s.KeyFile!="")summary.Add("PPK");
         if(!String.IsNullOrEmpty(s.Via))summary.Add("經 "+s.Via);
-        if(s.Follow)summary.Add("跟隨目錄");
+        if(s.Follow||s.PaneMode==1||s.PaneMode==2)summary.Add("跟隨目錄");
         if(s.Retry)summary.Add("自動重連");
         if(s.Paste>0&&(s.Preview||s.Expire!=0||s.ImageDir!="/tmp"))summary.Add("預覽貼圖");
         else if(s.Paste==2)summary.Add("自動貼圖");
@@ -105,7 +105,9 @@ namespace Workstation {
         var connection=Page("連線與登入","設定會套用到下一次連線。按「儲存站台」可保留這些偏好。");
         var hosts=new[]{"直接連線"}.Concat(db.All.Where(x=>x!=editing).Select(x=>x.Name)).ToArray();
         var via=Choice(connection,"SSH 跳板站台  ·  可串接四層",hosts,s.Via==""?0:Array.IndexOf(hosts,s.Via));
-        var follow=Flag(connection,"跟隨 Shell 目錄  ·  SFTP、Git 與搜尋（需 OSC 7）",s.Follow);
+        var follow=Choice(connection,"工作目錄",new[]{"沿用站台與 SFTP 目錄","Shell · OSC 7","tmux · 自動跟隨目前窗格","tmux · 手動同步","固定在 SFTP 目錄"},
+            s.PaneMode>0?s.PaneMode+1:s.Follow?1:0);
+        connection.Children.Add(Info("tmux 使用這條 SSH 查詢目前窗格。需 Linux、OpenSSH、Python 3 與預設 tmux socket。"));
         var hover=Flag(connection,"Ctrl 懸停預覽  ·  允許讀取目前遠端目錄的檔案",s.Hover);
         var key=Input(connection,"PuTTY 私鑰  ·  可留空",s.KeyFile,1000);
         connection.Children.Add(Link("選擇 .ppk",delegate{
@@ -169,7 +171,7 @@ namespace Workstation {
             s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
             if(via.SelectedIndex<0){MessageBox.Show(d,"請確認跳板站台。");return;}
             s.Via=via.SelectedIndex==0?"":hosts[via.SelectedIndex];
-            s.Follow=follow.IsChecked==true;s.Hover=hover.IsChecked==true;
+            s.Follow=follow.SelectedIndex==1;s.PaneMode=Math.Max(0,follow.SelectedIndex-1);s.Hover=hover.IsChecked==true;
             try{s.CheckExtras();Workspace.Route(s,db.All);}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
             s.Paste=s.Via!=draft.Via&&paste.SelectedIndex==2?1:paste.SelectedIndex;draft=s;
             ShowSummary();Note("已套用。儲存站台後，下次連線會沿用這些設定。",true);d.Close();

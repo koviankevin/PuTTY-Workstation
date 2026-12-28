@@ -380,7 +380,11 @@ static void start_query(WorkspaceTransfer *u)
     static const char studio[] =
 #include "ws-studio.inc"
         ;
-    const char *script = u->op == WS_STUDIO ? studio : diff;
+    static const char pane[] =
+#include "ws-pane.inc"
+        ;
+    const char *script = u->op == WS_PANE ? pane :
+        u->op == WS_STUDIO ? studio : diff;
     strbuf *cmd = strbuf_new();
     put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
     for (; *script; script++) {
@@ -392,7 +396,7 @@ static void start_query(WorkspaceTransfer *u)
     put_byte(cmd, '\'');
     if (u->op == WS_STUDIO)
         put_datapl(cmd, PTRLEN_LITERAL(" studio"));
-    else {
+    else if (u->op == WS_GIT_DIFF) {
         put_byte(cmd, ' ');
         base64_encode_bs(BinarySink_UPCAST(cmd), ptrlen_from_asciz(u->remote), 0);
     }

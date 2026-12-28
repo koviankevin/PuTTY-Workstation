@@ -1,4 +1,4 @@
-PuTTY Workstation 1.11.0 · Windows x64
+PuTTY Workstation 1.12.0 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。右上角「⋯」可匯入 PuTTY 或 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -14,6 +14,11 @@ PuTTY Workstation 1.11.0 · Windows x64
 連線後按 Ctrl + Shift + P → 設定 → 快捷鍵一覽，可搜尋及逐站設定。
       Ctrl + Shift + Space → 搜尋內容，可選擇查詢遠端。
       Git 工作台可依提交逐區塊比對與復原。
+      想下載到本機，從 SFTP 把檔案或資料夾拖到 Windows 檔案總管。單項也可按「下載」。
+      tmux 請自行在遠端啟動。按 SFTP 頂端主機名稱或 Ctrl + Shift + P → 工具 → 工作目錄。
+      可選自動跟隨、手動同步或固定目錄。預設關閉，站台進階設定可保存選擇。
+      需要 Linux OpenSSH、Python 3、可讀取相關程序的 /proc，以及預設 tmux socket。
+      先選取目標窗格再開 Git、點檔名或拖入檔案。上傳請核對目錄，無法確認時會暫停。
       在 SFTP 開傳輸佇列可暫停與續傳。Shift 拖到另一視窗的 SFTP 可跨主機傳檔。
       自動重連與轉送復原需在站台設定啟用。重連會開啟一般 Shell。
 

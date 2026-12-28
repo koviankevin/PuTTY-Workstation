@@ -87,7 +87,8 @@ namespace Workstation {
         if(save)foot.Children.Add(Link("確認寫回遠端",()=>d.DialogResult=true,true));
         return d.ShowDialog()==true&&!locked;
     }
-    void Trees(Session t){
+    async void Trees(Session t){
+        if(!await PreparePane(t))return;
         int epoch=t.Epoch;
         if(!Live(t,epoch))return;
         var d=Sheet("Git 工作台",900,646);var root=Body(d);var foot=Footer(root);
@@ -161,7 +162,7 @@ namespace Workstation {
     }
     void OpenDirectory(Session t,string path){
         if(t!=active||t.Files.Busy||!Live(t,t.Epoch))return;
-        t.Files.Loaded=true;ToggleFiles(true);t.Files.Loaded=false;Request(t,Sftp.List,path,null);
+        t.Files.Open=true;t.Files.Loaded=false;BrowseTo(t,path);
     }
  }
 }

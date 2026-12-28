@@ -1,0 +1,119 @@
+"""Local, private OpenSSH and tmux sockets. Run as an unprivileged Linux user."""
+from pathlib import Path
+import subprocess as sp
+import os, socket, shlex, tempfile, time, pwd, base64
+
+
+def exercise(root):
+    def run(args, **kw):
+        return sp.check_output(args, timeout=10, **kw)
+
+    for label in ['host','client']:
+        run(['ssh-keygen','-q','-t','ed25519','-f',str(root/label),'-N',''])
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',0))
+        port=s.getsockname()[1]
+    (root/'hosts').write_text('[127.0.0.1]:%s '%port+(root/'host.pub').read_text())
+    conf=root/'sshd_config'
+    conf.write_text(f"""ListenAddress 127.0.0.1
+Port {port}
+HostKey {root}/host
+PidFile {root}/sshd.pid
+AuthorizedKeysFile {root}/client.pub
+AuthenticationMethods publickey
+PasswordAuthentication no
+ChallengeResponseAuthentication no
+AllowAgentForwarding no
+AllowTcpForwarding no
+PermitUserRC no
+PermitTTY yes
+SetEnv TMUX_TMPDIR={root}
+""")
+    daemon=sp.Popen(['/usr/sbin/sshd','-D','-e','-f',str(conf)],stderr=sp.PIPE)
+    env=dict(os.environ,TMUX_TMPDIR=str(root),TERM='xterm-256color',LC_ALL='C.UTF-8')
+    env.pop('TMUX',None)
+    clients=[]
+    def tm(*args):
+        return run(['tmux','-f','/dev/null',*args],env=env)
+    def wait(test):
+        for _ in range(100):
+            if test():return
+            time.sleep(.06)
+        raise AssertionError('timeout')
+    def ssh(name):
+        return ['/usr/bin/ssh','-F','/dev/null','-S',str(root/('cm-'+name)),
+                '-o','IdentityAgent=none','-i',str(root/'client'),'-o','BatchMode=yes',
+                '-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=yes',
+                '-o',f'UserKnownHostsFile={root}/hosts','-o','GlobalKnownHostsFile=/dev/null',
+                '-p',str(port),'-l',pwd.getpwuid(os.getuid()).pw_name]
+    def channel(name,cmd):
+        return run(ssh(name)+['-T','127.0.0.1',cmd],env=env)
+    try:
+        wait(lambda:(root/'sshd.pid').exists() or daemon.poll()!=None)
+        assert daemon.poll() is None,daemon.stderr.read()
+        dirs=[root/'source tree',root/'build',root/'測試 $(echo no)']
+        for d in dirs:d.mkdir()
+        for i,name in enumerate(['a','b']):
+            tm('new-session','-d','-s',name,'-c',str(dirs[i*2]),'exec sleep 180')
+            client=sp.Popen(ssh(name)+['-tt','-M','127.0.0.1','exec tmux attach-session -t '+name],
+                            env=env,stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
+            clients.append(client)
+            wait(lambda:client.poll()!=None or len(tm('list-clients').splitlines())>i)
+            assert client.poll() is None,client.stderr.read()
+        tm('split-window','-h','-t','a','-c',str(dirs[1]),'exec sleep 180')
+        source=Path(__file__).resolve().parents[3]/'ssh'/'ws-pane.py'
+        command="python3 -I -c "+shlex.quote(source.read_text())
+        def observe(name):
+            return channel(name,command).decode('ascii').rstrip('\n').split(' ')
+        def check(name,expected):
+            answer=observe(name)
+            assert len(answer)==5 and answer[0]=='PW-PANE-1',answer[:2]
+            assert Path(base64.b64decode(answer[4],validate=True).decode())==expected
+            return tuple(answer[1:4])
+        first=check('a',dirs[1])
+        other=check('b',dirs[2])
+        assert first[0]==other[0] and first[1]!=other[1]
+        print('PASS two real logins, same tmux server, UTF-8, spaces and shell punctuation')
+        for _ in range(5):
+            tm('select-pane','-t','a:0.0')
+            assert check('a',dirs[0])[2]!=first[2]
+            assert check('b',dirs[2])==other
+            tm('select-pane','-t','a:0.1')
+            assert check('a',dirs[1])==first
+        print('PASS ten pane switches, other client stays isolated')
+        tm('new-window','-t','a','-c',str(dirs[0]),'exec sleep 180')
+        assert check('a',dirs[0])[2]!=first[2]
+        tm('select-window','-t','a:0')
+        assert check('a',dirs[1])==first
+        assert check('b',dirs[2])==other
+        print('PASS window changes and return to split')
+        tm('respawn-pane','-k','-t','a:0.1','-c',str(dirs[0]),'exec sleep 180')
+        wait(lambda:tm('display-message','-p','-t','a:0.1','#{pane_current_path}').rstrip()==os.fsencode(dirs[0]))
+        assert check('a',dirs[0])==first
+        assert check('b',dirs[2])==other
+        print('PASS same pane changes directory without changing identity')
+        plain=ssh('plain')+['-T','127.0.0.1',command]
+        assert run(plain,env=env).strip()==b'PW-PANE-1 unbound'
+        print('PASS unrelated SSH login never borrows another client')
+        extra=sp.Popen(ssh('a')+['-tt','127.0.0.1','exec tmux attach-session -t b'],
+                       env=env,stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
+        clients.append(extra)
+        wait(lambda:len(tm('list-clients').splitlines())==3)
+        assert observe('a')==['PW-PANE-1','ambiguous']
+        assert check('b',dirs[2])==other
+        print('PASS ambiguous clients on the same connection rejected')
+    finally:
+        test_socket=root/('tmux-'+str(os.getuid()))/'default'
+        if test_socket.is_socket():
+            sp.run(['tmux','-S',str(test_socket),'kill-server'],env=env,timeout=6,check=False)
+        for client in clients:
+            if client.poll() is None:client.terminate()
+            client.wait(timeout=5)
+        daemon.terminate()
+        daemon.wait(timeout=5)
+
+
+if __name__=='__main__':
+    assert __debug__ and os.geteuid()!=0
+    with tempfile.TemporaryDirectory(prefix='pw-pane-',dir=Path.home()) as folder:
+        exercise(Path(folder))

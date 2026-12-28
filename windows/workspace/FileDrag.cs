@@ -217,7 +217,7 @@ namespace Workstation {
             if(!AcceptDrop(e))return;
             try{
                 var paths=LocalPaths(e.Data);
-                if(paths!=null&&ConfirmUpload(t,paths))e.Effects=DragDropEffects.Copy;
+                if(paths!=null){e.Effects=DragDropEffects.Copy;UploadHere(t,paths);}
             }catch(Exception ex){Warn(ex.Message);}
         };
         Entries.PreviewMouseLeftButtonDown+=delegate(object o,MouseButtonEventArgs e){
@@ -268,7 +268,7 @@ namespace Workstation {
         };
     }
     bool AcceptDrop(DragEventArgs e){
-        return active!=null&&active.Files.Open&&!active.Files.Busy&&active.Files.Loaded&&
+        return active!=null&&active.Files.Open&&(!active.Files.Busy||active.Pane.Pending!=null)&&active.Files.Loaded&&
             (e.AllowedEffects&DragDropEffects.Copy)!=0&&e.Data.GetDataPresent(DataFormats.FileDrop,false);
     }
     void DropOver(object sender,DragEventArgs e){
@@ -299,20 +299,27 @@ namespace Workstation {
             throw new IOException("選取的檔案有同名項目，請分開上傳。");
         return result;
     }
-    bool ConfirmUpload(Session t,string[] paths){
-        var targets=Destinations(t.Files.Directory,paths);
-        string items=String.Join("\n",paths.Take(6).Select(p=>"• "+p));
-        if(paths.Length>6)items+="\n… 另有 "+(paths.Length-6)+" 個檔案";
-        if(!Ask("上傳 "+paths.Length+" 個項目（含子目錄）至 "+t.Target.Endpoint+" ？\n遠端目錄  "+t.Files.Directory+
-            "\n\n"+items+"\n\n不覆寫同名檔案，遇到錯誤會停止。"))return false;
-        if(t!=active||t.Files.Busy||closing||!tabs.Contains(t))return false;
-        if(paths.Any(Directory.Exists))UploadTree(t,paths);
-        else{
-            if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
-                throw new IOException("請排除連結或不存在的檔案。");
-            Request(t,Sftp.Put,targets[0],paths[0],paths);
-        }
-        return true;
+    async void UploadHere(Session t,string[] paths){
+        try{
+            if(!await PreparePane(t))return;
+            int epoch=t.Epoch,revision=t.Pane.Revision;
+            string directory=t.Files.Directory;
+            var expected=t.Target.PaneMode==1?t.Pane.Current:null;
+            var targets=Destinations(t.Files.Directory,paths);
+            string items=String.Join("\n",paths.Take(6).Select(p=>"• "+p));
+            if(paths.Length>6)items+="\n… 另有 "+(paths.Length-6)+" 個檔案";
+            if(!Ask("上傳 "+paths.Length+" 個項目（含子目錄）至 "+t.Target.Endpoint+" ？\n遠端目錄  "+t.Files.Directory+
+                "\n\n"+items+"\n\n不覆寫同名檔案，遇到錯誤會停止。"))return;
+            await VerifyPane(t,epoch,expected);
+            if(t!=active||t.Files.Busy||closing||!tabs.Contains(t)||!Live(t,epoch)||
+               t.Pane.Revision!=revision||directory!=t.Files.Directory)return;
+            if(paths.Any(Directory.Exists))UploadTree(t,paths);
+            else{
+                if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
+                    throw new IOException("請排除連結或不存在的檔案。");
+                Request(t,Sftp.Put,targets[0],paths[0],paths);
+            }
+        }catch(Exception e){if(active==t&&!locked)Warn(e.Message);}
     }
  }
 }

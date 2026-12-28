@@ -86,7 +86,7 @@ namespace Workstation {
             if(!w.IsEnabled)return;
             int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
             if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(hit.Name.StartsWith("/")||
-               (t.Target.Follow&&FilePick.Absolute(hit.Hint)&&!hit.Name.StartsWith("~/")))){
+               ((t.Target.Follow||t.Target.PaneMode!=0)&&FilePick.Absolute(hit.Hint)&&!hit.Name.StartsWith("~/")))){
                 var path=RemotePath(hit.Hint,clean);
                 try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
@@ -103,7 +103,7 @@ namespace Workstation {
         var d=Sheet("預覽遠端檔案",665,350);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page("預覽遠端檔案",t.Target.Endpoint+"    ·    "+(dir==null?"請確認目錄，相對路徑以 SFTP 登入目錄為準。":"請確認路徑，窗格可能已切換目錄。"));
-        var path=Input(page,"遠端路徑",RemotePath(dir??t.Files.Directory,name),4096);
+        var path=Input(page,"遠端路徑",name==""&&dir!=null?dir.TrimEnd('/')+"/":RemotePath(dir??t.Files.Directory,name),4096);
         var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
         var open=Link("預覽",delegate{},true);open.IsDefault=true;
         open.Click+=async delegate{

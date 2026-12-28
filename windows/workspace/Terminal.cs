@@ -129,6 +129,7 @@ namespace Workstation {
  }
  internal class Session {
     public Site Target;
+    internal readonly PaneState Pane=new PaneState();
     public readonly FileState Files=new FileState();
     public readonly System.Collections.Generic.List<Tunnel> Tunnels=new System.Collections.Generic.List<Tunnel>();
     public readonly System.Collections.Generic.List<string> Log=new System.Collections.Generic.List<string>();

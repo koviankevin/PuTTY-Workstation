@@ -266,17 +266,24 @@ namespace Workstation {
         var batch=dragFiles;var job=batch[0];var target=active;
         bool ok=target!=null&&target!=job.From&&Live(job.From,job.FromEpoch)&&target.Files.Open&&target.Files.Loaded&&Live(target,target.Epoch);
         e.Handled=true;e.Effects=ok?DragDropEffects.Copy:DragDropEffects.None;Highlight(ok&&!drop);
-        if(ok&&drop)try{
-            var epoch=target.Epoch;
+        if(ok&&drop)RelayHere(target,batch);
+        return true;
+    }
+    async void RelayHere(Session target,FileTask[] batch){
+        try{
+            if(!await PreparePane(target))return;
+            var epoch=target.Epoch;var job=batch[0];
+            var expected=target.Target.PaneMode==1?target.Pane.Current:null;
             foreach(var file in batch){
                 file.To=target;file.Dest=Sftp.Join(target.Files.Directory,file.Source.Substring(file.Source.LastIndexOf('/')+1));
             }
             if(Ask("透過本機記憶體中繼 "+batch.Length+" 個檔案？同名檔不覆寫。\n"+
                 String.Join("\n",batch.Take(6).Select(f=>f.Caption))+"\n"+job.From.Target.Endpoint+" → "+target.Target.Endpoint)&&
-                Live(target,epoch)&&Live(job.From,job.FromEpoch))AddBatch(batch);
-            else e.Effects=DragDropEffects.None;
-        }catch(Exception ex){e.Effects=DragDropEffects.None;Warn(ex.Message);}
-        return true;
+                Live(target,epoch)&&Live(job.From,job.FromEpoch)){
+                await VerifyPane(target,epoch,expected);
+                if(active==target&&Live(target,epoch)&&Live(job.From,job.FromEpoch))AddBatch(batch);
+            }
+        }catch(Exception ex){if(!locked)Warn(ex.Message);}
     }
 
  }

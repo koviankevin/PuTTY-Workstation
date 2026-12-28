@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.11.0.0")]
+[assembly:AssemblyVersion("1.12.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -319,7 +319,7 @@ namespace Workstation {
         if(tabs.Count==0){if(closing)w.Close();return;}
         foreach(var t in tabs.ToArray()){
             bool exited=t.Engine.HasExited;
-            if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);ContextTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
+            if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);ContextTick(t);PaneTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
             if(exited){
                 SaveClosed(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);

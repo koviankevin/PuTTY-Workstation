@@ -95,9 +95,10 @@ namespace Workstation {
         Menu(menu,"Git"+hint('G'),()=>Trees(t));
         var tools=GroupMenu(menu,"工具");
         Menu(tools,"快速搜尋"+hint(32),QuickJump);
+        var folders=new MenuItem{Header="工作目錄"};tools.Items.Add(folders);PaneMenu(folders,t);
         Menu(tools,"連線診斷…",()=>ConnectionInfo(t));
         Menu(tools,"通知中心"+hint('J'),Notifications);
-        Menu(tools,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
+        Menu(tools,"預覽檔案…    Ctrl+Shift+點擊",()=>PromptCurrent(t,""));
         Menu(tools,"遠端環境健康檢查…",()=>Health(t));
         FillTools(tools,t,false);
         var prefs=GroupMenu(menu,"設定");
@@ -170,7 +171,7 @@ namespace Workstation {
             if(kind==2){
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
             }
-            t.Blocks.Clear();t.Recording=false;t.Cwd=null;
+            t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.Pane.Reset();
             t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
             if(kind==1){

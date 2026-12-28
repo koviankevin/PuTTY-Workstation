@@ -173,6 +173,13 @@ try:
             try:
                 for j in (5,6):
                     temp=Fixture(listener=four.sock)
+                    if j==6:
+                        import base64
+                        left=b'230 501 %0 '+base64.b64encode(b'/work/with space')
+                        right=b'230 501 %7 '+base64.b64encode('/work/測試'.encode())
+                        temp.folders.add('/work/測試')
+                        temp.pane_answers=[left,right,right,left,left,left,left,right,b'ambiguous',
+                            b'230 501 %9 '+base64.b64encode(b'/denied'),right,left,right]
                     extra_sessions.append(temp)
                     path=run/('pid'+str(j))
                     wait(lambda:path.is_file() and path.stat().st_size,10,'fresh session PID')
@@ -183,7 +190,14 @@ try:
                     ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x111,1000,0))
                     assert temp.ready.wait(6)
                     (run/('ready'+str(j))).write_text('ready')
-                wait(a.done,22,'workspace checks')
+                wait(a.done,55,'workspace checks')
+                if (run/'error.txt').exists():raise AssertionError((run/'error.txt').read_text(encoding='utf-8')[:500])
+                assert extra_sessions[0].pane_queries==0
+                assert temp.pane_queries==13 and not temp.pane_answers
+                assert temp.tree_roots==['/work/測試']
+                assert temp.files['/work/with space/pane-upload.txt'].data==b'pane test'
+                assert temp.files['/work/with space/pane-second.txt'].data==b'confirmed destination'
+                print("PASS opted-in pane channel only, verified Git and upload paths")
                 assert all(s.auth==1 and not s.received and not s.commands for s in extra_sessions)
                 print('PASS reopen and duplicate, independent SSH without replay')
             finally:
@@ -203,6 +217,7 @@ try:
             assert not any(f.commands for f in (one,two,three,four))
             assert any(b"ws-diff-v1" in q for q in one.queries)
             for host in (one,two,three,four):
+                assert host.pane_queries==0
                 assert not any(any(s in q.lower() for s in (b'tmux',b'herdr',b'codex',b'claude',b'ws-agents-v1')) for q in host.queries)
             assert any(b"ws-studio-v1" in q and q.endswith(b" studio") for q in one.queries)
             assert any(q.startswith(b'# pw-health-v1') for q in one.queries)

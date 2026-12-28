@@ -71,8 +71,10 @@ namespace Workstation {
             throw new IOException("終端只接受一般檔案。資料夾請用 SFTP 檔案總管。");
         return names;
     }
-    async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert){
+    async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert,PaneLocation expected=null){
         if(!Live(t,epoch)||t!=active||t.Files.Busy)throw new IOException("請先確認目前分頁和連線。");
+        await VerifyPane(t,epoch,expected);
+        if(!Live(t,epoch)||t!=active||t.Files.Busy||t.Files.Cancel||expected!=null&&!expected.Matches(t.Pane.Current))throw new OperationCanceledException();
         string text=insert?InsertPaths(targets):null;
         var f=t.Files;f.Busy=f.Transferring=true;f.Cancel=false;
         try{
@@ -85,6 +87,12 @@ namespace Workstation {
                 }));
             }
             if(insert){
+                if(expected!=null){
+                    try{
+                        var current=PaneLocation.Decode(await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Pane)));
+                        if(!expected.Matches(current))throw new IOException();
+                    }catch(Exception){throw new IOException("已上傳，無法確認原窗格，未填入路徑。");}
+                }
                 if(!Live(t,epoch)||t!=active||f.Cancel)throw new IOException("已上傳，分頁或連線已變更，未填入路徑。");
                 await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Paste,".",text));
             }
@@ -96,7 +104,8 @@ namespace Workstation {
         var d=Sheet("拖入終端",625,465);var root=Body(d);var foot=Footer(root);
         var page=Page("上傳到終端",Tag(t.Target)+"    ·    "+t.Target.Endpoint);
         var where=Input(page,"遠端目錄",FilePick.Absolute(t.Files.Directory)?t.Files.Directory:t.Target.ImageDir,4096);
-        var paste=Flag(page,"傳輸成功後填入此分頁，不按 Enter",true);
+        var expected=t.Target.PaneMode==1?t.Pane.Current:null;
+        var paste=Flag(page,"傳輸成功後填入此分頁，不按 Enter",expected==null);
         var note=Info("使用 SFTP 建立新檔，不覆寫。請確認目標窗格，傳輸期間請勿切換遠端程式。");
         page.Children.Add(note);
         page.Children.Add(Info(String.Join("\n",paths)));
@@ -115,7 +124,7 @@ namespace Workstation {
             busy=true;where.IsEnabled=start.IsEnabled=paste.IsEnabled=false;timer.Start();
             try{
                 var targets=DropTargets(where.Text,paths);
-                await DropTransfer(t,epoch,paths,targets,paste.IsChecked==true);
+                await DropTransfer(t,epoch,paths,targets,paste.IsChecked==true,expected);
                 busy=false;d.Close();
             }catch(Exception ex){
                 note.Text="未完成。遠端可能已有部分檔案。"+ex.Message;
@@ -134,7 +143,7 @@ namespace Workstation {
         var uri=WebAddress(line);
         if(uri!=null)Menu(menu,"開啟網址…",()=>{if(valid())Visit(t,uri);});
         else if(line.Length<=4096&&!Regex.IsMatch(line,@"[\p{Cc}\p{Cf}]"))
-            Menu(menu,"預覽檔案…",()=>{if(valid())FilePrompt(w,t,line,null);});
+            Menu(menu,"預覽檔案…",()=>{if(valid())PromptCurrent(t,line);});
         if(popup!=null)popup.IsOpen=false;
         popup=menu;menu.Placement=PlacementMode.MousePoint;
         menu.Closed+=delegate{if(popup==menu)popup=null;};menu.IsOpen=true;
@@ -145,6 +154,11 @@ namespace Workstation {
         try{
             if(kind==9&&t!=active&&!Select(t))return;
             if(active!=t)return;
+            // A timer read must not consume an incoming click or terminal drop.
+            if(t.Pane.Pending!=null){
+                await t.Pane.Pending;
+                if(!Live(t,epoch)||active!=t||!w.IsEnabled)return;
+            }
             if(t.Files.Busy){if(kind==9)Warn("正在傳輸或查詢，請稍後再拖入檔案。");return;}
             t.Files.Busy=true;
             byte[] bytes;
@@ -153,14 +167,22 @@ namespace Workstation {
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
             if(kind==9){
                 string[] paths=Encoding.Unicode.GetString(bytes).Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries);
-                DropTargets("/tmp",paths);DropPrompt(t,epoch,paths);
+                DropTargets("/tmp",paths);if(await PreparePane(t))DropPrompt(t,epoch,paths);
             }else if(kind==10)Floating(t,epoch,Encoding.Unicode.GetString(bytes).TrimEnd('\0'));
             else{
                 var hit=FilePick.Decode(bytes);
-                if(kind==11){await HoverFile(t,epoch,hit);return;}
+                if(kind==11){
+                    if(!t.Target.Hover||hit.Scrolled||!ControlHeld())return;
+                    if(!await PreparePane(t,true))return;
+                    if(t.Target.PaneMode!=0)hit.Hint=ProjectRoot(t);
+                    await HoverFile(t,epoch,hit);return;
+                }
                 var uri=WebAddress(hit.Name);
                 if(uri!=null)Visit(t,uri);
-                else if(kind==7&&!SmartToken(t,hit))PickedFile(t,hit);
+                else if(kind==7&&await PreparePane(t)){
+                    if(t.Target.PaneMode!=0)hit.Hint=ProjectRoot(t);
+                    if(!SmartToken(t,hit))PickedFile(t,hit);
+                }
             }
         }catch(Exception e){if(Live(t,epoch)&&t==active&&kind!=10&&kind!=11)Warn(e.Message);}
     }
