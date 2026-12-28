@@ -47,6 +47,8 @@ namespace Workstation {
     internal bool Failed,Requested;
     internal RemoteDrag(Session owner,RemoteEntry[] selection){
         engine=owner.Engine;files=selection.Any(f=>f.Folder)?Workspace.RemoteTree(owner,selection):selection;
+        if(files.Any(e=>(e.Relative??e.Name).Length>=260))
+            throw new IOException("檔案總管拖出路徑上限為 259 個字元，請改用「下載」。");
         if(files.Length==0||files.Any(e=>e.Special||!ValidName(e.Name)||(!e.Folder&&e.Size>Int64.MaxValue))||
            files.Select(e=>e.Relative??e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=files.Length)
             throw new IOException("請只選取有大小資訊、名稱符合 Windows 規則且沒有重名的檔案，或用「下載」另存新檔。");

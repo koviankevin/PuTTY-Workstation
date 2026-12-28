@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.10.0.0")]
+[assembly:AssemblyVersion("1.11.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -108,7 +108,8 @@ namespace Workstation {
                 closing=true;foreach(var t in tabs.ToArray())CloseEngine(t);
             }
         };
-        w.Closed+=delegate{timer.Stop();windows.Remove(this);};
+        w.Closed+=delegate{FinishSwitch(false);timer.Stop();windows.Remove(this);};
+        w.Deactivated+=delegate{FinishSwitch(false);};
         w.Activated+=delegate{if(!locked&&active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();};
         timer.Tick+=delegate{Tick();};
         timer.Start();
@@ -140,7 +141,8 @@ namespace Workstation {
         int port;Int32.TryParse(Field("Port").Text.Trim(),out port);
         var site=draft.Copy();site.Name=Field("Alias").Text.Trim();site.Host=Field("Host").Text.Trim();site.Port=port;
         site.User=Field("User").Text.Trim();
-        if(site.Name=="")site.Name=site.Host;
+        ParseAddress(site);
+        if(site.Name=="")site.Name=site.Host.Substring(0,Math.Min(64,site.Host.Length));
         site.Check();
         return site;
     }
@@ -257,13 +259,15 @@ namespace Workstation {
                 if(File.Exists(db.LayoutPath))Menu(menu,"還原上次工作區…",Restore);
             }
             menu.Items.Add(new Separator());
+            if(recentClosed.Count>0)Menu(menu,"重開剛關閉的分頁…",Reopen);
+            Menu(menu,"匯入 SSH 站台…",ImportSites);
             Menu(menu,"工作台設定…",Preferences);
             Menu(menu,"鎖定工作台",()=>LockAll(this));
         }else{
             Menu(menu,Split&&!stacked?"取消分割":"左右分割",delegate{if(Select(t))Divide(false);});
             Menu(menu,Split&&stacked?"取消分割":"上下分割",delegate{if(Select(t))Divide(true);});
             Menu(menu,"SFTP 檔案總管",delegate{if(Select(t))ToggleFiles(true);});
-            Menu(menu,"再次連線到此主機",delegate{try{Open(t.Target);}catch(Exception e){Warn(e.Message);}});
+            Menu(menu,"複製連線到新分頁",()=>DuplicateTab(t));
             if(tabs.IndexOf(t)>0)Menu(menu,"分頁向左移",delegate{Shift(t,-1);});
             if(tabs.IndexOf(t)+1<tabs.Count)Menu(menu,"分頁向右移",delegate{Shift(t,1);});
             Menu(menu,"移至新視窗    Ctrl+Shift+D",delegate{Detach(t);});
@@ -309,12 +313,15 @@ namespace Workstation {
         else if(!t.Engine.HasExited)t.Engine.Kill();
     }
     void Tick() {
-        RunQueue();FileProgress();
+        if(queue.Count!=0)RunQueue();
+        if(active!=null)FileProgress();
         SecurityTick();
+        if(tabs.Count==0){if(closing)w.Close();return;}
         foreach(var t in tabs.ToArray()){
-            if(!closing&&!t.Engine.HasExited){ContextTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
-            if(t.Engine.HasExited){
-                Removed(t);t.Engine.Dispose();
+            bool exited=t.Engine.HasExited;
+            if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);ContextTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
+            if(exited){
+                SaveClosed(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
             } else if(!t.Docked&&!closing) {
                 if(t.Handle==IntPtr.Zero)t.Handle=Terminal.Find(t.Engine);
@@ -342,7 +349,7 @@ namespace Workstation {
         if(key=='F'&&active!=null){SearchOutput(active);return;}
         if(key>='1'&&key<='6'&&active!=null){Snippet(active,key-'1');return;}
         if(key==1||key==2) {
-            if(tabs.Count!=0)Select(tabs[active==null?0:(tabs.IndexOf(active)+(key==1?1:-1)+tabs.Count)%tabs.Count]);
+            CycleTab(key==2);
         }else if(key=='B')ToggleRail();
         else if(key=='T')Edit(null);
         else if(key=='W')RequestClose(active);
@@ -350,6 +357,7 @@ namespace Workstation {
         else if(key=='D')Detach(active);
     }
     IntPtr Hook(IntPtr h,int msg,IntPtr arg,IntPtr src,ref bool handled) {
+        if(msg==0x2E0||msg==0x7E){FinishSwitch(false);ScheduleRefit();}
         if(msg==0x218&&(arg.ToInt32()==18||arg.ToInt32()==7)&&!closing)Wake();
         if(msg==0x8016&&!closing){
             var source=tabs.FirstOrDefault(x=>x.Handle==src&&Terminal.Owns(x));

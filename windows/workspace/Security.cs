@@ -224,12 +224,13 @@ namespace Workstation {
         if(version<=System.Reflection.Assembly.GetExecutingAssembly().GetName().Version)return "目前已是相同或更新的版本。";
         string target=Path.Combine(HomePath,"Updates",version.ToString()+(expected==null?"":"-"+Guid.NewGuid().ToString("N")));
         if(File.Exists(PortableFlag))payload.Add("portable.flag",Encoding.ASCII.GetBytes("shared"));
-        if(!Directory.Exists(target)){
-            string stage=target+"-"+Guid.NewGuid().ToString("N");
+        if(!Directory.Exists(LocalIO(target))){
+            string stage=Path.Combine(Path.GetDirectoryName(target),".new-"+Guid.NewGuid().ToString("N"));
+            stage=LocalIO(stage);
             Directory.CreateDirectory(stage);
-            foreach(var part in payload)File.WriteAllBytes(Path.Combine(stage,part.Key),part.Value);
-            Directory.Move(stage,target);
-        }else foreach(var part in payload)if(!File.ReadAllBytes(Path.Combine(target,part.Key)).SequenceEqual(part.Value))
+            foreach(var part in payload)File.WriteAllBytes(LocalIO(Path.Combine(stage,part.Key)),part.Value);
+            Directory.Move(stage,LocalIO(target));
+        }else foreach(var part in payload)if(!File.ReadAllBytes(LocalIO(Path.Combine(target,part.Key))).SequenceEqual(part.Value))
             throw new InvalidDataException("已解壓縮的版本內容不同，已停止更新。");
         if(expected!=null)return target;
         return "已驗證並準備新版 "+version+"。請在工作結束後開啟\n"+target;

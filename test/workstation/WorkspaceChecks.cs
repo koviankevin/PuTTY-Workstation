@@ -397,9 +397,50 @@ namespace Workstation {
         var dest=Directory.CreateDirectory("folder-download").FullName;
         TransferTree(t,tree,dest);
         Check(Directory.Exists(Path.Combine(dest,"demo/empty"))&&Digest("demo/nested/檔案.txt")==Digest(Path.Combine(dest,"demo/nested/檔案.txt")),"recursive download SHA-256 and empty folder");
+        var deep=Path.Combine(dest,new string('a',106),new string('b',106),"子目錄");
+        Directory.CreateDirectory(LocalIO(deep));
+        string far=Path.Combine(deep,"下載.txt");
+        Sftp.Run(t.Engine,Sftp.Get,"./demo/nested/檔案.txt",far);
+        Check(far.Length>260&&File.ReadAllText(LocalIO(far))=="workspace","SFTP download to long local path");
         bad=false;try{Sftp.Operation(t.Engine,Sftp.Mkdir,"./demo");}catch(IOException){bad=true;}
         Check(bad,"remote folder collision stops transfer");
         ShellCopy(t,new[]{folder});
+    }
+    static void Checks111(Workspace a,string dir){
+        a.Field("Host").Text="test@build.local:2201";
+        Check(a.Read().Endpoint=="test@build.local:2201","quick address with user and port");
+        a.Field("Host").Text="ssh://qa@[::1]:2222";
+        Check(a.Read().Endpoint=="qa@[::1]:2222","bracketed IPv6 with SSH prefix");
+        foreach(string invalid in new[]{"bad@user@host","user:pass@host","test:70000","test:0","test:22/path","[bad]:22","-cmd","a b","user@host:22;id"}){
+            bool caught=false;
+            try{a.Field("Host").Text=invalid;a.Read();}catch(ArgumentException){caught=true;}
+            Check(caught,"rejected invalid quick address "+invalid);
+        }
+        a.Field("Port").Text="443";a.Field("Host").Text="example:2200";
+        bool conflict=false;try{a.Read();}catch(ArgumentException){conflict=true;}
+        Check(conflict,"no silent port override");
+        a.Edit(null);
+        int skipped=0;
+        var sites=OpenSshSites("Host edge\n HostName proxy.test\n Port 2222\nHost gpu build\n HostName=build.test\n ProxyJump edge\nHost ignored\nProxyCommand false\nHost *\n User qa\n Port 22",ref skipped);
+        Check(sites.Count==3&&skipped==1&&sites[0].Port==2222&&sites[2].Endpoint=="qa@build.test:22"&&
+            Route(sites[2],sites)[0].Name=="edge","import literal aliases, global defaults, no command execution");
+        var merged=NewSites(sites,new List<Site>{sites[0]},ref skipped);
+        Check(merged.Count==0&&skipped==4,"collision never redirects a jump");
+        bool blocked=false;try{OpenSshSites("Include hidden\nHost demo",ref skipped);}catch(InvalidDataException){blocked=true;}
+        Check(blocked,"unsupported include does not cause direct fallback");
+        Check(Imported("demo","example.org","guest","22",@"C:\ssh\local.ppk","PuTTY").KeyFile.EndsWith(".ppk"),"PPK path round trip");
+        var named=sites[0];named.Highlight=true;named.HighlightWords="PASS,TODO";
+        var sample=new Catalog(Path.Combine(dir,"imported"));
+        sample.Replace(sites);sample.Load();
+        Check(sample.All[0].Highlight&&sample.All[0].HighlightWords=="PASS,TODO"&&!sample.All[1].Highlight,"per-site highlighting settings");
+        named.HighlightWords=".*";blocked=false;try{named.Check();}catch(ArgumentException){blocked=true;}
+        Check(blocked,"no regex in display rules");
+        Check(Thumbnail("0\n1\n2\n3\n4\n5\n6\n7\n8\n").StartsWith("1\n")&&CycleIndex(0,2,true)==1&&
+            CycleIndex(1,2,false)==0,"thumbnail bound and reverse wrapping");
+        var deep=Path.Combine(dir,new string('a',100),new string('b',100),new string('c',75));
+        Directory.CreateDirectory(LocalIO(deep));
+        var samplePath=LocalIO(Path.Combine(deep,"text.txt"));File.WriteAllText(samplePath,"ok");
+        Check(samplePath.Length>260&&File.ReadAllText(samplePath)=="ok","long local file path");
     }
     static int RunChecks(Application app) {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
@@ -421,6 +462,7 @@ namespace Workstation {
             a.w.Width=1140;a.w.Height=760;
             Check(a.Text("ReleaseLabel").Text.EndsWith(typeof(Workspace).Assembly.GetName().Version.ToString(3)),"home shows current release version");
             Snapshot(a,"empty");
+            Checks111(a,dir);
             a.draft.Paste=2;
             a.Field("Host").Text="localhost";
             Check(a.draft.Paste==1,"changing destination resets automatic image permission");
@@ -430,7 +472,7 @@ namespace Workstation {
             a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
             a.Field("Alias").Text="資料分析";a.Field("Port").Text=args[1];
             a.draft.Group="平台工程";a.draft.Favorite=true;a.draft.Accent=1;
-            a.draft.Snippets="pwd\nls -la";a.draft.Bookmarks="/work/rtl";a.SaveSite();
+            a.draft.Highlight=true;a.draft.HighlightWords="PASS,BUILD";a.draft.Snippets="pwd\nls -la";a.draft.Bookmarks="/work/rtl";a.SaveSite();
             a.Edit(null);a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";
             a.Field("Alias").Text="Build Server";a.Field("Port").Text=args[2];a.draft.Group="開發環境";a.draft.Accent=2;a.draft.LegacyArrows=true;a.SaveSite();
             Check(db.All.Count==2,"save two profiles");
@@ -471,6 +513,9 @@ namespace Workstation {
             Check(!a.Get<System.Windows.Controls.Border>("HeaderBar").IsVisible&&!a.Get<System.Windows.Controls.Border>("FooterBar").IsVisible&&
                   Math.Abs(a.pane.ActualHeight-((FrameworkElement)a.w.Content).ActualHeight)<1,"terminal uses full client height");
             if(pictures)Snapshot(a,"terminal");
+            Check(Phase(first)==7,"native SSH session stage");
+            DialogCheck(a,()=>a.ConnectionInfo(first),"phase");
+            DialogCheck(a,a.ImportSites,"import");
             Checks18(a,first);
             Stroke(first,37,0x14b,false,true);
             Stroke(first,'P',25,true,true);
@@ -493,6 +538,11 @@ namespace Workstation {
             db.All[1].KeyMap="80=120";a.Open(db.All[1]);Session second=a.active;
             File.WriteAllText("pid2",second.Engine.Id.ToString());
             Until(()=>second.Docked && File.Exists("ready2"),"second SSH tab docked");
+            a.switchOrigin=second;a.switchTarget=first;a.DrawSwitch();Pump(340);
+            Check(a.switchPopup.IsOpen&&a.active==second,"held switch overlay leaves original tab active");
+            Check(ChildrenOf<TextBlock>(a.switchPopup.Child).Any(v=>v.Text.Contains("SSH local test")),"thumbnail includes live terminal contents");
+            a.FinishSwitch(true);Check(a.active==first&&a.switchPopup==null,"committing switch selects previewed tab");
+            a.Select(second);Pump(150);
             Stroke(second,120,67);Until(()=>a.popup!=null&&a.popup.IsOpen,"native F9 opens remapped menu");
             a.popup.IsOpen=false;Pump(200);
             Sftp.Operation(second.Engine,36);Stroke(second,120,67);
@@ -632,6 +682,18 @@ namespace Workstation {
             }
             a.CloseEngine(first);Until(()=>a.tabs.Count==1&&a.active==second&&!a.Split,"promote split survivor");
             a.CloseEngine(second);Until(()=>a.tabs.Count==0,"restored tabs closed");
+            Check(a.recentClosed.Count>=2&&a.recentClosed[0].Paste!=2&&!a.recentClosed[0].RestorePorts,"reopen requires confirmation without automatic paste or tunnels");
+            File.WriteAllText("reopen","ok");a.Reopen();
+            var reopened=a.active;
+            Check(reopened!=null&&reopened!=second,"reopen makes a fresh session");
+            File.WriteAllText("pid5",reopened.Engine.Id.ToString());
+            Until(()=>reopened.Docked&&File.Exists("ready5"),"reopen logged in");
+            a.DuplicateTab(reopened);var copy=a.active;
+            Check(copy.Target.Endpoint==reopened.Target.Endpoint&&copy.Engine.Id!=reopened.Engine.Id,"duplicate process isolation");
+            File.WriteAllText("pid6",copy.Engine.Id.ToString());
+            Until(()=>copy.Docked&&File.Exists("ready6"),"duplicate logged in");
+            a.CloseEngine(copy);Until(()=>a.tabs.Count==1,"close duplicate");
+            a.CloseEngine(reopened);Until(()=>a.tabs.Count==0,"close reopened");
             db.Update(db.All[0],null);var again=new Catalog(dir);again.Load();
             Check(again.All.Count==1&&again.All[0].Name=="Build Server","delete only selected site");
             File.AppendAllText("results.txt","DONE\r\n");return 0;

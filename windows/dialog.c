@@ -829,6 +829,28 @@ bool do_reconfig(HWND hwnd, Conf *conf, int protcfginfo)
 
 static void win_gui_eventlog(LogPolicy *lp, const char *string)
 {
+    /* Local progress hints only. Do not retain banners or credentials.
+     * Nested proxy messages have a prefix and cannot advance the target. */
+    WinGuiSeat *wgs = container_of(lp, WinGuiSeat, logpolicy);
+    if (wgs->ws_phase && !wgs->ws_started && wgs->term_hwnd) {
+        unsigned phase = wgs->ws_phase;
+        if (phase == 1 && !strncmp(string, "Connecting to ", 14))
+            phase = 2;
+        else if ((!strncmp(string, "Connected to ", 13) && phase == 2) ||
+                 !strncmp(string, "Remote version: ", 16))
+            phase = 3;
+        else if (phase == 3 && !strncmp(string, "Initialised ", 12) &&
+                 strstr(string, " inbound encryption"))
+            phase = 4;
+        else if (!strcmp(string, "Access granted") ||
+                 !strcmp(string, "Opening main session channel"))
+            phase = 5;
+        if (phase != wgs->ws_phase) {
+            wgs->ws_phase = phase;
+            SetPropW(wgs->term_hwnd, L"PuTTY.Workstation.Stage", (HANDLE)(ULONG_PTR)phase);
+        }
+    }
+
     char timebuf[40];
     char **location;
     struct tm tm;

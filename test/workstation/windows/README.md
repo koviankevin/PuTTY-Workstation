@@ -21,6 +21,8 @@ python test/workstation/windows/settings_check.py
 python test/workstation/windows/site_test.py
 python test/workstation/windows/arrow_test.py
 python test/workstation/windows/isolation_test.py
+python test/workstation/windows/phase_test.py
+python test/workstation/windows/highlight_test.py
 python test/workstation/windows/transfer_test.py
 python test/workstation/windows/workspace_test.py
 python test/workstation/windows/workspace_test.py --images
@@ -31,6 +33,8 @@ python test/workstation/windows/workspace_test.py --images
 方向鍵測試核對一般及應用程式游標模式下的按鍵編碼。isolation_test.py 只複製正式 EXE 到含空白和中文的臨時目錄，建立兩條本機 SSH，結束其中一個測試程序，確認另一個程序能原地繼續收發資料。
 
 選用的 Ubuntu 圖形測試可在 WSLg 使用一般使用者執行 `python3 test/workstation/windows/wsl_session_test.py x11`。使用暫存的回環 SSH 伺服器，金鑰和信任紀錄只放在測試目錄。
+
+phase_test.py 使用回環埠、暫時接受連線後關閉的通訊端和本機 SSH 站，核對 TCP、握手與登入完成。highlight_test.py 僅擷取測試終端的用戶區，逐行比較開關高亮、既有 ANSI 色彩和替代畫面。兩輪工作台測試會額外接受兩次同站新登入，驗證重開與複製後都沒有重播命令。
 
 一般分頁測試從 `qa/build/ui` 取單一測試用 EXE，確認各連線使用同一檔案且程序 ID 不同，並另外開啟、關閉正式版。圖片測試專用的 `qa/build/ui-fixture/PuTTY-Workstation.exe` 在編譯時以合成圖取代剪貼簿讀取 API，使用原本的按鍵、PNG、WIC、SSH 與 SFTP 程式碼。這個目標不會由正常建置自動產生，也不隨套件配送。測試截圖與測試用 XML 位於 `qa/run-*`。真實桌面擷取、IME、跨螢幕 DPI 和公司環境須另外實測。
 
@@ -59,7 +63,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.10.0'
+$tag = 'v1.11.0'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -79,11 +83,11 @@ python windows/publish_release.py $tag $zip --publish
 
 腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的單一執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
 
-## 1.10.0 升級與輸入測試
+## 1.11.0 升級與輸入測試
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.9.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，這次必須手動升級。未來從單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.10.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.10.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -101,6 +105,8 @@ wsl.exe -d Ubuntu -- python3 -B test/workstation/windows/hooks_test.py
 $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
+# $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.11.0.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

@@ -164,7 +164,30 @@ try:
                 ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x111,1000,0))
                 assert four.ready.wait(5)
                 (run/'connected-again').write_text('ok')
-            wait(a.done,22,'workspace checks')
+            wait(lambda:(run/'reopen').exists() or a.done(),24,'reopen check')
+            assert not a.done()
+            popup=wait(lambda:next((h for h in a.windows() if cls(h)=='#32770' and txt(h)=='PuTTY Workstation'),None),7,'reopen confirmation')
+            assert '127.0.0.1' in ' '.join(txt(x) for x in enum(popup))
+            ok(api(U,'PostMessageW',I,H,D,L,L)(popup,0x111,6,0))
+            extra_sessions=[]
+            try:
+                for j in (5,6):
+                    temp=Fixture(listener=four.sock)
+                    extra_sessions.append(temp)
+                    path=run/('pid'+str(j))
+                    wait(lambda:path.is_file() and path.stat().st_size,10,'fresh session PID')
+                    engine=int(path.read_text())
+                    h=wait(hostdialog,10,'new SSH host key')
+                    time.sleep(.15)
+                    assert fp in ' '.join(txt(x) for x in enum(h))
+                    ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x111,1000,0))
+                    assert temp.ready.wait(6)
+                    (run/('ready'+str(j))).write_text('ready')
+                wait(a.done,22,'workspace checks')
+                assert all(s.auth==1 and not s.received and not s.commands for s in extra_sessions)
+                print('PASS reopen and duplicate, independent SSH without replay')
+            finally:
+                for temp in extra_sessions:temp.close()
             assert list(run.glob('*.exe'))==[run/'PuTTY-Workstation.exe'] and not list(run.glob('*.dll'))
             assert len({(run/('pid'+str(i))).read_text() for i in range(1,5)})==4
             assert one.auth==two.auth==three.auth==1 and four.auth==(1 if pictures else 2)

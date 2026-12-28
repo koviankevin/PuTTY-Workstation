@@ -130,6 +130,9 @@ namespace Workstation {
         var theme=Choice(style,"終端配色",new[]{"午夜藍","白晝","綠磷光","暖琥珀","高對比黑","深海藍"},s.Theme);
         var fade=new Slider{Minimum=70,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=s.Opacity};
         Add(style,"視窗不透明度  ·  70% 至 100%",fade);
+        var highlight=Flag(style,"標示 ERROR、WARNING、IPv4 和路徑",s.Highlight);
+        var words=Input(style,"其他高亮字詞  ·  區分大小寫，例 PASS,TODO,BUILD",s.HighlightWords,395);
+        style.Children.Add(Info("僅改變未上色的一般輸出。保留遠端配色及全螢幕程式畫面。"));
         var keys=Page("指令與快捷鍵","終端中按 Ctrl + Shift + P 叫出管理選單，按 Esc 返回。");
         var arrows=Choice(keys,"Shift／Ctrl／Alt ＋ 方向鍵",new[]{"xterm  ·  保留組合鍵","PuTTY 傳統模式  ·  Ctrl 切換游標模式"},s.LegacyArrows?1:0);
         keys.Children.Add(Info("預設保留 Shift ＋ ← 等組合鍵。傳統模式下，Shift ＋ ← 與 ← 相同。"));
@@ -159,6 +162,7 @@ namespace Workstation {
         foot.Children.Add(Link("套用",delegate{
             s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
             s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;s.RestorePorts=restorePorts.IsChecked==true;
+            s.Highlight=highlight.IsChecked==true;s.HighlightWords=String.Join(",",words.Text.Split(',').Select(x=>x.Trim()));
             s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.LineGap=gap.SelectedIndex;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
             s.PassStudio=studioKeys.IsChecked==true;s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
             s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;

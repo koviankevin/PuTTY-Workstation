@@ -1,4 +1,8 @@
-PuTTY Workstation 1.10.0 · Windows x64
+PuTTY Workstation 1.11.0 · Windows x64
+
+主機欄可直接輸入 user@host:2222，按 Enter 連線。右上角「⋯」可匯入 PuTTY 或 OpenSSH 站台。
+按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
+「工具」可查看連線診斷。進階設定的「終端外觀」可開啟錯誤、IP、路徑及自訂字詞高亮。
 
 預設滿版終端機。右鍵點標題列可開工作台選單。
       站台進階設定可選 SSH 跳板、跟隨目錄與 Ctrl 懸停。Ctrl + Shift + 左鍵開完整預覽。

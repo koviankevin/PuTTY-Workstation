@@ -57,6 +57,7 @@ namespace Workstation {
     void Wake(){
         if(DateTime.UtcNow-lastWake<TimeSpan.FromSeconds(5))return;
         lastWake=DateTime.UtcNow;
+        ScheduleRefit();
         foreach(var t in tabs)if(t.Target.Retry&&t.Docked)Terminal.Control(t,4,0);
     }
     void SwitchInput(Session t,bool keys){
@@ -79,6 +80,8 @@ namespace Workstation {
         Menu(menu,"新增連線"+hint('T'),()=>Edit(null));
         var views=GroupMenu(menu,"分頁與視窗");
         Menu(views,"所有分頁"+hint(1),ChooseTab);
+        Menu(views,"複製連線到新分頁",()=>DuplicateTab(t));
+        if(recentClosed.Count>0)Menu(views,"重開剛關閉的分頁…",Reopen);
         Menu(views,(RailOpen?"收起管理介面":"顯示分頁和連線欄")+hint('B'),ToggleRail);
         Menu(views,Split&&!stacked?"取消左右分割":"左右分割",()=>Divide(false));
         Menu(views,Split&&stacked?"取消上下分割":"上下分割",()=>Divide(true));
@@ -92,6 +95,7 @@ namespace Workstation {
         Menu(menu,"Git"+hint('G'),()=>Trees(t));
         var tools=GroupMenu(menu,"工具");
         Menu(tools,"快速搜尋"+hint(32),QuickJump);
+        Menu(tools,"連線診斷…",()=>ConnectionInfo(t));
         Menu(tools,"通知中心"+hint('J'),Notifications);
         Menu(tools,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
         Menu(tools,"遠端環境健康檢查…",()=>Health(t));
@@ -174,7 +178,7 @@ namespace Workstation {
                 if(t.RecoveryPlan!=null)t.PendingPlan=t.RecoveryPlan;
                 t.RecoveryPlan=null;
             }
-            if(kind==2){t.PendingPlan=null;t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
+            if(kind==2){t.OfferDirectory=null;t.PendingPlan=null;t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;

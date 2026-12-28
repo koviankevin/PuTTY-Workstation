@@ -6,7 +6,7 @@ using namespace System::IO;
 using namespace System::Reflection;
 using namespace System::Threading;
 
-[assembly:AssemblyVersion("1.10.0.0")];
+[assembly:AssemblyVersion("1.11.0.0")];
 
 ref class DesktopHost abstract sealed {
 public:
@@ -14,6 +14,8 @@ public:
 
     static void Run() {
         try {
+            AppContext::SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+            AppContext::SetSwitch("Switch.System.IO.BlockLongPaths", false);
             Assembly^ self = Assembly::GetExecutingAssembly();
             Stream^ stream = self->GetManifestResourceStream("Workstation.UI.dll");
             if (!stream || stream->Length < 1 || stream->Length > 16*1024*1024)

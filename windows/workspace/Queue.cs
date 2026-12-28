@@ -48,18 +48,18 @@ namespace Workstation {
             if(NewFolder){
                 if(To!=null)Sftp.Operation(To.Engine,Sftp.Mkdir,Dest);
                 else{
-                    if(Directory.Exists(Dest)||File.Exists(Dest))throw new IOException("資料夾已存在。");
-                    Directory.CreateDirectory(Dest);CheckLocalPath(Dest);
+                    if(Directory.Exists(LocalIO(Dest))||File.Exists(LocalIO(Dest)))throw new IOException("資料夾已存在。");
+                    Directory.CreateDirectory(LocalIO(Dest));CheckLocalPath(Dest);
                 }
                 return;
             }
             Progress="核對來源 SHA-256";
-            using(var local=From==null?new FileStream(Source,FileMode.Open,FileAccess.Read,FileShare.Read):null){
+            using(var local=From==null?new FileStream(LocalIO(Source),FileMode.Open,FileAccess.Read,FileShare.Read):null){
                 var info=From==null?new StudioRow{stamp=local.Length,key=Hash(local)}:Inspect(From,"stage",Source);
                 if(!ObjectId(info.key)||info.stamp<0||(Digest!=null&&info.key!=Digest))throw new IOException("來源已變更，請重新排程。");
                 Digest=info.key;long total=info.stamp;
-                string tmp=To==null?Path.Combine(Path.GetDirectoryName(Dest),Part):null;
-                if(To==null&&(File.Exists(Dest)||Directory.Exists(Dest)||Dest.IndexOf(':',2)>=0||
+                string tmp=To==null?LocalIO(Path.Combine(Path.GetDirectoryName(Dest),Part)):null;
+                if(To==null&&(File.Exists(LocalIO(Dest))||Directory.Exists(LocalIO(Dest))||Dest.IndexOf(':',2)>=0||
                     (File.Exists(tmp)&&(File.GetAttributes(tmp)&FileAttributes.ReparsePoint)!=0)))throw new IOException("目的檔已存在或無效。");
                 var stage=To==null?null:Inspect(To,"stage",Dest,Part);
                 using(var output=To==null?new FileStream(tmp,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None):null)
@@ -113,7 +113,7 @@ namespace Workstation {
                         if(Inspect(To,"publish",Dest,Part,final.detail,total.ToString()).text!="saved")throw new IOException("未確認檔案已完成。");
                     }
                 }
-                if(To==null){Check();File.Move(tmp,Dest);}
+                if(To==null){Check();File.Move(tmp,LocalIO(Dest));}
             }
         }
     }
@@ -148,7 +148,7 @@ namespace Workstation {
         }
     }
     static string CompareFolder(string local,List<RemoteEntry> remote){
-        var files=new DirectoryInfo(local).EnumerateFileSystemInfos().Take(4097).ToList();
+        var files=new DirectoryInfo(LocalIO(local)).EnumerateFileSystemInfos().Take(4097).ToList();
         if(files.Count>4096)throw new IOException("本機目錄超過 4,096 項。");
         var map=remote.ToDictionary(x=>x.Name,StringComparer.Ordinal);
         var result=new List<string>();

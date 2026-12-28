@@ -57,7 +57,7 @@ namespace Workstation {
             throw new IOException("含連結、特殊檔或不適用的 Windows 檔名。");
         string path=Sftp.Join(dir,item.Name);
         string display=Path.Combine(relative,item.Name);
-        if(display.Length>=260||!seen.Add(display))throw new IOException("資料夾內有同名或路徑過長的項目。");
+        if(display.Length>=32767||!seen.Add(display))throw new IOException("資料夾內有同名或路徑過長的項目。");
         all.Add(new RemoteEntry{Name=item.Name,Remote=path,Relative=display,Folder=item.Folder,Size=item.Folder?0:item.Size});
         if(item.Folder){
             foreach(var child in Sftp.Run(t.Engine,Sftp.List,path,null,null,-1,true))
@@ -66,6 +66,7 @@ namespace Workstation {
     }
     static void LocalBranch(Session t,string path,string remote,List<RemoteEntry> all,int depth){
         BoundTree(t,all.Count,depth);
+        path=LocalIO(path);
         var attr=File.GetAttributes(path);
         if((attr&FileAttributes.ReparsePoint)!=0)throw new IOException("已停止，資料夾含有連結或重新分析點。");
         bool folder=(attr&FileAttributes.Directory)!=0;
@@ -104,8 +105,8 @@ namespace Workstation {
             }else{
                 string local=Path.GetFullPath(Path.Combine(destination,item.Relative));
                 if(!local.StartsWith(destination.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase)||
-                    Directory.Exists(local)||File.Exists(local))throw new IOException("本機已有同名項目或路徑不適用。");
-                if(item.Folder)Directory.CreateDirectory(local);
+                    Directory.Exists(LocalIO(local))||File.Exists(LocalIO(local)))throw new IOException("本機已有同名項目或路徑不適用。");
+                if(item.Folder)Directory.CreateDirectory(LocalIO(local));
                 else Sftp.Run(t.Engine,Sftp.Get,item.Remote,local,progress,(long)item.Size);
             }
         }

@@ -7,13 +7,16 @@ logging.getLogger('paramiko').setLevel(logging.CRITICAL)
 key=p.RSAKey.generate(2048)
 fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip('=')
 class Fixture(p.ServerInterface):
-    def __init__(self,mode='ok'):
+    def __init__(self,mode='ok',listener=None):
         self.mode=mode
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event()
-        self.sock=socket.socket()
-        self.sock.bind(('127.0.0.1',0));self.port=self.sock.getsockname()[1]
-        self.sock.listen(1);self.sock.settimeout(175)
+        self.sock=socket.socket() if listener is None else listener.dup()
+        if listener is None:
+            self.sock.bind(('127.0.0.1',0))
+            self.sock.listen(1)
+        self.port=self.sock.getsockname()[1]
+        self.sock.settimeout(175)
         self.t=None;self.fail=None
         self.th=threading.Thread(target=self.run,daemon=True)
         self.th.start()

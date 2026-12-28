@@ -88,18 +88,15 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         file_result(b, WS_OK, make_ptrlen(NULL,0), NULL);
     } else if (op == WS_RECORD && !disabled && size == 1) {
         Terminal *t = wgs->term;
-        t->ws_enabled = *(const unsigned char *)body.ptr == '1';
-        t->ws_running = false;
-        t->ws_head = t->ws_count = 0;
-        smemclr(t->ws_blocks, sizeof(t->ws_blocks));
+        term_ws_record(t, *(const unsigned char *)body.ptr == '1');
         file_result(b, WS_OK, make_ptrlen(NULL,0), NULL);
     } else if (op == WS_CONTEXT && !disabled) {
         Terminal *t = wgs->term;
         strbuf *data = strbuf_new_nm();
         put_stringz(data, t->workstation_cwd);
         while (t->ws_count) {
-            unsigned i = (t->ws_head + lenof(t->ws_blocks) - t->ws_count--)
-                % lenof(t->ws_blocks);
+            unsigned i = (t->ws_head + WS_RECORD_LIMIT - t->ws_count--)
+                % WS_RECORD_LIMIT;
             put_stringz(data, t->ws_blocks[i].meta);
             put_string(data, t->ws_blocks[i].data,
                        sizeof(wchar_t) * t->ws_blocks[i].used);

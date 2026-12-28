@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.10.0 · Windows x64
+# PuTTY Workstation 1.11.0 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.10.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.10.0/PuTTY-Workstation-1.10.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.11.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.11.0/PuTTY-Workstation-1.11.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按需開啟。1.9 移除 tmux、Herdr 和 Windows AI 工作台整合，可自行在遠端啟動工具。舊站台、工作區的啟動及接回選項不再生效，舊工作綁定檔保留在原處。
 
@@ -13,6 +13,22 @@ SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按
 [版本紀錄](CHANGELOG.md) · [Windows 測試和安全檢查](WINDOWS-QA.md)
 
 Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站台與工作區。登入前請核對主機指紋。
+
+## 1.11 的連線與分頁
+
+- **快速連線**　在原有主機欄輸入 `user@host:2222`、`ssh://user@host` 或 `user@[::1]:2222`，按 Enter 即可登入。需要保留時再按「儲存站台」。若分開填寫的帳號或非預設連接埠與主機欄衝突，會請你先確認。請勿在網址內填密碼。
+- **分頁縮圖**　短按 Ctrl + Tab 切換。按住 Ctrl 並按 Tab，可查看目前視窗內相鄰分頁最後八行的文字縮圖。繼續按 Tab 前進，加 Shift 反向，放開 Ctrl 選取。視窗失焦或鎖定會收起。忙碌或等待登入的連線可能只顯示站台資訊。縮圖只在本機產生，不寫入檔案。
+- **複製連線**　在 Ctrl + Shift + P → 分頁與視窗或分頁右鍵選「複製連線到新分頁」。獨立登入，貼圖至多為首次確認。若啟用「跟隨目錄」且 Shell 已透過 OSC 7 回報位置，可在新連線核對 `cd`，確認後只填入命令列，由你按 Enter。
+- **重開分頁**　從「分頁與視窗」、右上角「⋯」或快速搜尋選「重開剛關閉的分頁」。每個視窗在記憶體保留最近十筆連線設定，依序重新登入。不重播輸入，不接續遠端程序，也不自動復原轉送。
+- **連線診斷**　「工具 → 連線診斷」顯示最近觀察到的連線階段。失敗時也會在 PuTTY 錯誤視窗標示 DNS、TCP、跳板、SSH 握手、驗證或工作階段，並保留原始錯誤。跳板會合併顯示，階段僅供定位。
+- **終端高亮**　「進階設定 → 終端外觀」逐站啟用。預設關閉。標示 ERROR、FATAL、FAILED、WARN、WARNING、IPv4 及簡單斜線路徑。可填入 12 個以逗號分隔的英數字或底線關鍵字，區分大小寫。登入後套用，保留遠端明確指定的顏色及替代畫面，不改動複製文字。
+
+### 匯入既有 SSH 站台
+
+首頁右上角「⋯」或快速搜尋選「匯入 SSH 站台」。選擇目前帳戶的傳統 PuTTY 設定，或手動選取 OpenSSH 設定檔。先預覽、勾選，再加入。既有站台不會被覆蓋。未匯入私鑰內容、密碼、信任紀錄、啟動指令或轉送。請另行確認正式機標記及金鑰格式。
+
+- PuTTY 讀取 SSH 站台的名稱、主機、使用者、連接埠、Pageant 選項與支援的 PPK 路徑，略過代理、其他協定與 Default Settings。
+- OpenSSH 支援明列的 Host 名稱、Host * 預設值、HostName、User、Port、IdentitiesOnly、Windows 絕對路徑的 PPK 與指向同批站台名稱的 ProxyJump。請將所需跳板一起勾選。ProxyCommand、不完整或衝突的跳板鏈會略過。Include、Match、排除及複雜萬用規則會停止匯入，請改選只有明確站台的設定檔。
 
 ## 連線後只看終端機
 
@@ -275,7 +291,7 @@ Ctrl + Shift + 左鍵點提交簡碼或 PID，先選擇操作再確認。點 IP:
 
 工作區記錄螢幕及相對位置。原螢幕已拔除時，視窗會限制在主螢幕工作區內。
 
-- 抓住標題可拖動排序或移至同一程式的其他視窗。拖出工作台視窗可拆成新視窗，Esc 取消。右鍵點分頁可再次連線、分割、移動或關閉。按「⋯ → 所有分頁」可跳到指定主機。
+- 抓住標題可拖動排序或移至同一程式的其他視窗。拖出工作台視窗可拆成新視窗，Esc 取消。右鍵點分頁可複製連線、分割、移動或關閉。按「⋯ → 所有分頁」可跳到指定主機。
 - 「⋯ → 儲存目前工作區」記住最多 12 個視窗、合計 32 個連線的排列、選取分頁、視窗大小、連線欄和分割比例。關閉有分頁的視窗時也會儲存。按「還原上次工作區」會先列出目的地，經確認後重新登入。自動貼圖改回首次確認。終端歷史、尚未送出的輸入與已登入狀態不會還原。
 
 ## SFTP 檔案與資料夾
@@ -285,7 +301,7 @@ Ctrl + Shift + 左鍵點提交簡碼或 PID，先選擇操作再確認。點 IP:
 - **上傳**　從 Windows 檔案總管拖入檔案或整個資料夾，確認主機與目錄後才開始。會保留子目錄和空資料夾。遇到同名項目或錯誤會停止，已建立的項目會保留。
 - **下載**　拖到 Windows 檔案總管。可用 Ctrl 或 Shift 多選，放開前按 Esc 取消。只提供複製，同名處理由檔案總管決定。也能選取單一檔案或資料夾按「下載」，這種方式不覆寫同名項目。
 - **大檔與進度**　一般檔案沒有 16 MiB 上限，分塊大小為 256 KiB，使用 64 位元檔案位置。可傳大小仍受檔案系統、磁碟空間和伺服器限制。上傳和按鈕下載會顯示進度，可按「取消傳輸」。中斷上傳可能留下部分檔案。拖出下載由檔案總管顯示進度。
-- **目錄限制**　每個目錄最多列出 4,096 項。遞迴傳輸單次最多 10,000 項、50 層子目錄。請排除連結、重新分析點及特殊檔案。拖出與資料夾下載還需要 Windows 可用的檔名，且相對路徑少於 260 個字元。大型目錄在開始拖出前需先取得清單。
+- **目錄限制**　每個目錄最多列出 4,096 項。遞迴傳輸單次最多 10,000 項、50 層子目錄。請排除連結、重新分析點及特殊檔案。拖出與資料夾下載還需要 Windows 可用的檔名。檔案總管拖出的相對路徑須少於 260 個字元。較長的本機路徑請改用「下載」或同步資料夾。大型目錄在開始拖出前需先取得清單。
 
 ## 貼上圖片和文字
 
@@ -308,7 +324,7 @@ Ctrl + Shift + 左鍵點提交簡碼或 PID，先選擇操作再確認。點 IP:
 
 | 快捷鍵 | 動作 |
 |---|---|
-| Ctrl + Tab ／ Ctrl + Shift + Tab | 下一個或上一個連線分頁 |
+| Ctrl + Tab ／ Ctrl + Shift + Tab | 下一個或上一個連線分頁，按住 Ctrl 顯示縮圖 |
 | Ctrl + Shift + P | 常用操作選單 |
 | Ctrl + Shift + J | 通知中心 |
 | Ctrl + Shift + G ／ E | Git 工作台、SFTP |

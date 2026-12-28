@@ -12,7 +12,8 @@ namespace Workstation {
  public class Site {
     public string Name, Host, User;
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
-    public bool RestorePorts;
+    public bool RestorePorts, Highlight;
+    public string HighlightWords="";
     public string RemoteKeys="",Via="",KeyMap="";
     public bool Follow,Hover;
     public bool PassSpace,SelectionMenu,PassStudio;
@@ -42,6 +43,9 @@ namespace Workstation {
     }
     public void CheckExtras(){
         if(Via==null||Via.Length>64||Regex.IsMatch(Via,@"[\p{Cc}\p{Cf}]"))throw new InvalidDataException();
+        if(HighlightWords==null||HighlightWords.Length>395||
+           (HighlightWords!=""&&!Regex.IsMatch(HighlightWords,@"\A[A-Za-z0-9_]{1,32}(?:,[A-Za-z0-9_]{1,32}){0,11}\z")))
+            throw new ArgumentException("高亮字詞最多 12 個，每個 1 到 32 個英數字或底線，請用半形逗號分隔。");
         KeyMap=Workspace.CurrentMap(KeyMap);
         Workspace.NativeKeys(this);
         if(RemoteKeys==null||RemoteKeys.Length>30||Regex.IsMatch(RemoteKeys,@"[^TNDWBFPJAGE123456#]"))

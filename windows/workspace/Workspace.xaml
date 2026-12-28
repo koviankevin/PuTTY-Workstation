@@ -133,7 +133,7 @@
        <Button x:Name="Delete" Foreground="#F8A49C" Content="刪除站台" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="Collapsed"/>
       </Grid>
       <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition Width="107"/></Grid.ColumnDefinitions>
-       <StackPanel><TextBlock Style="{StaticResource Label}" Text="主機名稱或 IP 位址"/><Grid><TextBox x:Name="Host" MaxLength="253" TabIndex="1"/><TextBlock Name="HostHint" Text="server.example.com" IsHitTestVisible="False" Margin="13,0" VerticalAlignment="Center" Foreground="#71849D" FontFamily="Consolas"/></Grid></StackPanel>
+       <StackPanel><TextBlock Style="{StaticResource Label}" Text="主機名稱或 IP 位址"/><Grid><TextBox x:Name="Host" MaxLength="380" ToolTip="可直接輸入 user@host:2222 或 user@[IPv6]:2222，按 Enter 連線" TabIndex="1"/><TextBlock Name="HostHint" Text="user@host:2222" IsHitTestVisible="False" Margin="13,0" VerticalAlignment="Center" Foreground="#71849D" FontFamily="Consolas"/></Grid></StackPanel>
        <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Label}" Text="連接埠"/><TextBox x:Name="Port" MaxLength="5" TabIndex="2" Text="22"/></StackPanel>
       </Grid>
       <Grid Margin="0,20,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>

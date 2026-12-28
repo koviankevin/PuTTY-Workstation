@@ -194,13 +194,15 @@ struct terminal_tag {
     int osc_strlen;
     char osc_string[OSC_STR_MAX + 1];
     char workstation_cwd[OSC_STR_MAX + 1];
-    bool ws_enabled, ws_running, ws_local_mouse;
+    bool ws_enabled, ws_running, ws_local_mouse, ws_highlight;
+    char ws_keywords[400];
     unsigned ws_head, ws_count;
-    struct {
+#define WS_RECORD_LIMIT 8
+    struct ws_block {
         char meta[OSC_STR_MAX+1];
         wchar_t data[8192];
         size_t used;
-    } ws_blocks[8];
+    } *ws_blocks;
 
     char id_string[1024];
 
@@ -631,6 +633,7 @@ enum {
 termline *term_get_line(Terminal *term, int y);
 void term_copy_row(Terminal *term, int y, int columns, int destination);
 void term_copy_screen(Terminal *term, int destination);
+void term_ws_record(Terminal *term, bool enabled);
 void term_copy_selected(Terminal *term, int destination);
 void term_release_line(termline *line);
 

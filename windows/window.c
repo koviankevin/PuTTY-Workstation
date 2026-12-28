@@ -258,6 +258,8 @@ static void workspace_started(Seat *seat)
     WinGuiSeat *wgs = container_of(seat, WinGuiSeat, seat);
     if (workstation_tab) {
         wgs->ws_started = true;
+        wgs->ws_phase = 7;
+        SetPropW(wgs->term_hwnd, L"PuTTY.Workstation.Stage", (HANDLE)(ULONG_PTR)7);
         wgs->ws_retries = 0;
         KillTimer(wgs->term_hwnd, 0x5451);
         PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
@@ -298,6 +300,25 @@ static const SeatVtable win_seat_vt = {
     .get_cursor_position = win_seat_get_cursor_position,
 };
 
+static void ws_connection_error(WinGuiSeat *wgs, HWND owner, const char *msg,
+                                const char *title)
+{
+    /* Last observed phase only. Keep PuTTY's original error text. */
+    static const wchar_t *const hints[] = {
+        L"", L"DNS / \u4e3b\u6a5f\u540d\u7a31\u89e3\u6790", L"TCP / \u4e3b\u6a5f\u8207\u9023\u63a5\u57e0", L"SSH / \u63e1\u624b\u8207\u4e3b\u6a5f\u91d1\u9470",
+        L"SSH / \u4f7f\u7528\u8005\u9a57\u8b49", L"SSH / \u958b\u555f\u5de5\u4f5c\u968e\u6bb5", L"SSH / \u8df3\u677f\u8207\u8f49\u9001", L"SSH / \u5df2\u5efa\u7acb\u7684\u9023\u7dda"
+    };
+    if (!wgs->ws_phase || wgs->ws_phase >= lenof(hints)) {
+        MessageBox(owner, msg, title, MB_ICONERROR | MB_OK);
+        return;
+    }
+    wchar_t *text = dup_mb_to_wc(DEFAULT_CODEPAGE, msg);
+    wchar_t caption[96];
+    swprintf(caption, lenof(caption), L"PuTTY  |  %ls", hints[wgs->ws_phase]);
+    MessageBoxW(owner, text, caption, MB_ICONERROR | MB_OK);
+    sfree(text);
+}
+
 static void start_backend(WinGuiSeat *wgs)
 {
     const struct BackendVtable *vt;
@@ -311,6 +332,12 @@ static void start_backend(WinGuiSeat *wgs)
     seat_set_trust_status(&wgs->seat, true);
 #ifdef PUTTY_WORKSTATION
     wgs->image_trusted = wgs->image_busy = wgs->image_complete = false;
+    if (workstation_tab) {
+        wgs->ws_started = false;
+        wgs->ws_phase = GetEnvironmentVariableA("PW_HOP1", NULL, 0) ? 6 : 1;
+        SetPropW(wgs->term_hwnd, L"PuTTY.Workstation.Stage",
+                 (HANDLE)(ULONG_PTR)wgs->ws_phase);
+    }
 #endif
     error = backend_init(vt, &wgs->seat, &wgs->backend, wgs->logctx, wgs->conf,
                          conf_get_str(wgs->conf, CONF_host),
@@ -338,7 +365,7 @@ static void start_backend(WinGuiSeat *wgs)
                             conf_dest(wgs->conf), error);
         }
         sfree(error);
-        MessageBox(NULL, msg, str, MB_ICONERROR | MB_OK);
+        ws_connection_error(wgs, NULL, msg, str);
         sfree(str);
         sfree(msg);
         exit(0);
@@ -706,6 +733,16 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
      * timer_change_notify() which will expect hwnd to exist.)
      */
     wgs->term = term_init(wgs->conf, &wgs->ucsdata, &wgs->termwin);
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab && GetEnvironmentVariableA("PW_HIGHLIGHT", NULL, 0)) {
+        Terminal *term = wgs->term;
+        term->ws_highlight = true;
+        DWORD size = GetEnvironmentVariableA("PW_MARKS", term->ws_keywords,
+                                             lenof(term->ws_keywords));
+        if (!size || size >= lenof(term->ws_keywords))
+            term->ws_keywords[0] = 0;
+    }
+#endif
     setup_clipboards(wgs->term, wgs->conf);
     wgs->logctx = log_init(&wgs->logpolicy, wgs->conf);
     term_provide_logctx(wgs->term, wgs->logctx);
@@ -1303,7 +1340,7 @@ static void win_seat_connection_fatal(Seat *seat, const char *msg)
 #endif
     char *title = dupprintf("%s Fatal Error", appname);
     show_mouseptr(wgs, true);
-    MessageBox(wgs->term_hwnd, msg, title, MB_ICONERROR | MB_OK);
+    ws_connection_error(wgs, wgs->term_hwnd, msg, title);
     sfree(title);
 
     if (conf_get_int(wgs->conf, CONF_close_on_exit) == FORCE_ON)
@@ -2556,6 +2593,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         return 0;
       }
       case WM_DESTROY:
+        RemovePropW(hwnd, L"PuTTY.Workstation.Stage");
         show_mouseptr(wgs, true);
         PostQuitMessage(0);
         return 0;

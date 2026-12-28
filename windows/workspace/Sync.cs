@@ -9,7 +9,18 @@ using System.Windows.Controls;
 
 namespace Workstation {
  internal partial class Workspace {
+    // Only apply extended syntax to canonical absolute local paths at the
+    // file I/O boundary. Preserve the original names in UI and SSH data.
+    internal static string LocalIO(string path){
+        if(path==null||path.Length<230||path.StartsWith(@"\\?\",StringComparison.Ordinal))return path;
+        string full=Path.GetFullPath(path);
+        if(full.Length>32700)throw new PathTooLongException();
+        if(full.Length>2&&full[1]==':'&&full[2]=='\\')return @"\\?\"+full;
+        if(full.StartsWith(@"\\")&&!full.StartsWith(@"\\.\"))return @"\\?\UNC\"+full.Substring(2);
+        return full;
+    }
     static void CheckLocalPath(string path){
+        path=LocalIO(path);
         for(var node=new DirectoryInfo(Path.GetDirectoryName(path));node!=null;node=node.Parent)
             if(!node.Exists||(node.Attributes&FileAttributes.ReparsePoint)!=0)
                 throw new IOException("父目錄無法使用或含有連結。");
@@ -43,7 +54,7 @@ namespace Workstation {
             var disk=new Dictionary<string,FileSystemInfo>(StringComparer.OrdinalIgnoreCase);
             var server=new Dictionary<string,RemoteEntry>(StringComparer.OrdinalIgnoreCase);
             if(Upload||!missing){
-                var folder=new DirectoryInfo(local);
+                var folder=new DirectoryInfo(LocalIO(local));
                 CheckLocalPath(Path.Combine(folder.FullName,"check"));
                 foreach(var item in folder.EnumerateFileSystemInfos()){
                     if(++Seen>10000||disk.ContainsKey(item.Name))throw new IOException("項目超過一萬筆或本機名稱重複。");
@@ -74,14 +85,14 @@ namespace Workstation {
                         Scan(localPath,remotePath,depth+1);continue;
                     }
                     if(!directory&&!entry.Folder&&file is FileInfo&&entry.Size==(ulong)((FileInfo)file).Length){
-                        using(var input=File.OpenRead(localPath))
+                        using(var input=File.OpenRead(LocalIO(localPath)))
                             if(FileTask.Hash(input)==FileTask.Inspect(Tab,"stage",remotePath).key){Same++;continue;}
                     }
                     if(!KeepBoth){Skipped++;Notes.Add("略過同名    "+remotePath);continue;}
                     string other=AvailableName(name,taken);
                     if(Upload)remotePath=Sftp.Join(remote,other);else localPath=Path.Combine(local,other);
                 }
-                if(localPath.Length>=260)throw new IOException("Windows 路徑過長。");
+                if(localPath.Length>=32767)throw new IOException("Windows 路徑過長。");
                 var job=Upload?new FileTask{To=Tab,Source=localPath,Dest=remotePath}:
                                new FileTask{From=Tab,Source=remotePath,Dest=localPath};
                 job.NewFolder=directory;job.Parent=parent;

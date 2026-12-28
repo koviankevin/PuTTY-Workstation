@@ -153,7 +153,7 @@ namespace Workstation {
         }
     }
     static void Send(Process engine,string remote,string local,Action<long,long> report){
-        using(var file=new FileStream(local,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan)){
+        using(var file=new FileStream(Workspace.LocalIO(local),FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan)){
             SendStream(engine,remote,file,report);
         }
     }
@@ -193,9 +193,9 @@ namespace Workstation {
         }
     }
     static void Save(Process engine,string remote,string local,Action<long,long> report,long length){
-        var destination=Path.GetFullPath(local);
+        var destination=Workspace.LocalIO(Path.GetFullPath(local));
         if(File.Exists(destination))throw new IOException("本機已有同名檔案。");
-        string tmp=Path.Combine(Path.GetDirectoryName(destination),".putty-"+Guid.NewGuid().ToString("N")+".part");
+        string tmp=Workspace.LocalIO(Path.Combine(Path.GetDirectoryName(destination),".putty-"+Guid.NewGuid().ToString("N")+".part"));
         bool created=false;
         try{
             using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,FileOptions.SequentialScan)){

@@ -1414,6 +1414,23 @@ static void term_schedule_vbell(Terminal *term, bool already_started,
     }
 }
 
+/* Allocate the transcript ring only for opt-in shell integration. */
+void term_ws_record(Terminal *term, bool enabled)
+{
+    term->ws_running = false;
+    term->ws_enabled = enabled;
+    term->ws_head = term->ws_count = 0;
+    if (term->ws_blocks) {
+        smemclr(term->ws_blocks, WS_RECORD_LIMIT * sizeof(*term->ws_blocks));
+        sfree(term->ws_blocks);
+        term->ws_blocks = NULL;
+    }
+    if (enabled) {
+        term->ws_blocks = snewn(WS_RECORD_LIMIT, struct ws_block);
+        memset(term->ws_blocks, 0, WS_RECORD_LIMIT * sizeof(*term->ws_blocks));
+    }
+}
+
 /*
  * Set up power-on settings for the terminal.
  * If 'clear' is false, don't actually clear the primary screen, and
@@ -1423,9 +1440,7 @@ static void term_schedule_vbell(Terminal *term, bool already_started,
 static void power_on(Terminal *term, bool clear)
 {
     term->workstation_cwd[0] = 0;
-    term->ws_enabled = term->ws_running = false;
-    term->ws_head = term->ws_count = 0;
-    smemclr(term->ws_blocks, sizeof(term->ws_blocks));
+    term_ws_record(term, false);
     term->alt_x = term->alt_y = 0;
     term->savecurs.x = term->savecurs.y = 0;
     term->alt_savecurs.x = term->alt_savecurs.y = 0;
@@ -2167,6 +2182,7 @@ void term_free(Terminal *term)
 
     freetermline(term->preedit_termline);
 
+    term_ws_record(term, false);
     sfree(term);
 }
 
@@ -3232,7 +3248,7 @@ static void do_osc(Terminal *term)
             if (!term->ws_enabled || term->osc_strlen >= OSC_STR_MAX)
                 break;
             if (!strcmp(term->osc_string, "PW+C")) {
-                if (term->ws_count == lenof(term->ws_blocks))
+                if (term->ws_count == WS_RECORD_LIMIT)
                     term->ws_count--;
                 term->ws_blocks[term->ws_head].used = 0;
                 term->ws_running = true;
@@ -3240,7 +3256,7 @@ static void do_osc(Terminal *term)
                 memcpy(term->ws_blocks[term->ws_head].meta, term->osc_string+5,
                        term->osc_strlen-4);
                 term->ws_running = false;
-                term->ws_head = (term->ws_head+1) % lenof(term->ws_blocks);
+                term->ws_head = (term->ws_head+1) % WS_RECORD_LIMIT;
                 term->ws_count++;
             }
             break;
@@ -6068,6 +6084,8 @@ static void do_paint_draw(Terminal *term, termline *ldata, int x, int y,
 /*
  * Update the window.
  */
+#include "ws-highlight.h"
+
 static void do_paint(Terminal *term)
 {
     int i, j, our_curs_y, our_curs_x;
@@ -6081,6 +6099,10 @@ static void do_paint(Terminal *term)
     ch = snewn(chlen, wchar_t);
 
     newline = snewn(term->cols, termchar);
+    bool annotate = term->ws_highlight && !term->alt_which &&
+        term->ansi_colour && term->cols > 0 && term->cols <= 4096;
+    char *ws_row = annotate ? snewn(term->cols, char) : NULL;
+    unsigned char *ws_ink = annotate ? snewn(term->cols, unsigned char) : NULL;
 
     rv = (!term->rvideo ^ !term->in_vbell ? ATTR_REVERSE : 0);
 
@@ -6160,6 +6182,15 @@ static void do_paint(Terminal *term)
             backward = NULL;
         }
 
+        if (annotate) {
+            for (int k = 0; k < term->cols; k++) {
+                unsigned long chval = lchars[k].chr;
+                if ((chval & CSET_MASK) == CSET_ASCII) chval &= 255;
+                ws_row[k] = (chval >= 32 && chval < 127) ? (char)chval : ' ';
+            }
+            ws_marks(ws_row, term->cols, ws_ink, term->ws_keywords);
+        }
+
         /* Work out if and where to display pre-edit text. */
         if (i == our_curs_y && term->preedit_termline != NULL) {
             preedit_start = our_curs_x;
@@ -6192,6 +6223,10 @@ static void do_paint(Terminal *term)
 
             tchar = d->chr;
             tattr = d->attr;
+            if (annotate && !in_preedit && ws_ink[j] &&
+                !d->truecolour.fg.enabled && !d->truecolour.bg.enabled &&
+                (tattr & (ATTR_FGMASK | ATTR_BGMASK | ATTR_REVERSE)) == ATTR_DEFAULT)
+                tattr = (tattr & ~ATTR_FGMASK) | (ws_ink[j] << ATTR_FGSHIFT);
 
             if (!term->ansi_colour)
                 tattr = (tattr & ~(ATTR_FGMASK | ATTR_BGMASK)) |
@@ -6537,6 +6572,8 @@ static void do_paint(Terminal *term)
         unlineptr(ldata);
     }
 
+    sfree(ws_row);
+    sfree(ws_ink);
     sfree(newline);
     sfree(ch);
 }
