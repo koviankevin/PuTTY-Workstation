@@ -55,9 +55,14 @@ class DistributionChecks {
             app.GetField("db",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,db);
             var check=(string)Call("StagePackage",data,assembly.GetName().Version);
             if(String.IsNullOrEmpty(check)||check.Contains(Path.GetTempPath()))throw new Exception("Same version staged");
+            if((string)Call("StagePackage",data,assembly.GetName().Version)!=check)throw new Exception("Repeat check mismatch");
+            try{
+                Call("StagePackage",data,new Version(0,0,0,1));
+                throw new Exception("Wrong expected version accepted");
+            }catch(TargetInvocationException e){if(!(e.InnerException is InvalidDataException))throw;}
             data[45]^=1;
             if((bool)Call("ValidRelease",data,signature))throw new Exception("Tampered ZIP accepted");
-            Console.WriteLine("PASS actual release signature, modification refusal and same-version refusal");
+            Console.WriteLine("PASS actual release signature, repeat validation, wrong version, tampering and same-version refusal");
             return;
         }
         var sample=Encoding.UTF8.GetBytes("synthetic settings");

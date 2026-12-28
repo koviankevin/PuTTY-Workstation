@@ -178,6 +178,32 @@ namespace Workstation {
         }
         return StagePackage(bytes,null);
     }
+    // The CLR cannot reflection-load the same mixed-mode image twice in
+    // one AppDomain. Reuse only the metadata of byte-identical images.
+    // ZIP signature, payload selection and target version are checked on
+    // every request, including when a previous download was deferred.
+    static readonly Dictionary<string,Version> inspectedImages=new Dictionary<string,Version>();
+    static Version InspectImage(byte[] image){
+        string id;
+        using(var hash=SHA256.Create())id=Convert.ToBase64String(hash.ComputeHash(image));
+        lock(inspectedImages){
+            Version version;
+            if(inspectedImages.TryGetValue(id,out version))return version;
+            var binary=System.Reflection.Assembly.ReflectionOnlyLoad(image);
+            version=binary.GetName().Version;
+            using(var ui=binary.GetManifestResourceStream("Workstation.UI.dll")){
+                if(binary.GetName().Name!="PuTTY-Workstation"||ui==null||ui.Length<1||ui.Length>16*1024*1024)
+                    throw new InvalidDataException("缺少內建工作台。");
+                using(var reader=new BinaryReader(ui)){
+                    var desktop=System.Reflection.Assembly.ReflectionOnlyLoad(reader.ReadBytes((int)ui.Length)).GetName();
+                    if(desktop.Name!="Workstation.UI"||desktop.Version!=version)
+                        throw new InvalidDataException("工作台與核心版本不符。");
+                }
+            }
+            inspectedImages.Add(id,version);
+            return version;
+        }
+    }
     static string StagePackage(byte[] bytes,Version expected){
         var payload=new Dictionary<string,byte[]>();
         using(var zip=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read)){
@@ -193,17 +219,7 @@ namespace Workstation {
                 }
             }
         }
-        var binary=System.Reflection.Assembly.ReflectionOnlyLoad(payload["PuTTY-Workstation.exe"]);
-        var version=binary.GetName().Version;
-        using(var ui=binary.GetManifestResourceStream("Workstation.UI.dll")){
-            if(binary.GetName().Name!="PuTTY-Workstation"||ui==null||ui.Length<1||ui.Length>16*1024*1024)
-                throw new InvalidDataException("缺少內建工作台。");
-            using(var reader=new BinaryReader(ui)){
-                var desktop=System.Reflection.Assembly.ReflectionOnlyLoad(reader.ReadBytes((int)ui.Length)).GetName();
-                if(desktop.Name!="Workstation.UI"||desktop.Version!=version)
-                    throw new InvalidDataException("工作台與核心版本不符。");
-            }
-        }
+        var version=InspectImage(payload["PuTTY-Workstation.exe"]);
         if(expected!=null&&version!=expected)throw new InvalidDataException("更新版本不符。");
         if(version<=System.Reflection.Assembly.GetExecutingAssembly().GetName().Version)return "目前已是相同或更新的版本。";
         string target=Path.Combine(HomePath,"Updates",version.ToString()+(expected==null?"":"-"+Guid.NewGuid().ToString("N")));
