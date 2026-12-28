@@ -1,4 +1,4 @@
-// TEST_BUILD only. Shell, Git and SFTP fixtures on isolated loopback sessions.
+// TEST_BUILD only. Shell and SFTP fixtures on isolated loopback sessions.
 using System;
 using System.IO;
 using System.Linq;
@@ -34,7 +34,7 @@ namespace Workstation {
         Check(FitLayout(layout,new Rect(0,0,800,600),false)==new Rect(0,0,800,600),"unplugged monitor clamped to primary work area");
         Check(!LocalUpdateSource(@"\\example.invalid\share",new string('a',64)),"refuse network update path before probing");
         var site=first.Target.Copy();site.RemoteKeys="AGE";site.KeyMap="65=117;80=120";site.LineGap=6;site.Theme=5;site.Check();
-        Check(site.KeyMap=="80=120"&&site.RemoteKeys=="GE","retired bindings removed, other mappings preserved");
+        Check(site.KeyMap=="80=120"&&site.RemoteKeys=="E","retired bindings removed, other mappings preserved");
         site.LineGap=7;bool rejected=false;
         try{site.Check();}catch(ArgumentException){rejected=true;}
         Check(rejected,"reject out-of-range line spacing");
@@ -83,7 +83,7 @@ namespace Workstation {
         try{Route(endpoint,sites);}catch(IOException){refused=true;}
         Check(refused,"jump cycle rejected");
         refused=false;
-        try{Chords("80=120;71=120");}catch(IOException){refused=true;}
+        try{Chords("80=120;69=120");}catch(IOException){refused=true;}
         Check(refused&&!LegalKey(512+'V')&&!LegalKey('A'),"duplicate and reserved key protection");
         Check(Chords("80=120")[80]==120&&KeyText(120)=="F9","remap key");
         Check(DataTree("a.json","{\"key\":[true,2]}").Items.Count==1&&DataTree("a.yml","name:\n  tag: test").Items.Count==1,"JSON and indentation trees");
@@ -122,14 +122,15 @@ namespace Workstation {
         first.Target.Follow=false;first.Cwd=null;first.Files.Directory=".";
     }
     static void ContinuityChecks(Workspace a,Session first,Session second){
-        var test=first.Target.Copy();test.RemoteKeys="G#";test.Check();
-        Check(Reserved(test,'G')&&Reserved(test,1)&&!Reserved(test,'A'),"per-key pass-through");
+        var test=first.Target.Copy();test.RemoteKeys="GE#";test.Check();
+        Check(Reserved(test,'E')&&Reserved(test,1)&&!Reserved(test,'A')&&!test.RemoteKeys.Contains("G"),"legacy pass-through retains SFTP");
+        Check(CurrentMap("71=120;80=121")=="80=121"&&!Chords("").ContainsKey('G'),"drop old shortcut without resetting others");
         PanelCheck(a,"快捷鍵一覽",()=>a.KeyGuide(a.w,test,false),d=>{
             Screen(d,"shortcuts");var box=ChildrenOf<TextBox>(d).Single();box.Text="SFTP";
             Check(ChildrenOf<CheckBox>(d).Count(x=>x.Visibility==Visibility.Visible)==1,"filter shortcut guide");
             return true;
         });
-        Check(TokenKind("abc0123")=="commit"&&TokenKind("pid:351")=="process"&&TokenKind("192.0.2.1:8080")=="port"&&
+        Check(TokenKind("abc0123")==""&&TokenKind("pid:351")=="process"&&TokenKind("192.0.2.1:8080")=="port"&&
               TokenKind("127.0.0.1:99999")==""&&TokenKind("core.sv:12")=="","smart token classifier");
         Check(BlockOutput("PW+abcdef123456\r\nhello\r\nPW-abcdef123456 2 7s\r\n").Contains("hello")&&
             BlockOutput("PW+abcdef123456\nabc\nPW-abcdef123457 2 7s\n")=="","command status boundaries");
@@ -138,10 +139,7 @@ namespace Workstation {
         PanelCheck(a,"指令區塊",()=>a.CommandBlocks(first),d=>{Screen(d,"blocks");return true;});
         PanelCheck(a,"已貼圖片",()=>a.ImageShelf(first),d=>true);
         var matches=new List<JumpResult>();
-        var scan=a.ScanContents(a.w,second,"connection",true,matches);
-        Until(()=>scan.IsCompleted,"remote file and commit search");
-        Check(scan.Result==0&&matches.Any(r=>r.Type=="Git")&&matches.Any(r=>r.Type=="檔案"),"explicit remote contents returned");
-        scan=a.ScanContents(a.w,first,"SSH local",false,matches);
+        var scan=a.ScanContents(first,"SSH local",matches);
         Until(()=>scan.IsCompleted,"search local terminal only");
         Check(matches.Any(r=>r.Type=="終端"),"search terminal result");
         byte[] payload=new byte[1048909];new Random(17).NextBytes(payload);
@@ -211,29 +209,6 @@ namespace Workstation {
     static void StudioChecks(Workspace a,Session t){
         Check(Sftp.Operation(t.Engine,Sftp.Ready).Single()==1,"native authenticated-session readiness");
         int stage=0;
-        PanelCheck(a,"Git 工作台",()=>Stroke(t,'G',34,true,true),d=>{
-            if(stage==0){
-                var inputs=ChildrenOf<TextBox>(d).ToArray();
-                inputs[0].Text="/work/rtl";inputs[1].Text="feature/trace";inputs[2].Text="/work/trace";
-                Click(d,"列出工作目錄");stage=1;return false;
-            }
-            var list=ChildrenOf<ListBox>(d).Single();
-            if(list.Items.Count!=3)return false;
-            list.SelectedIndex=1;Check(((StudioRow)((ListBoxItem)list.SelectedItem).Tag).branch=="feature/timing","worktree selection by branch and path");
-            Screen(d,"trees");return true;
-        });
-        var tree=new StudioRow{key=new string('a',40),path="/work/rtl"};
-        stage=0;
-        PanelCheck(a,"審查與復原",()=>a.GitReview(a.w,t,tree),d=>{
-            if(stage++==0){Click(d,"讀取變更");return false;}
-            if(ChildrenOf<ListBox>(d).Single().Items.Count==0)return false;
-            Check(ChildrenOf<TextBox>(d).Single().Text==tree.key,"Git review uses the selected worktree commit");return true;
-        });
-        var comparison=new StudioRow{text="old",detail="new",key=new string('c',64),entries=new StudioRow[0]};
-        PanelCheck(a,"左右比對",()=>a.ReviewFile(a.w,t,t.Epoch,tree.path,tree.key,tree.key,"src/core.sv",comparison),d=>{
-            Check(ChildrenOf<TextBox>(d).Count(b=>b.IsReadOnly)==2,"side by side read-only versions");
-            Screen(d,"review");return true;
-        });
         PanelCheck(a,"鍵盤與滑鼠診斷",()=>a.Diagnostics(t),d=>{
             if(!ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("ESC [ 1 ; 2 D")))return false;
             Screen(d,"diagnose");return true;
@@ -254,7 +229,7 @@ namespace Workstation {
         var reject=Studio(t,t.Epoch,"write","/work/core.sv",data.key,"YQ==");
         Until(()=>reject.IsCompleted,"remote write conflict");
         Check(reject.IsFaulted&&reject.Exception.GetBaseException().Message.Contains("已變更"),"editor refuses changed original");
-        var project=a.SnapshotProject("RTL",null,true);project.Plans[0].Directory="/work/rtl";project.Plans[0].Root="/work/rtl";project.Plans[0].Branch="feature/timing";
+        var project=a.SnapshotProject("RTL",null,true);project.Plans[0].Directory="/work/rtl";
         project.Plans[0].Rules.Add(new ForwardSpec{Source=5173,Dest=5173,Host="127.0.0.1"});
         project.Plans[0].Rules.Add(new ForwardSpec{Source=19091,Dest=8080,Host="127.0.0.1",Reverse=true});
         WriteProjects(new System.Collections.Generic.List<ProjectLayout>{project});
@@ -262,7 +237,7 @@ namespace Workstation {
         Check(!Encoding.UTF8.GetString(File.ReadAllBytes(ProjectPath)).Contains("/work/rtl")&&saved.Windows.Count==2&&saved.Plans[0].Rules[1].Rule().Reverse,"encrypted projects with two windows, SFTP and both directions");
         PanelCheck(a,"專案工作區",()=>a.Projects(a.w),d=>{
             var body=ChildrenOf<TextBox>(d).Single(x=>x.IsReadOnly).Text;
-            Check(body.Contains("/work/rtl")&&body.Contains("feature/timing")&&body.Contains("19091"),"project restore preview");
+            Check(body.Contains("/work/rtl")&&body.Contains("19091"),"project restore preview");
             Screen(d,"projects");return true;
         });
         Check(DetectedLinks("http://localhost:8080/abc https://127.0.0.1:5173\nhttp://localhost:8080/abc http://localhost:1234@evil.com").Count()==2,"only exact loopback services");
@@ -271,13 +246,11 @@ namespace Workstation {
             Check(LocalPort(used)!=used,"suggest alternate local port when occupied");}finally{port.Stop();}
     }
     static void FeatureChecks(Workspace a,Session first,Session second){
-        var git=Query(first,first.Epoch,Sftp.GitDiff,"/work/rtl");Until(()=>git.IsCompleted,"Git change counts");
-        Check(ChangeCounts(ReadChanges(git.GetAwaiter().GetResult()))=="3 個檔案    +3   −1","workspace summary counts distinct paths and hunk lines");
         bool clicked=false;
         PanelCheck(a,"遠端環境健康檢查",()=>a.Health(first),d=>{
             if(!clicked){clicked=true;Click(d,"開始檢查");return false;}
-            if(!ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("git")&&x.Text.Contains("可用")))return false;
-            Check(ChildrenOf<TextBlock>(d).Count(x=>x.Text.Contains("·    可用"))==2,"Python and Git versions only");
+            if(!ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("python3")&&x.Text.Contains("可用")))return false;
+            Check(ChildrenOf<TextBlock>(d).Count(x=>x.Text.Contains("·    可用"))==1,"Python only");
             Screen(d,"health");return true;
         });
         muted=true;inbox.Clear();
@@ -313,31 +286,6 @@ namespace Workstation {
         Check(blocked,"reject network drag source");
         StudioChecks(a,first);
         ContinuityChecks(a,first,second);
-    }
-    static void GitChecks(Workspace a,Session first){
-        bool rejected=false;
-        try{ReadChanges(Encoding.UTF8.GetBytes("{\"root\":\"/work\",\"files\":[{\"kind\":\"A\",\"area\":\"work\",\"name\":\"../secret\"}]}"));}catch(InvalidDataException){rejected=true;}
-        Check(rejected,"reject parent paths in change records");
-        var tricky=Query(first,first.Epoch,Sftp.GitDiff,"/work/rtl '$(no)");
-        Until(()=>tricky.IsCompleted,"read diff with quoted argument");Check(ReadChanges(tricky.GetAwaiter().GetResult()).files.Length==3,"special characters remain path data");
-        int phase=0;
-        PanelCheck(a,"Git Diff",()=>a.Changes(a.w,first,"/work/rtl"),d=>{
-            var list=ChildrenOf<ListBox>(d).Single();
-            if(phase++==0){
-                Check(list.Items.Count==0,"diff waits for explicit request");
-                Click(d,"讀取變更");return false;
-            }
-            if(list.Items.Count!=3)return false;
-            var f=(ChangedPath)((ListBoxItem)list.SelectedItem).Tag;
-            Check(f.name=="src/core.sv"&&f.Stats.Contains("+2")&&f.Stats.Contains("−1"),"unified patch counts exclude headers");
-            Check(ChildrenOf<RichTextBox>(d).Single().IsReadOnly,"diff is read-only");
-            Screen(d,"changes");
-            list.SelectedIndex=1;
-            Check(((ChangedPath)((ListBoxItem)list.SelectedItem).Tag).Area=="已暫存","staged file");
-            list.SelectedIndex=2;
-            Check(((ChangedPath)((ListBoxItem)list.SelectedItem).Tag).Area=="未追蹤","untracked file");
-            return true;
-        });
     }
  }
 }

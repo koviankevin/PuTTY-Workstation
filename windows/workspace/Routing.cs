@@ -53,8 +53,8 @@ namespace Workstation {
             foreach(string item in spec.Split(';')){
                 int cmd,chord;
                 var parts=item.Split('=');
-                // Ignore retired action 65 in previously saved key maps.
-                if(parts.Length==2&&parts[0]=="65")continue;
+                // Ignore retired actions in previously saved key maps.
+                if(parts.Length==2&&(parts[0]=="65"||parts[0]=="71"))continue;
                 if(parts.Length!=2||!Int32.TryParse(parts[0],out cmd)||!result.ContainsKey(cmd)||
                     !Int32.TryParse(parts[1],out chord)||!LegalKey(chord))throw new IOException("按鍵設定無效。");
                 result[cmd]=chord;
@@ -65,7 +65,7 @@ namespace Workstation {
     }
     internal static string CurrentMap(string map){
         Chords(map);
-        return String.Join(";",(map??"").Split(';').Where(p=>!p.StartsWith("65=",StringComparison.Ordinal)));
+        return String.Join(";",(map??"").Split(';').Where(p=>!p.StartsWith("65=",StringComparison.Ordinal)&&!p.StartsWith("71=",StringComparison.Ordinal)));
     }
     internal static bool CustomF12(Site site){return Chords(site.KeyMap).ContainsValue(768+123);}
     static bool LegalKey(int chord){
@@ -115,7 +115,7 @@ namespace Workstation {
         refresh();
         style.SelectionChanged+=delegate{
             map=Chords(style.SelectedIndex==0?(global||String.IsNullOrEmpty(site.KeyMap)?options.KeyMap:site.KeyMap):"");
-            string keys=style.SelectedIndex==2?"PFEGBJ":"";
+            string keys=style.SelectedIndex==2?"PFEBJ":"";
             for(int i=0;i<keys.Length;i++)map[keys[i]]=116+i;
             refresh();
         };

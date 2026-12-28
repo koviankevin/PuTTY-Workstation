@@ -10,17 +10,17 @@ using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace Workstation {
 #pragma warning disable 0649
  [DataContract] internal sealed class StudioRow {
-    [DataMember] public string text,detail,key,path,branch,tool,title,error,pane;
+    [DataMember] public string text,detail,key,path,error;
     [DataMember] public int version;
-    [DataMember] public long stamp,tokens,remaining;
-    [DataMember] public bool limited;
-    [DataMember] public StudioRow[] entries;
+    [DataMember] public long stamp;
  }
 #pragma warning restore 0649
  internal partial class Workspace {
@@ -31,13 +31,8 @@ namespace Workstation {
     static string StudioError(string error){
         switch(error){
           case "conflict":return "遠端原檔已變更。保留本機編輯，請重新載入比對。";
-          case "stale":return "分支、提交或路徑已變更，請重新整理。";
-          case "dirty":return "請先整理未提交或未追蹤檔案。合併與清理也會檢查忽略檔。";
           case "large":return "超過安全處理容量，請在終端操作。";
-          case "exists":return "請選擇尚未使用的新目錄，父目錄必須存在。";
-          case "branch":return "分支名稱無效，請用英數字、點、連字號、底線和斜線。";
-          case "git":return "Git 拒絕操作。請核對路徑、分支、提交、合併關係及權限。";
-          case "filters":return "偵測到 Git 內容過濾器，請使用終端操作。";
+          case "exists":return "遠端已有同名檔案。";
           case "binary":case "mixed":return "僅支援 UTF-8 文字及一致的換行格式。";
           case "unsupported":return "只可編輯自己擁有的可寫一般檔案，不含硬連結、特殊權限或延伸屬性。";
           default:return "未能確認結果，請先核對遠端狀態、工具版本、路徑及權限。";
@@ -59,12 +54,9 @@ namespace Workstation {
             var answer=ReadReport<StudioRow>(bytes);
             if(answer==null||answer.error!=null||answer.version!=1)
                 throw new IOException(StudioError(answer==null?null:answer.error));
-            if(answer.entries!=null&&(answer.entries.Length>400||answer.entries.Any(x=>x==null||!FilePick.Absolute(x.path)||
-                Regex.IsMatch((x.title??"")+(x.branch??""),@"[\p{Cc}\p{Cf}]"))))throw new InvalidDataException();
             return answer;
         }finally{t.Files.Busy=false;}
     }
-    static string Brief(string value){return String.IsNullOrEmpty(value)?"—":value.Substring(0,Math.Min(10,value.Length));}
     static bool ObjectId(string value){return Regex.IsMatch(value??"",@"\A[0-9a-f]{40,64}\z");}
     static ListBox StudioList(){
         var list=new ListBox{Background=ColorOf("#0F1722"),Foreground=ColorOf("#DCE7F7"),BorderThickness=new Thickness(0),
@@ -87,82 +79,20 @@ namespace Workstation {
         if(save)foot.Children.Add(Link("確認寫回遠端",()=>d.DialogResult=true,true));
         return d.ShowDialog()==true&&!locked;
     }
-    async void Trees(Session t){
-        if(!await PreparePane(t))return;
-        int epoch=t.Epoch;
-        if(!Live(t,epoch))return;
-        var d=Sheet("Git 工作台",900,646);var root=Body(d);var foot=Footer(root);
-        var page=Page("Git 工作台",t.Target.Endpoint+"    ·    請僅在信任的儲存庫讀取及操作。");
-        DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
-        var dir=Input(page,"主工作目錄",ProjectRoot(t),4096);
-        var inputs=new Grid();
-        inputs.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star)});
-        inputs.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
-        var a=new StackPanel{Margin=new Thickness(0,0,12,0)};var b=new StackPanel();Grid.SetColumn(b,1);inputs.Children.Add(a);inputs.Children.Add(b);
-        var branch=Input(a,"新分支","",120);var dest=Input(b,"新 worktree 的絕對路徑","",4096);
-        page.Children.Add(inputs);
-        var tools=new WrapPanel{Margin=new Thickness(0,10,0,6)};page.Children.Add(tools);
-        var note=Info("先按「列出工作目錄」，再選取要比較或接手的分支。");DockPanel.SetDock(note,Dock.Bottom);root.Children.Add(note);
-        var list=StudioList();root.Children.Add(list);
-        StudioRow data=null;bool busy=false;
-        Func<StudioRow> selected=()=>list.SelectedItem==null?null:(StudioRow)((ListBoxItem)list.SelectedItem).Tag;
-        Action<bool> wait=value=>{busy=value;page.IsEnabled=foot.IsEnabled=list.IsEnabled=!value;};
-        d.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(busy&&!locked)e.Cancel=true;};
-        dir.TextChanged+=delegate{data=null;list.Items.Clear();};
-        Func<Task> refresh=async delegate{
-            var result=await Studio(t,epoch,"trees",dir.Text);
-            if(!FilePick.Absolute(result.path)||!ObjectId(result.key)||result.entries==null||
-                result.entries.Any(x=>!ObjectId(x.key)))throw new InvalidDataException();
-            list.Items.Clear();data=result;
-            foreach(var v in data.entries)list.Items.Add(StudioItem(v,(v.path==data.path?"●  ":"")+
-                (String.IsNullOrEmpty(v.branch)?"未附加分支":v.branch)+"     "+Brief(v.key)+(v.title=="locked"?"    已鎖定":""),v.path,v.path==data.path));
-            if(list.Items.Count>0)list.SelectedIndex=0;
-            note.Text="目前分支    "+data.branch+"    ·    "+data.path+"    ·    "+list.Items.Count+" 個工作目錄";
-        };
-        Action<string> run=async op=>{
-            if(busy||!Live(t,epoch))return;
-            var item=selected();
-            if(op!="trees"&&data==null){note.Text="請先列出工作目錄。";return;}
-            if(op!="create"&&op!="trees"&&item==null){note.Text="請先選擇分支。";return;}
-            if(op=="diff"){Changes(d,t,item.path);return;}
-            if(op=="review"){GitReview(d,t,item);return;}
-            if(op=="pin"||op=="sftp"){
-                t.ProjectDirectory=item.path;t.ProjectBranch=item.branch;
-                note.Text="已記住 "+item.branch+"    ·    "+item.path+"，可另存專案工作區。";
-                if(op=="sftp"&&active==t){d.Close();OpenDirectory(t,item.path);}return;
-            }
-            wait(true);
-            try{
-                if(op!="trees"){
-                    bool add=op=="create";
-                    string path=add?dest.Text.Trim():item.path,label=add?branch.Text.Trim():item.branch;
-                    if(!FilePick.Absolute(path)||String.IsNullOrEmpty(label)||path==data.path)throw new IOException("請選擇另一工作目錄及有效分支。");
-                    string question=op=="merge"?"只用快轉方式將所選提交合併到 "+data.branch+"？":
-                        op=="remove"?"移除已合併且乾淨的工作目錄？分支會保留。請先停止使用此目錄的工作。":
-                        "從 "+data.branch+" 新建分支和工作目錄？現有未提交的變更不會複製。";
-                    if(op!="compare"&&!Confirm(d,"Git 工作台",t.Target.Endpoint+"\n"+question+"\n\n"+data.path+"    "+Brief(data.key)+
-                        "\n"+label+"    "+(add?"":Brief(item.key))+"\n"+path))return;
-                    var answer=await Studio(t,epoch,op,data.path,data.key,data.branch,path,label,add?"":item.key);
-                    if(op=="compare"){
-                        ReviewPatch(d,"比較提交",data.branch+" → "+label+"    ·    不含未提交變更"+(answer.limited?"    ·    部分內容":""),
-                            String.IsNullOrEmpty(answer.text)?"提交內容相同":answer.text,false);return;
-                    }
-                    await refresh();
-                    if(add){list.SelectedItem=list.Items.Cast<ListBoxItem>().FirstOrDefault(x=>((StudioRow)x.Tag).path==path);branch.Clear();dest.Clear();}
-                    note.Text="已完成    ·    "+note.Text;
-                }else await refresh();
-            }catch(Exception ex){note.Text=ex.Message;}finally{wait(false);}
-        };
-        foreach(var pair in new[]{"trees|列出工作目錄","create|新增 worktree","diff|Git Diff","review|審查與復原","compare|比較提交","sftp|SFTP","pin|記住分支"}){
-            var parts=pair.Split('|');tools.Children.Add(PeekAction(parts[1],()=>run(parts[0])));
+    static void PaintPatch(RichTextBox pane,string patch){
+        var doc=new FlowDocument{FontFamily=new FontFamily("Consolas"),FontSize=14,
+            Foreground=ColorOf("#D6E2F4"),PagePadding=new Thickness(10),LineHeight=20};
+        var paragraph=new Paragraph{Margin=new Thickness(0)};doc.Blocks.Add(paragraph);
+        int count=0;
+        foreach(string line in CleanText(patch).Replace("\r","").Split('\n')){
+            if(++count>3000){paragraph.Inlines.Add(new Run("… 顯示前 3,000 行"));break;}
+            string color=line.StartsWith("@@")?"#80B8FF":line.StartsWith("+")?"#78E6B5":
+                line.StartsWith("-")?"#FFA19A":line.StartsWith("diff ")||line.StartsWith("index ")?"#9CACBF":null;
+            var run=new Run((line.Length>1600?line.Substring(0,1600)+"…":line)+"\n");
+            if(color!=null)run.Foreground=ColorOf(color);
+            paragraph.Inlines.Add(run);
         }
-        foot.Children.Add(PeekAction("移除工作目錄",()=>run("remove")));
-        foot.Children.Add(PeekAction("快轉合併",()=>run("merge")));
-        foot.Children.Add(PeekAction("關閉",()=>d.Close()));d.ShowDialog();
-    }
-    void OpenDirectory(Session t,string path){
-        if(t!=active||t.Files.Busy||!Live(t,t.Epoch))return;
-        t.Files.Open=true;t.Files.Loaded=false;BrowseTo(t,path);
+        pane.Document=doc;pane.ScrollToHome();
     }
  }
 }

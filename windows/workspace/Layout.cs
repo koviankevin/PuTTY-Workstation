@@ -344,7 +344,6 @@ namespace Workstation {
                     var tab=new Session(site);v.tabs.Add(tab);
                     if(plans!=null){
                         var plan=plans.Dequeue();tab.Files.Directory=plan.Directory;
-                        tab.ProjectBranch=plan.Branch;tab.ProjectDirectory=plan.Root;
                         if(forward&&plan.Rules.Count>0)tab.PendingPlan=plan;
                     }
                 }

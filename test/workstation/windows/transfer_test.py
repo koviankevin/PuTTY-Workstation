@@ -9,7 +9,7 @@ fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().r
 class Fixture(p.ServerInterface):
     def __init__(self,mode='ok',listener=None):
         self.mode=mode
-        self.pane_queries=0;self.pane_answers=[];self.tree_roots=[];self.preview_answers=[]
+        self.pane_queries=0;self.preview_answers=[]
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event();self.greeting=threading.Event()
         self.sock=socket.socket() if listener is None else listener.dup()
@@ -62,7 +62,7 @@ class Fixture(p.ServerInterface):
             self.queries.append(command)
             def health():
                 time.sleep(.06)
-                c.sendall(b"PW1\npython3|ok|Python 3.12.3\ngit|ok|git version 2.43.0\n")
+                c.sendall(b"PW1\npython3|ok|Python 3.12.3\n")
                 c.send_exit_status(0);c.shutdown_write();c.close()
             threading.Thread(target=health,daemon=True).start()
             return True
@@ -79,18 +79,17 @@ class Fixture(p.ServerInterface):
                     answer=self.preview_answers.pop(0)
                 else:
                     self.pane_queries+=1
-                    assert len(parts)==4 and self.pane_answers
-                    answer=b'PW-PANE-1 '+self.pane_answers.pop(0)
+                    raise AssertionError('unexpected background pane command')
                 def pane():
                     time.sleep(.06)
                     c.sendall(answer+b'\n')
                     c.send_exit_status(0);c.shutdown_write();c.close()
                 threading.Thread(target=pane,daemon=True).start()
                 return True
-            name='ws-studio.py' if script.startswith('# ws-studio-v1') else 'ws-diff.py'
+            name='ws-studio.py'
             src=ROOT/'ssh'/name
             if not src.exists():src=ROOT/'source'/'ssh'/name
-            if name=='ws-studio.py' and parts[4:]==['studio']:
+            if script.startswith('# ws-studio-v1') and parts[4:]==['studio']:
                 expected=src.read_text(encoding='utf-8')
                 assert script.rstrip()==expected.rstrip()
                 self.queries.append(command)
@@ -103,13 +102,7 @@ class Fixture(p.ServerInterface):
                         line+=part
                     op,*args=json.loads(line)
                     data={}
-                    if op=='trees':
-                        self.tree_roots.append(args[0])
-                        data=dict(path='/work/rtl',branch='main',key='a'*40,entries=[
-                            dict(path='/work/rtl',branch='main',key='a'*40),
-                            dict(path='/work/timing',branch='feature/timing',key='b'*40),
-                            dict(path='/work/review',branch='review/core',key='c'*40)])
-                    elif op in ('stage','publish'):
+                    if op in ('stage','publish'):
                         dest=args[0]
                         name=(dest.rsplit('/',1)[0]+'/'+args[1]) if len(args)>1 else dest
                         if op=='publish':
@@ -122,10 +115,6 @@ class Fixture(p.ServerInterface):
                             data=dict(path=dest,stamp=len(raw),key=hashlib.sha256(raw).hexdigest(),detail="f"*64)
                         else:
                             data=dict(path=dest,stamp=0)
-                    elif op=='review':
-                        data=dict(key='b'*40,entries=[dict(path=args[0]+'/src/core.sv',title='src/core.sv')])
-                    elif op in ('search','search-git'):
-                        data=dict(entries=[dict(path='/work/rtl/src/core.sv',title='assign enable = 1;',stamp=12,key='f'*40)])
                     elif op=='open':
                         data=dict(path="/work/core.sv",text=base64.b64encode(b'module core(input clk);\n  reg valid;\n  always @(posedge clk) begin\n    valid <= 1;\n  end\nendmodule\n').decode(),key="a"*64)
                     elif op=='preview':
@@ -138,20 +127,7 @@ class Fixture(p.ServerInterface):
                     c.sendall(json.dumps(dict(data,version=1)).encode());c.send_exit_status(0);c.shutdown_write();c.close()
                 threading.Thread(target=studio,daemon=True).start()
                 return True
-            assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
-            self.queries.append(command)
-            if name=="ws-diff.py":
-                assert len(parts)==5 and base64.b64decode(parts[4],validate=True) in (b"/work/rtl '$(no)", b"/work/rtl")
-                data=dict(root='/work/rtl',branch='feature/timing',head='4b01e29',files=[
-                    dict(kind='M',area='work',name='src/core.sv',
-                         patch="diff --git a/src/core.sv b/src/core.sv\n--- a/src/core.sv\n+++ b/src/core.sv\n@@ -17,6 +17,7 @@ module core\n     always_ff @(posedge clk) begin\n-        valid <= request;\n+        valid <= request && ready;\n+        pending <= request && !ready;\n     end\n endmodule\n"),
-                    dict(kind='A',area='staged',name='test/check.sv',patch='@@ -0,0 +1 @@\n+module check;\n'),
-                    dict(kind='?',area='new',name='notes.txt',patch='')])
-            def reply():
-                time.sleep(.06)
-                c.sendall(json.dumps(data).encode());c.send_exit_status(0);c.shutdown_write();c.close()
-            threading.Thread(target=reply,daemon=True).start()
-            return True
+            raise AssertionError("unexpected remote command")
         if command.startswith(b'export LC_ALL=C;'):
             self.queries.append(command)
             def answer():
@@ -207,6 +183,8 @@ class Store(p.SFTPServerInterface):
             a=p.SFTPAttributes();a.filename=name;a.st_mode=mode;a.st_size=size
             a.st_uid=500;a.st_gid=500;a.st_atime=a.st_mtime=1660000000
             a.attr={'info':'qa'};values.append(a)
+        if path=='/large':
+            for i in range(4500):entry('file%04d.txt'%i,0o100644,i)
         if path=='/work/測試':entry('model_test.tflite',0o100600,8)
         if path=='.':
             entry('reports',0o40755,0)

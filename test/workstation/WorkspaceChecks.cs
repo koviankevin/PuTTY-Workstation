@@ -466,6 +466,14 @@ namespace Workstation {
         var collision=new Site{Name=created.Name,Host="127.0.0.2",Port=22,User="different"};
         bool blocked=false;try{CreateProfile(collision);}catch(IOException){blocked=true;}
         Check(blocked&&NativeSite(created).Endpoint==created.Endpoint,"same name cannot overwrite native session");
+        a.Edit(NativeSite(created));
+        Check(a.Btn("Delete").Visibility==Visibility.Visible&&(string)a.Btn("Delete").Content=="刪除 PuTTY 站台",
+              "native-only site has a delete action");
+        a.DeleteSite();
+        Check(NativeSite(created).Endpoint==created.Endpoint,"declining deletion preserves native profile");
+        a.DeleteSite();
+        bool gone=false;try{NativeSite(created);}catch(IOException){gone=true;}
+        Check(gone&&a.editing==null&&!a.draft.Linked,"confirmed native-only removal clears editor");
         a.Edit(null);
         a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";a.Field("Port").Text=args[2];
         a.OpenConfigured();
@@ -543,8 +551,10 @@ namespace Workstation {
         File.WriteAllText("edit",a.configuring.Id.ToString());
         Until(()=>a.configuring==null,"dismiss saved profile editor");
         Check(a.tabs.Count==1,"cancel editor keeps live connection");
-        File.WriteAllText("remove","ready");
-        Until(()=>File.Exists("removed"),"test profile deleted externally");
+        a.Edit(db.All.Single());
+        Check(a.draft.Profile==id,"delete target is the fixture only");
+        a.DeleteSite();
+        Check(db.All.Count==0&&!SiteList().Any(x=>x.Profile==id),"native profile and linked preferences removed");
         bool missing=false;try{ResolveLayouts(Saved(),false);}catch(IOException){missing=true;}
         Check(missing&&a.tabs.Count==1&&Phase(last)==7,"no fallback for missing profile, running connection unaffected");
         a.CloseEngine(last);Until(()=>a.tabs.Count==0,"close restored session");
@@ -623,6 +633,14 @@ namespace Workstation {
             Check(!a.Get<System.Windows.Controls.Border>("HeaderBar").IsVisible&&!a.Get<System.Windows.Controls.Border>("FooterBar").IsVisible&&
                   Math.Abs(a.pane.ActualHeight-((FrameworkElement)a.w.Content).ActualHeight)<1,"terminal uses full client height");
             CheckDockedFrame(first,"first connection");
+            first.Files.Busy=true;
+            a.ToggleFiles(true);
+            Check(first.Files.Open&&!first.Files.Loaded,"SFTP requested while another operation owns the channel");
+            first.Files.Busy=false;
+            Pump(1200);
+            Check(first.Files.Loaded&&!first.Files.Busy&&a.Entries.IsEnabled&&a.Entries.Items.Count>=3&&
+                first.Files.Entries.Any(x=>x.Name=="readme.txt"),"pending SFTP lists home after channel becomes idle");
+            a.ToggleFiles(false);first.Files.Loaded=false;
             if(pictures)Snapshot(a,"terminal");
             Check(Phase(first)==7,"native SSH session stage");
             DialogCheck(a,()=>a.ConnectionInfo(first),"phase");
@@ -631,8 +649,8 @@ namespace Workstation {
             Stroke(first,37,0x14b,false,true);
             Stroke(first,'P',25,true,true);
             Until(()=>a.popup!=null&&a.popup.IsOpen,"native Ctrl+Shift+P opens management");
-            Check(!a.popup.Items.OfType<MenuItem>().Any(x=>System.Text.RegularExpressions.Regex.IsMatch(x.Header.ToString(),"AI 工作|tmux|Herdr|待處理工作")),"no retired management commands");
-            Check(a.popup.Items.Count==6,"minimal six-item menu");
+            Check(!a.popup.Items.OfType<MenuItem>().Any(x=>System.Text.RegularExpressions.Regex.IsMatch(x.Header.ToString(),"AI 工作|tmux|Herdr|待處理工作|Git")),"no retired management commands");
+            Check(a.popup.Items.Count==5,"minimal five-item menu");
             if(pictures)Snapshot(a,"menu");
             var views=(MenuItem)a.popup.Items[1];
             views.IsSubmenuOpen=true;Pump(180);
@@ -672,7 +690,7 @@ namespace Workstation {
             Workspace b=windows.Last();
             Check(a!=b&&b.active==second&&a.active==first&&second.Docked&&Terminal.Owns(second),"detach without new process");
             Stroke(second,'C',46);
-            GitChecks(a,first);
+            Stroke(first,'G',34,true,true);
             FeatureChecks(a,first,second);
             HubChecks(a,first,second);
             b.Remember(false);var dual=Saved();
@@ -781,8 +799,8 @@ namespace Workstation {
                   "local restore reads changed sites by stable identity with paste capped");
             var captured=ReadProjects().Single();
             a.ApplyLayouts(layout,new Queue<SessionPlan>(captured.Plans),false);
-            Check(a.tabs[0].ProjectBranch=="feature/timing"&&a.tabs[0].Files.Directory=="/work/rtl"&&a.tabs[0].PendingPlan==null,
-                  "project restores Git and SFTP paths with forwarding opt-out");
+            Check(a.tabs[0].Files.Directory=="/work/rtl"&&a.tabs[0].PendingPlan==null,
+                  "project restores SFTP path with forwarding opt-out");
             first=a.tabs[0];second=a.tabs[1];
             File.WriteAllText("pid3",first.Engine.Id.ToString());File.WriteAllText("pid4",second.Engine.Id.ToString());
             Until(()=>first.Docked&&second.Docked&&File.Exists("ready3")&&File.Exists("ready4"),"reconnect restored tabs");

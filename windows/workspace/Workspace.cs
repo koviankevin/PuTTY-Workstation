@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.13.1.0")]
+[assembly:AssemblyVersion("1.14.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -129,8 +129,8 @@ namespace Workstation {
         bool saved=editing!=null;
         Text("Heading").Text=saved?editing.Name:"新增連線";
         Btn("Save").Content=saved?"更新站台":"儲存站台";
-        Btn("Delete").Visibility=Vis(saved);
-        Btn("Delete").Content=draft.Linked?"清除偏好":"刪除站台";
+        Btn("Delete").Visibility=Vis(saved||draft.Linked);
+        Btn("Delete").Content=draft.Linked?"刪除 PuTTY 站台":"刪除站台";
         Btn("AsNew").Visibility=Vis(saved&&!draft.Linked);
         foreach(string field in new[]{"Host","Port","User"}){
             Field(field).IsReadOnly=draft.Linked;
@@ -182,7 +182,8 @@ namespace Workstation {
         }catch(Exception e){Note(e.Message);}
     }
     void DeleteSite(){
-        if(editing==null||!Ask(editing.Linked?"清除「"+editing.Name+"」的工作台偏好？PuTTY 原生站台會保留。":"刪除本機站台「"+editing.Name+"」？已開啟的連線會保留。"))return;
+        if(draft.Linked){DeleteNative(draft);return;}
+        if(editing==null||!Ask("刪除本機站台「"+editing.Name+"」？已開啟的連線會保留。"))return;
         try{db.Update(editing,null);Edit(null);foreach(var v in windows)v.RefreshSites();}
         catch(Exception e){Note(e.Message);}
     }
@@ -356,7 +357,7 @@ namespace Workstation {
         foreach(var t in tabs.ToArray()){
             bool exited=t.Engine.HasExited;
             if(!exited&&!closing&&t.Replaces!=null&&t.Docked&&Phase(t)==7)CompleteReconnect(t);
-            if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);ContextTick(t);PaneTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
+            if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);LoadPendingDirectory(t);ContextTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
             if(exited){
                 SaveClosed(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
@@ -377,7 +378,6 @@ namespace Workstation {
         if(key==127){if(active!=null)SwitchInput(active,true);return;}
         if(active!=null&&(active.RemotePriority||Reserved(active.Target,key)))return;
         if(active!=null&&!active.Target.PassStudio){
-            if(key=='G'){Trees(active);return;}
             if(key=='E'){ToggleFiles(!active.Files.Open);return;}
         }
         if(key==32){QuickJump();return;}

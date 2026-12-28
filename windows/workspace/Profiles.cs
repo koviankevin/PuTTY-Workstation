@@ -130,6 +130,44 @@ namespace Workstation {
         var linked=new HashSet<string>(db.All.Where(x=>x.Linked).Select(x=>x.Profile),SameId);
         return db.All.Concat(nativeSites.Where(x=>!linked.Contains(x.Profile)));
     }
+    void FinishProfileChange(string id){
+        RefreshProfiles();
+        foreach(var v in windows){
+            if(v.active==null&&v.draft!=null&&SameId.Equals(v.draft.Profile,id))v.Edit(null);
+            else v.RefreshSites();
+        }
+    }
+    void ForgetPreferences(Site target){
+        var stored=StoredSite(target);
+        if(stored==null||!Ask("清除「"+stored.Name+"」的工作台偏好？PuTTY 原生站台會保留。"))return;
+        try{db.Update(stored,null);FinishProfileChange(target.Profile);}
+        catch(Exception e){Warn(e.Message);}
+    }
+    void DeleteNative(Site target){
+        try{
+            var site=target.Copy();
+            string id=site.Profile,title=ProfileName(id);
+            if(!SameDestination(site,NativeSite(site)))throw new IOException("站台已變更，請重新選取並確認主機。");
+            if(!Ask("刪除 PuTTY 站台「"+title+"」？\n"+site.Endpoint+
+                "\n\n會從 PuTTY 和工作台移除這個站台及其偏好，無法復原。已開啟的連線會保留。"))return;
+            if(locked||closing)return;
+            using(var root=Registry.CurrentUser.OpenSubKey(ProfileRoot,true)){
+                if(!SameDestination(site,ReadProfile(root,id,null)))
+                    throw new IOException("站台已變更，已取消刪除。");
+                var stored=StoredSite(site);
+                if(stored!=null)db.Update(stored,null);
+                try{
+                    // A PuTTY session is a single key. Never remove a subtree.
+                    root.DeleteSubKey(id,true);
+                }catch{
+                    if(stored!=null)db.Update(null,stored);
+                    throw;
+                }
+            }
+            nativeSites.RemoveAll(x=>SameId.Equals(x.Profile,id));
+            FinishProfileChange(id);
+        }catch(Exception e){Warn(e.Message);}
+    }
     static Site NativeSite(Site s){
         using(var k=Registry.CurrentUser.OpenSubKey(ProfileRoot))return ReadProfile(k,s.Profile,s);
     }

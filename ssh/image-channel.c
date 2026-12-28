@@ -172,7 +172,7 @@ void file_channel_resume(void *stream, ptrlen block, bool cancel)
 static bool names(WorkspaceTransfer *u, BinarySource *src)
 {
     uint32_t count = get_uint32(src);
-    if (!count || count > 4096 - u->entries) {
+    if (!count || count > WS_DIRECTORY_ENTRIES - u->entries) {
         u->error = WS_LIMIT;
         return false;
     }
@@ -200,8 +200,12 @@ static bool names(WorkspaceTransfer *u, BinarySource *src)
                 get_string(src);
             }
         }
-        if (get_err(src) || u->payload->len + name.len + 16 > WS_DIRECTORY_BYTES)
+        if (get_err(src))
             return false;
+        if (u->payload->len + name.len + 16 > WS_DIRECTORY_BYTES) {
+            u->error = WS_LIMIT;
+            return false;
+        }
         put_stringpl(u->payload, name);
         put_uint32(u->payload, mode);
         put_uint64(u->payload, size);
@@ -374,17 +378,13 @@ static void start_query(WorkspaceTransfer *u)
         sshfwd_start_command(u->sc, true, health);
         return;
     }
-    static const char diff[] =
-#include "ws-diff.inc"
-        ;
     static const char studio[] =
 #include "ws-studio.inc"
         ;
     static const char pane[] =
 #include "ws-pane.inc"
         ;
-    const char *script = (u->op == WS_PANE || u->op == WS_LOCATE) ? pane :
-        u->op == WS_STUDIO ? studio : diff;
+    const char *script = u->op == WS_LOCATE ? pane : studio;
     strbuf *cmd = strbuf_new();
     put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
     for (; *script; script++) {
@@ -398,10 +398,6 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" studio"));
     else if (u->op == WS_LOCATE)
         put_datapl(cmd, PTRLEN_LITERAL(" preview"));
-    else if (u->op == WS_GIT_DIFF) {
-        put_byte(cmd, ' ');
-        base64_encode_bs(BinarySink_UPCAST(cmd), ptrlen_from_asciz(u->remote), 0);
-    }
     sshfwd_start_command(u->sc, true, cmd->s);
     strbuf_free(cmd);
 }

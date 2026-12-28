@@ -94,9 +94,9 @@ namespace Workstation {
             if(hit.Name==""||!Live(t,epoch)||active!=t)return;
             if(!w.IsEnabled)return;
             int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
-            int revision=t.Pane.Revision;
+            int revision=t.DirectoryRevision;
             string dir=hit.Scrolled?null:await PreviewRoot(t,epoch,clean,hit.Hint);
-            if(!Live(t,epoch)||active!=t||!w.IsEnabled||t.Pane.Revision!=revision)return;
+            if(!Live(t,epoch)||active!=t||!w.IsEnabled||t.DirectoryRevision!=revision)return;
             if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(clean.StartsWith("/")||
                (FilePick.Absolute(dir)&&!clean.StartsWith("~/")))){
                 var path=RemotePath(dir,clean);

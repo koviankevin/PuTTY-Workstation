@@ -128,8 +128,17 @@ def confirm():
     text=' '.join(txt(x) for x in enum(popup))
     assert name in text and 'fixture@127.0.0.1' in text,text[:130]
     ok(api(U,'PostMessageW',I,H,D,L,L)(popup,0x111,6,0))
+def deletion(suffix,yes):
+    popup=wait(lambda:next((h for h in app.windows() if cls(h)=='#32770' and txt(h)=='PuTTY Workstation'
+        and '刪除' in ' '.join(txt(x) for x in enum(h))),None),14,'delete confirmation')
+    body=' '.join(txt(x) for x in enum(popup))
+    assert name+suffix in body and 'fixture@127.0.0.1' in body and 'PuTTY' in body
+    ok(api(U,'PostMessageW',I,H,D,L,L)(popup,0x111,6 if yes else 7,0))
+    wait(lambda:popup not in app.windows(),5,'delete confirmation closed')
 try:
     with App(exe,'113',str(first.port)) as app:
+        deletion('-new',False)
+        deletion('-new',True)
         pid0=int(signal('config'))
         h,edits=dialog(pid0)
         put(edits[2],name)
@@ -169,9 +178,7 @@ try:
         h,edits=dialog(int(signal('edit')))
         assert txt(edits[2])==name
         click(button(h,'Cancel'))
-        signal('remove')
-        reg.DeleteKey(reg.HKEY_CURRENT_USER,path)
-        (run/'removed').write_text('yes')
+        deletion('',True)
         wait(app.done,8,'profile test shutdown')
         assert all(b'QA_PRIVATE_MARKER' not in f.read_bytes() for f in run.rglob('*.xml'))
         assert (run/'results.txt').read_text().strip().endswith('DONE')

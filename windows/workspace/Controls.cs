@@ -92,7 +92,7 @@ namespace Workstation {
         if(s.Group!="")summary.Add(s.Group);
         if(s.KeyFile!="")summary.Add("PPK");
         if(!String.IsNullOrEmpty(s.Via))summary.Add("經 "+s.Via);
-        if(s.Follow||s.PaneMode==1||s.PaneMode==2)summary.Add("跟隨目錄");
+        if(s.Follow)summary.Add("跟隨目錄");
         if(s.Retry)summary.Add("自動重連");
         if(s.Paste>0&&(s.Preview||s.Expire!=0||s.ImageDir!="/tmp"))summary.Add("預覽貼圖");
         else if(s.Paste==2)summary.Add("自動貼圖");
@@ -107,9 +107,8 @@ namespace Workstation {
         var hosts=new[]{"直接連線"}.Concat(db.All.Where(x=>x!=editing&&!x.Linked).Select(x=>x.Name)).ToArray();
         if(s.Linked)connection.Children.Add(Link("完整 PuTTY 設定…",delegate{d.Close();OpenProfile(draft);}));
         var via=Choice(connection,"SSH 跳板站台  ·  可串接四層",hosts,s.Via==""?0:Array.IndexOf(hosts,s.Via));
-        var follow=Choice(connection,"工作目錄",new[]{"沿用站台與 SFTP 目錄","Shell · OSC 7","tmux · 自動跟隨目前窗格","tmux · 手動同步","固定在 SFTP 目錄"},
-            s.PaneMode>0?s.PaneMode+1:s.Follow?1:0);
-        connection.Children.Add(Info("tmux 使用這條 SSH 查詢目前窗格。需 Linux、OpenSSH、Python 3 與預設 tmux socket。"));
+        var follow=Choice(connection,"工作目錄",new[]{"SFTP 登入家目錄","Shell · OSC 7","固定在 SFTP 目錄"},
+            s.PaneMode==3?2:s.Follow?1:0);
         var hover=Flag(connection,"Ctrl 懸停預覽  ·  允許讀取目前遠端目錄的檔案",s.Hover);
         var key=Input(connection,"PuTTY 私鑰  ·  可留空",s.KeyFile,1000);
         var pickKey=Link("選擇 .ppk",delegate{
@@ -144,7 +143,7 @@ namespace Workstation {
         var snippets=Input(keys,"常用指令  ·  最多六行",s.Snippets,12000);
         snippets.Height=164;snippets.AcceptsReturn=true;snippets.FontFamily=new FontFamily("Consolas");snippets.TextWrapping=TextWrapping.NoWrap;
         var space=Flag(keys,"將 Ctrl + Shift + Space 留給遠端程式",s.PassSpace);
-        var studioKeys=Flag(keys,"將 Ctrl + Shift + G / E 留給遠端",s.PassStudio);
+        var studioKeys=Flag(keys,"將 Ctrl + Shift + E 留給遠端",s.PassStudio);
         keys.Children.Add(Link("逐項設定快捷鍵…",delegate{
             s.PassStudio=studioKeys.IsChecked==true;s.PassSpace=space.IsChecked==true;
             KeyGuide(d,s,false);studioKeys.IsChecked=s.PassStudio;space.IsChecked=s.PassSpace;
@@ -182,7 +181,7 @@ namespace Workstation {
             s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
             if(via.SelectedIndex<0){MessageBox.Show(d,"請確認跳板站台。");return;}
             s.Via=via.SelectedIndex==0?"":hosts[via.SelectedIndex];
-            s.Follow=follow.SelectedIndex==1;s.PaneMode=Math.Max(0,follow.SelectedIndex-1);s.Hover=hover.IsChecked==true;
+            s.Follow=follow.SelectedIndex==1;s.PaneMode=follow.SelectedIndex==2?3:0;s.Hover=hover.IsChecked==true;
             try{s.CheckExtras();Workspace.Route(s,db.All);}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
             s.Paste=s.Via!=draft.Via&&paste.SelectedIndex==2?1:paste.SelectedIndex;draft=s;
             ShowSummary();Note("已套用。儲存站台後，下次連線會沿用這些設定。",true);d.Close();
@@ -196,7 +195,11 @@ namespace Workstation {
                 foreach(var a in windows){if(a.editing==s){a.editing=v;a.draft.Favorite=v.Favorite;}a.RefreshSites();}}
             catch(Exception e){Warn(e.Message);}
         });
-        if(s.Linked)Menu(menu,"完整 PuTTY 設定…",()=>OpenProfile(s));
+        if(s.Linked){
+            Menu(menu,"完整 PuTTY 設定…",()=>OpenProfile(s));
+            if(StoredSite(s)!=null)Menu(menu,"只清除工作台偏好…",()=>ForgetPreferences(s));
+            Menu(menu,"刪除 PuTTY 站台…",()=>DeleteNative(s));
+        }
         else if(s.Via=="")Menu(menu,"轉為 PuTTY 站台…",()=>ShareSite(s));
         Menu(menu,"編輯進階設定",delegate{Edit(s);if(active==null)Advanced();});
         menu.PlacementTarget=b;menu.IsOpen=true;

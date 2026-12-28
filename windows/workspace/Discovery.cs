@@ -16,32 +16,26 @@ namespace Workstation {
  internal partial class Workspace {
 
     static string ProjectRoot(Session t){
-        if(t.Target.PaneMode==1)return t.Pane.Current==null?null:t.Pane.Current.Path;
         if(t.Target.PaneMode!=0)return t.Files.Directory;
-        return (t.Target.Follow?t.Cwd:null)??t.ProjectDirectory??t.Files.Directory;
+        return (t.Target.Follow?t.Cwd:null)??t.Files.Directory;
     }
-    Session[] SearchScope(Window owner,Session[] tabsNow,string term,out bool deep){
+    Session[] SearchScope(Window owner,Session[] tabsNow,string term){
         var d=Sheet("搜尋內容",736,498);d.Owner=owner;var root=Body(d);var foot=Footer(root);
-        var page=Page("搜尋內容","搜尋各分頁的終端與捲動記錄。遠端搜尋會送出關鍵字至勾選的主機，讀取受信任的 Git 專案。");
-        var remote=Flag(page,"同時搜尋 Git 提交與追蹤中的文字檔（有數量及容量上限）",false);
+        var page=Page("搜尋內容","搜尋所選分頁的終端與捲動記錄。");
         page.Children.Add(Info("關鍵字    "+term));
         var picks=tabsNow.Select(t=>Flag(page,Tag(t.Target)+"    "+t.Target.Endpoint+"    "+ProjectRoot(t),true)).ToArray();
-        remote.Click+=delegate{
-            if(remote.IsChecked==true)for(int i=0;i<tabsNow.Length;i++)picks[i].IsChecked=tabsNow[i]==active;
-        };
         root.Children.Add(Scroll(page));
         foot.Children.Add(PeekAction("取消",()=>d.Close()));
         foot.Children.Add(Link("開始搜尋",()=>d.DialogResult=true,true));
-        bool run=d.ShowDialog()==true;deep=remote.IsChecked==true;
+        bool run=d.ShowDialog()==true;
         return run&&!locked?tabsNow.Where((t,i)=>picks[i].IsChecked==true).ToArray():null;
     }
     static string[] MatchingLines(string body,string term){
         return body.Split('\n').Where(x=>x.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             .Take(31).Select(x=>CleanText(x.Substring(0,Math.Min(x.Length,300))).Trim()).ToArray();
     }
-    async Task<int> ScanContents(Window dialog,Session t,string term,bool deep,List<JumpResult> results){
+    async Task<int> ScanContents(Session t,string term,List<JumpResult> results){
         int epoch=t.Epoch,miss=0;string host=Tag(t.Target)+"   ·   "+t.Target.Endpoint;
-        Func<bool> valid=()=>dialog.IsVisible&&Live(t,epoch);
         try{
             string history=Encoding.Unicode.GetString(await Query(t,epoch,Sftp.History));
             var lines=await Task.Run(()=>MatchingLines(history,term));
@@ -54,34 +48,10 @@ namespace Workstation {
                     }}});
             }
         }catch(Exception){miss++;}
-        if(!valid()||!deep)return miss;
-        string root=ProjectRoot(t);
-        if(t.Target.PaneMode==1){
-            try{root=(await ReadPane(t,epoch)).Path;}catch(Exception){return miss+2;}
-        }
-        foreach(var op in new[]{"search","search-git"}){
-            if(!valid())break;
-            try{
-                var data=await Studio(t,epoch,op,root,term);
-                if(data.limited)miss++;
-                foreach(var item in data.entries){
-                    var row=item;
-                    bool commit=op=="search-git";
-                    var file=row.path+(row.stamp>0?":"+row.stamp:"");
-                    results.Add(new JumpResult{Title=commit?row.title:file.Substring(file.LastIndexOf('/')+1)+"    "+row.title,
-                        Keywords=term,Type=commit?"Git":"檔案",Detail=host+"    "+file,
-                        Run=()=>{if(!Live(t,epoch))return;
-                            if(commit)InspectValue(t,"commit",row.path,row.key);
-                            else FilePrompt(w,t,file,null);
-                        }});
-                }
-            }catch(Exception){miss++;}
-        }
         return miss;
     }
     static string TokenKind(string s){
         if(Regex.IsMatch(s,@"\A(?i:pid[:=])?[1-9][0-9]{0,6}\z"))return "process";
-        if(Regex.IsMatch(s,@"\A[a-fA-F0-9]{7,64}\z"))return "commit";
         var m=Regex.Match(s,@"\A((?:[0-9]{1,3}\.){3}[0-9]{1,3}|localhost):([0-9]{1,5})\z");
         if(m.Success&&Int32.Parse(m.Groups[2].Value)>0&&Int32.Parse(m.Groups[2].Value)<65536&&
            (m.Groups[1].Value=="localhost"||Uri.CheckHostName(m.Groups[1].Value)==UriHostNameType.IPv4))return "port";
@@ -96,17 +66,16 @@ namespace Workstation {
             var parts=s.Split(':');
             Menu(menu,"建立轉送    "+s,()=>Tunnels(t,parts[0],Int32.Parse(parts[1])));
         }else{
-            string v=kind=="process"?Regex.Replace(s,"(?i)^pid[:=]",""):s;
-            Menu(menu,(kind=="commit"?"檢視 Git 提交    ":"檢視程序    ")+v,
-                ()=>InspectValue(t,kind,hit.Hint??ProjectRoot(t),v));
+            string v=Regex.Replace(s,"(?i)^pid[:=]","");
+            Menu(menu,"檢視程序    "+v,()=>InspectProcess(t,v));
         }
         Menu(menu,"當作檔名預覽",()=>PickedFile(t,hit));ShowPopup(menu,t);return true;
     }
-    async void InspectValue(Session t,string op,string path,string value){
+    async void InspectProcess(Session t,string value){
         int epoch=t.Epoch;
-        if(!Ask((op=="commit"?"讀取受信任專案中的提交？\n"+path:"讀取程序資訊？")+"\n"+t.Target.Endpoint+"    "+value))return;
+        if(!Ask("讀取程序資訊？\n"+t.Target.Endpoint+"    "+value))return;
         try{
-            var data=await Studio(t,epoch,op,path,value);
+            var data=await Studio(t,epoch,"process",".",value);
             if(Live(t,epoch))PlainView(t.Target.Endpoint+"    "+value,CleanText(data.text));
         }catch(Exception ex){if(Live(t,epoch))Warn(ex.Message);}
     }

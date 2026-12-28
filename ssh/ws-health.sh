@@ -1,7 +1,7 @@
 # pw-health-v1
 export LC_ALL=C
 printf 'PW1\n'
-for bin in python3 git; do
+for bin in python3; do
     if ! command -v "$bin" >/dev/null 2>&1; then
         printf '%s|missing|\n' "$bin"
         continue

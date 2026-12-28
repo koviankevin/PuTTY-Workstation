@@ -224,14 +224,14 @@ namespace Workstation {
             pendingDrag=null;
             if(e.ClickCount!=1||active==null||active.Files.Busy)return;
             var row=ItemsControl.ContainerFromElement(Entries,e.OriginalSource as DependencyObject) as ListBoxItem;
-            if(row==null||((RemoteEntry)row.Tag).Special||
+            if(row==null||((RemoteEntry)row.Content).Special||
                (Keyboard.Modifiers!=ModifierKeys.None&&Keyboard.Modifiers!=ModifierKeys.Shift))return;
             fileStart=e.GetPosition(Entries);
             if(row.IsSelected&&Entries.SelectedItems.Count>1){
-                pendingDrag=Entries.SelectedItems.Cast<ListBoxItem>().Select(r=>(RemoteEntry)r.Tag).ToArray();
+                pendingDrag=Entries.SelectedItems.Cast<RemoteEntry>().ToArray();
                 e.Handled=true;
                 Entries.CaptureMouse();
-            }else pendingDrag=new[]{(RemoteEntry)row.Tag};
+            }else pendingDrag=new[]{(RemoteEntry)row.Content};
         };
         Entries.PreviewMouseLeftButtonUp+=delegate{
             if(pendingDrag!=null&&pendingDrag.Length>1&&Entries.IsMouseCaptured){
@@ -268,7 +268,7 @@ namespace Workstation {
         };
     }
     bool AcceptDrop(DragEventArgs e){
-        return active!=null&&active.Files.Open&&(!active.Files.Busy||active.Pane.Pending!=null)&&active.Files.Loaded&&
+        return active!=null&&active.Files.Open&&!active.Files.Busy&&active.Files.Loaded&&
             (e.AllowedEffects&DragDropEffects.Copy)!=0&&e.Data.GetDataPresent(DataFormats.FileDrop,false);
     }
     void DropOver(object sender,DragEventArgs e){
@@ -299,20 +299,18 @@ namespace Workstation {
             throw new IOException("選取的檔案有同名項目，請分開上傳。");
         return result;
     }
-    async void UploadHere(Session t,string[] paths){
+    void UploadHere(Session t,string[] paths){
         try{
-            if(!await PreparePane(t))return;
-            int epoch=t.Epoch,revision=t.Pane.Revision;
+            if(active!=t||!Live(t,t.Epoch)||t.Files.Busy)return;
+            int epoch=t.Epoch,revision=t.DirectoryRevision;
             string directory=t.Files.Directory;
-            var expected=t.Target.PaneMode==1?t.Pane.Current:null;
             var targets=Destinations(t.Files.Directory,paths);
             string items=String.Join("\n",paths.Take(6).Select(p=>"• "+p));
             if(paths.Length>6)items+="\n… 另有 "+(paths.Length-6)+" 個檔案";
             if(!Ask("上傳 "+paths.Length+" 個項目（含子目錄）至 "+t.Target.Endpoint+" ？\n遠端目錄  "+t.Files.Directory+
                 "\n\n"+items+"\n\n不覆寫同名檔案，遇到錯誤會停止。"))return;
-            await VerifyPane(t,epoch,expected);
             if(t!=active||t.Files.Busy||closing||!tabs.Contains(t)||!Live(t,epoch)||
-               t.Pane.Revision!=revision||directory!=t.Files.Directory)return;
+               t.DirectoryRevision!=revision||directory!=t.Files.Directory)return;
             if(paths.Any(Directory.Exists))UploadTree(t,paths);
             else{
                 if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))

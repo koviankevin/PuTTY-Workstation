@@ -1,4 +1,4 @@
-PuTTY Workstation 1.13.1 · Windows x64
+PuTTY Workstation 1.14.0 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -22,13 +22,12 @@ PuTTY Workstation 1.13.1 · Windows x64
       可攜模式下的 Data 目錄含明文站台。請先匯出備份，切換位置後再還原。
 
 連線後按 Ctrl + Shift + P → 設定 → 快捷鍵一覽，可搜尋及逐站設定。
-      Ctrl + Shift + Space → 搜尋內容，可選擇查詢遠端。
-      Git 工作台可依提交逐區塊比對與復原。
+      Ctrl + Shift + Space → 搜尋內容，可搜尋各分頁終端記錄。
       想下載到本機，從 SFTP 把檔案或資料夾拖到 Windows 檔案總管。單項也可按「下載」。
-      tmux 請自行在遠端啟動。按 SFTP 頂端主機名稱或 Ctrl + Shift + P → 工具 → 工作目錄。
-      可選自動跟隨、手動同步或固定目錄。預設關閉，站台進階設定可保存選擇。
-      需要 Linux OpenSSH、Python 3、可讀取相關程序的 /proc，以及預設 tmux socket。
-      先選取目標窗格再開 Git、點檔名或拖入檔案。上傳請核對目錄，無法確認時會暫停。
+      按 SFTP 上方主機名稱可回家目錄或固定目錄。也可在路徑欄輸入 . 後按 Enter。
+      SFTP 不會查詢 tmux。按 Space 預覽，從本機拖檔到清單時請確認目標路徑。
+      要刪除 PuTTY 原生站台，選取後按「刪除 PuTTY 站台」，確認後兩邊都會移除。
+      若只想移除工作台偏好，請用右鍵選單。
       在 SFTP 開傳輸佇列可暫停與續傳。Shift 拖到另一視窗的 SFTP 可跨主機傳檔。
       自動重連與轉送復原需在站台設定啟用。自動重試沿用原程序的連線設定。
 
@@ -37,8 +36,7 @@ PuTTY Workstation 1.13.1 · Windows x64
 從 1.9 或更早的版本升級，請手動下載。可攜模式請先備份，保留 portable.flag 和 Data。
 本程式是以 PuTTY 0.85 修改的非官方版本，執行檔未經 Authenticode 簽章。連線前請核對主機指紋。
 
-Ctrl + Shift + G    Git 工作台，支援 worktree、比較、快轉合併和清理。
-Ctrl + Shift + E    切換 SFTP。可在進階設定把這組按鍵和 Git 快捷鍵交給遠端。
+Ctrl + Shift + E    切換 SFTP。可在進階設定把這組按鍵交給遠端。
 F2                  在 SFTP 或文字預覽進入遠端編輯，Ctrl + S 先看差異，確認後才寫回。
 Ctrl + Shift + P    常用操作，亦可在視窗標題列按右鍵選「工作台選單」。
 Ctrl + Shift + B    收起或展開分頁、工具列和站台欄。
@@ -56,9 +54,8 @@ Ctrl + Shift + 左鍵  點 ls 輸出的檔名或目錄，預覽遠端檔案和�
 大型 log 預設顯示最後 500 行。按「即時追蹤」每兩秒讀取檔尾，關閉視窗後停止。
 
 Ctrl + Shift + Space 搜尋各視窗的分頁、站台、指令與目錄書籤。可在站台進階設定保留給遠端。
-Ctrl + Shift + P → 工具 → 遠端環境健康檢查，可查看 Python 3 和 Git 版本。
-選 Git Diff，確認受信任的遠端 Git 目錄後按「讀取變更」。可查看暫存區、工作目錄和未追蹤檔名。
-專案工作區可保存分頁、Git、SFTP 與轉送。開啟時須另行勾選轉送規則。
+Ctrl + Shift + P → 工具 → 遠端環境健康檢查，可查看 Python 3 版本。
+專案工作區可保存分頁、SFTP 與轉送。開啟時須另行勾選轉送規則。
 在連接埠轉送選「偵測網址」或「轉送組合」。快速搜尋輸入「診斷」可測試方向鍵和滑鼠。
 轉送在連線中斷時結束。可選擇重連時重建已確認的規則。Linux 圖形視窗另用 Ubuntu / WSLg 登入。
 貼圖上傳成功只會填入遠端路徑，核對後請自行按 Enter。

@@ -16,6 +16,9 @@ namespace Workstation {
     public string Name;
     public ulong Size;
     public bool Folder,Special;
+    public string DisplayName {get{return Name;}}
+    public string Glyph {get{return Folder?"\uE8B7":"\uE8A5";}}
+    public string GlyphColor {get{return Folder?"#F0C887":"#91B5D4";}}
     public string Relative,Remote;
     public string DisplaySize {get{
         if(Folder||Size==UInt64.MaxValue)return "";
@@ -27,7 +30,7 @@ namespace Workstation {
  }
  internal class FileState {
     public string Directory=".", Note="";
-    public bool Open, Busy, Error, Loaded;
+    public bool Open, Busy, Error, Loaded, PendingOpen;
     public volatile bool Cancel;
     public volatile string Progress="";
     public bool Transferring;
@@ -71,7 +74,7 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
-    internal const int Screen=20,GitDiff=23,Health=24,Studio=28,KeyTest=29,Ready=30,Pane=38,Locate=39;
+    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();
@@ -100,7 +103,7 @@ namespace Workstation {
         more=status==More;
         if(status!=0&&!more){
             string[] errors={"","請先登入並確認主機支援 SFTP。","無法開啟，請檢查權限、路徑或同名檔案。",
-                "超過目錄 4,096 項限制。","SFTP 操作未完成。","SFTP 逾時。"};
+                "目錄超過 65,536 項或清單過大，請輸入子目錄路徑。","SFTP 操作未完成。","SFTP 逾時。"};
             throw new IOException(status<errors.Length?errors[status]:errors[4]);
         }
         return reply;
@@ -238,7 +241,7 @@ namespace Workstation {
  }
  internal partial class Workspace {
     ListBox Entries {get{return Get<ListBox>("Entries");}}
-    RemoteEntry Chosen {get{var row=Entries.SelectedItem as ListBoxItem;return row==null?null:row.Tag as RemoteEntry;}}
+    RemoteEntry Chosen {get{return Entries.SelectedItem as RemoteEntry;}}
     void SetupFiles(){
         SetupDrop();
         Text("Destination").Cursor=Cursors.Hand;
@@ -293,10 +296,17 @@ namespace Workstation {
     void Browse(){if(active!=null)BrowseTo(active,Field("Remote").Text);}
     void ToggleFiles(bool show){
         if(active==null)return;
-        active.Files.Open=show;
-        if(show&&active.Target.PaneMode==1){ShowFiles();FollowNow(active,false);}
-        else if(show&&!active.Files.Loaded&&!active.Files.Busy)Request(active,Sftp.List,active.Files.Directory,null);
-        else ShowFiles();
+        var f=active.Files;
+        f.Open=show;
+        f.PendingOpen=show&&(!f.Loaded||f.Busy||f.Error||f.Entries.Count==0);
+        if(!LoadPendingDirectory(active))ShowFiles();
+    }
+    bool LoadPendingDirectory(Session t){
+        var f=t.Files;
+        if(!f.PendingOpen||!f.Open||active!=t||f.Busy||!t.Docked||!Live(t,t.Epoch))return false;
+        f.PendingOpen=false;
+        Request(t,Sftp.List,f.Directory,null);
+        return true;
     }
     void ShowFiles(){
         pendingDrag=null;
@@ -307,23 +317,15 @@ namespace Workstation {
         var state=active.Files;
         PaneCaption(active);
         Field("Remote").Text=state.Directory;
-        Text("FileNote").Text=state.Note;
+        Text("FileNote").Text=state.PendingOpen&&!state.Transferring?"等待連線可用後讀取目錄…":state.Note;
         Btn("StopFile").Visibility=Vis(state.Transferring);
         Btn("StopFile").IsEnabled=!state.Cancel;
         Text("FileNote").Foreground=ColorOf(state.Error?"#FFAF9B":"#A8CBD0");
         foreach(string name in new[]{"Send","Up","Reload","MakeFolder"})Btn(name).IsEnabled=!state.Busy;
         Btn("Receive").IsEnabled=false;
         Field("Remote").IsEnabled=Entries.IsEnabled=!state.Busy;
-        Entries.Items.Clear();
-        foreach(var entry in state.Entries){
-            var line=new DockPanel();
-            var glyph=Icon(entry.Folder?"\uE8B7":"\uE8A5",entry.Folder?"#F0C887":"#91B5D4",14);
-            glyph.Margin=new Thickness(0,0,11,0);line.Children.Add(glyph);
-            var size=Label(entry.DisplaySize,"#9EB3C9",11);
-            DockPanel.SetDock(size,Dock.Right);size.Margin=new Thickness(6,0,0,0);line.Children.Add(size);
-            line.Children.Add(Label(entry.Name,"#E5EDF7",13));
-            Entries.Items.Add(new ListBoxItem{Content=line,Tag=entry,ToolTip=entry.Name});
-        }
+        Entries.ItemsSource=null;
+        Entries.ItemsSource=state.Entries;
     }
 
     void Upload(){
@@ -359,6 +361,7 @@ namespace Workstation {
     async void Request(Session t,int op,string remote,string local,string[] batch=null,long length=-1){
         var state=t.Files;
         if(state.Busy||!tabs.Contains(t)||closing)return;
+        if(op==Sftp.List)state.PendingOpen=false;
         state.Busy=true;state.Error=false;state.Cancel=false;state.Transferring=op!=Sftp.List;
         state.Note=op==Sftp.List?"讀取目錄中…":op==Sftp.Put?"上傳中…":"下載中…";
         if(t==active)ShowFiles();

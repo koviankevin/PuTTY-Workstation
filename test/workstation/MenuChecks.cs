@@ -58,7 +58,7 @@ class MenuChecks {
         add(menu,"新增連線    Ctrl+Shift+T");
         var views=new MenuItem{Header="分頁與視窗"};menu.Items.Add(views);
         add(views,"複製連線到新分頁");add(views,"顯示分頁和連線欄    Ctrl+Shift+B");add(views,"左右分割");add(views,"上下分割");
-        add(menu,"檔案管理    Ctrl+Shift+E");add(menu,"Git    Ctrl+Shift+G");
+        add(menu,"檔案管理    Ctrl+Shift+E");
         foreach(string label in new[]{"工具","設定"}){
             var item=new MenuItem{Header=label};menu.Items.Add(item);add(item,"子選單");
         }

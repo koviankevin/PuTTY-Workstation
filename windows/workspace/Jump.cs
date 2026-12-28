@@ -60,12 +60,10 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="斷線前畫面",Detail="最後一次快照",Run=()=>Previous(current)};
         yield return new JumpResult{Type="工具",Title="已貼圖片",Detail="清理",Run=()=>ImageShelf(current)};
         yield return new JumpResult{Type="工具",Title="傳輸佇列與目錄比對",Detail="SFTP 續傳",Run=()=>QueuePanel(current)};
-        yield return new JumpResult{Type="工具",Title="Git 工作台",Detail=current.Target.Endpoint,Keywords="Worktree",Run=()=>Trees(current)};
         yield return new JumpResult{Type="工具",Title="鍵盤與滑鼠診斷",Detail=current.Target.Endpoint,Keywords="Shift",Run=()=>Diagnostics(current)};
         yield return new JumpResult{Type="工具",Title="轉送組合",Detail=current.Target.Endpoint,Keywords="Port forwarding",Run=()=>Projects(w,current)};
         yield return new JumpResult{Type="工具",Title="偵測開發服務",Detail=current.Target.Endpoint,Keywords="localhost",Run=()=>Services(w,current)};
         yield return new JumpResult{Type="工具",Title="遠端環境健康檢查",Detail=current.Target.Endpoint,Keywords="health",Run=()=>{if(active==current)Health(current);}};
-        yield return new JumpResult{Type="工具",Title="Git Diff",Detail="檢視變更",Run=()=>PaneDiff(current)};
         yield return new JumpResult{Type="工具",Title="SFTP 檔案總管",Detail=current.Target.Endpoint,
             Run=()=>{if(active==current)ToggleFiles(true);}};
         yield return new JumpResult{Type="工具",Title="連接埠轉送",Detail="Port forwarding",Run=()=>{if(active==current)Tunnels(current);}};
@@ -128,16 +126,15 @@ namespace Workstation {
             var term=search.Text.Trim();
             if(term.Length==0){line.Text="請先輸入搜尋文字。";return;}
             if(!scan.IsEnabled||locked)return;
-            bool deep=false;
             var epochs=tabsNow.Select(x=>x.Epoch).ToArray();
-            var selected=SearchScope(d,tabsNow,term,out deep);if(selected==null)return;
+            var selected=SearchScope(d,tabsNow,term);if(selected==null)return;
             scan.IsEnabled=search.IsEnabled=false;remote.Clear();info="正在查詢所選連線…";render();
             int skipped=0;
             try{
                 foreach(var t in selected){
                     if(!d.IsVisible||locked)return;
                     if(!Live(t,epochs[Array.IndexOf(tabsNow,t)])){skipped++;continue;}
-                    skipped+=await ScanContents(d,t,term,deep,remote);
+                    skipped+=await ScanContents(t,term,remote);
                     if(d.IsVisible)render();
                 }
             }finally{

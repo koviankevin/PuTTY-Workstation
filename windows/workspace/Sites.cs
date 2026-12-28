@@ -18,7 +18,13 @@ namespace Workstation {
     public string HighlightWords="";
     public string RemoteKeys="",Via="",KeyMap="";
     public bool Follow,Hover;
-    public int PaneMode; // 0 legacy, 1 follow, 2 manual, 3 fixed SFTP
+    // XML values 1 and 2 used to request remote pane discovery. Old sites
+    // and saved layouts must open at the SFTP home without a command channel.
+    int paneMode;
+    public int PaneMode {
+        get{return paneMode;}
+        set{paneMode=value==1||value==2?0:value;}
+    }
     public bool PassSpace,SelectionMenu,PassStudio;
     public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
@@ -70,7 +76,7 @@ namespace Workstation {
         Workspace.NativeKeys(this);
         if(RemoteKeys==null||RemoteKeys.Length>30||Regex.IsMatch(RemoteKeys,@"[^TNDWBFPJAGE123456#]"))
             throw new ArgumentException("快捷鍵設定無效。");
-        RemoteKeys=RemoteKeys.Replace("A","");
+        RemoteKeys=RemoteKeys.Replace("A","").Replace("G","");
         if(Group==null||Group.Length>48||Regex.IsMatch(Group,@"[\p{Cc}\p{Cf}]")||
            Accent<0||Accent>5||Font<0||Font>3||TextSize<8||TextSize>32||
            LineGap<0||LineGap>6||Theme<0||Theme>5||Opacity<70||Opacity>100||Expire<0||Expire>3)

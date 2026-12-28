@@ -48,7 +48,7 @@ namespace Workstation {
     }
     static void BrowserPreview(Workspace a,Session t){
         string dir=t.Files.Directory;
-        a.Entries.SelectedItem=a.Entries.Items.Cast<ListBoxItem>().Single(x=>((RemoteEntry)x.Tag).Name=="reports");
+        a.Entries.SelectedItem=a.Entries.Items.Cast<RemoteEntry>().Single(x=>x.Name=="reports");
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(140)};
         int step=0;var deadline=DateTime.UtcNow.AddSeconds(12);
         timer.Tick+=delegate{

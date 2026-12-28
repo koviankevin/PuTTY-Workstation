@@ -175,14 +175,12 @@ try:
                     temp=Fixture(listener=four.sock)
                     if j==6:
                         import base64
-                        left=b'230 501 %0 '+base64.b64encode(b'/work/with space')
                         right=b'230 501 %7 '+base64.b64encode('/work/測試'.encode())
                         temp.folders.add('/work/測試')
                         temp.preview_answers=[b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
                             b'PW-PANE-1 '+right,b'PW-PANE-1 ambiguous',
                             b'PW-CWD-1 '+base64.b64encode('/work/測試'.encode())]
-                        temp.pane_answers=[left,right,right,left,left,left,left,right,b'ambiguous',
-                            b'230 501 %9 '+base64.b64encode(b'/denied'),right,left,right]
+                        temp.folders.add('/large')
                     extra_sessions.append(temp)
                     path=run/('pid'+str(j))
                     wait(lambda:path.is_file() and path.stat().st_size,10,'fresh session PID')
@@ -217,13 +215,12 @@ try:
                 wait(a.done,55,'workspace checks')
                 if (run/'error.txt').exists():raise AssertionError((run/'error.txt').read_text(encoding='utf-8')[:500])
                 assert extra_sessions[0].pane_queries==0
-                assert temp.pane_queries==13 and not temp.pane_answers and not temp.preview_answers
+                assert temp.pane_queries==0 and not temp.preview_answers
                 assert configured.listed==['.']
                 print('PASS full PuTTY Open returns to a tab, one SSH login, SFTP home')
-                assert temp.tree_roots==['/work/測試']
+                assert '/large' in temp.listed
                 assert temp.files['/work/with space/pane-upload.txt'].data==b'pane test'
-                assert temp.files['/work/with space/pane-second.txt'].data==b'confirmed destination'
-                print("PASS opted-in pane channel only, verified Git and upload paths")
+                print("PASS no directory tracking, large SFTP listing and upload to selected folder")
                 assert all(s.auth==1 and not s.received and not s.commands for s in extra_sessions)
                 print('PASS reopen and duplicate, independent SSH without replay')
             finally:
@@ -241,7 +238,6 @@ try:
             else:assert three.received==b'f'
             assert four.received==(b'g' if pictures else b'gh')
             assert not any(f.commands for f in (one,two,three,four))
-            assert any(b"ws-diff-v1" in q for q in one.queries)
             for host in (one,two,three,four):
                 assert host.pane_queries==0
                 assert not any(any(s in q.lower() for s in (b'tmux',b'herdr',b'codex',b'claude',b'ws-agents-v1')) for q in host.queries)
@@ -271,7 +267,7 @@ try:
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
             extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
-            assert one.received==mouse_input+b'a/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
+            assert one.received==mouse_input+b'a\x07/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'

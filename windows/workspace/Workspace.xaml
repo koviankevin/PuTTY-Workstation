@@ -208,9 +208,19 @@
         <TextBlock x:Name="DropText" Foreground="#A4C5D0" FontSize="12" TextAlignment="Center" Text="拖入檔案或資料夾   ·   拖出下載"/>
        </Border>
       </StackPanel>
-      <ListBox x:Name="Entries" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Foreground="#D9E6F5" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox x:Name="Entries" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Foreground="#D9E6F5" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+       <ListBox.ItemTemplate>
+        <DataTemplate>
+         <DockPanel>
+          <TextBlock Text="{Binding Glyph}" Foreground="{Binding GlyphColor}" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,11,0" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding DisplaySize}" DockPanel.Dock="Right" Margin="6,0,0,0" Foreground="#9EB3C9" FontSize="11" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding DisplayName}" Foreground="#E5EDF7" FontSize="13" TextTrimming="CharacterEllipsis"/>
+         </DockPanel>
+        </DataTemplate>
+       </ListBox.ItemTemplate>
        <ListBox.ItemContainerStyle>
         <Style TargetType="ListBoxItem">
+         <Setter Property="ToolTip" Value="{Binding DisplayName}"/>
          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
           <Border Background="{TemplateBinding Background}" CornerRadius="5" Padding="8,8"><ContentPresenter/></Border>
          </ControlTemplate></Setter.Value></Setter>

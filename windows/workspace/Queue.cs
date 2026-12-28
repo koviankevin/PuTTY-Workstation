@@ -197,7 +197,7 @@ namespace Workstation {
                 render();
             }catch(Exception ex){note.Text=ex.Message;}
         }));
-        var selected=t==active?Entries.SelectedItems.Cast<ListBoxItem>().Select(x=>(RemoteEntry)x.Tag).Where(x=>!x.Folder&&!x.Special).ToArray():new RemoteEntry[0];
+        var selected=t==active?Entries.SelectedItems.Cast<RemoteEntry>().Where(x=>!x.Folder&&!x.Special).ToArray():new RemoteEntry[0];
         bar.Children.Add(PeekAction("下載選取   "+selected.Length,delegate{
             if(selected.Length==0)return;
             using(var dir=new System.Windows.Forms.FolderBrowserDialog()){
@@ -269,19 +269,18 @@ namespace Workstation {
         if(ok&&drop)RelayHere(target,batch);
         return true;
     }
-    async void RelayHere(Session target,FileTask[] batch){
+    void RelayHere(Session target,FileTask[] batch){
         try{
-            if(!await PreparePane(target))return;
+            if(active!=target||!Live(target,target.Epoch)||target.Files.Busy)return;
             var epoch=target.Epoch;var job=batch[0];
-            var expected=target.Target.PaneMode==1?target.Pane.Current:null;
+            string directory=target.Files.Directory;
             foreach(var file in batch){
                 file.To=target;file.Dest=Sftp.Join(target.Files.Directory,file.Source.Substring(file.Source.LastIndexOf('/')+1));
             }
             if(Ask("透過本機記憶體中繼 "+batch.Length+" 個檔案？同名檔不覆寫。\n"+
                 String.Join("\n",batch.Take(6).Select(f=>f.Caption))+"\n"+job.From.Target.Endpoint+" → "+target.Target.Endpoint)&&
                 Live(target,epoch)&&Live(job.From,job.FromEpoch)){
-                await VerifyPane(target,epoch,expected);
-                if(active==target&&Live(target,epoch)&&Live(job.From,job.FromEpoch))AddBatch(batch);
+                if(active==target&&!target.Files.Busy&&directory==target.Files.Directory)AddBatch(batch);
             }
         }catch(Exception ex){if(!locked)Warn(ex.Message);}
     }

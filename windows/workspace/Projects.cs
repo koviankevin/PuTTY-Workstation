@@ -21,7 +21,7 @@ namespace Workstation {
     public List<SessionPlan> Plans=new List<SessionPlan>();
  }
  public sealed class SessionPlan {
-    public string Directory,Branch,Root;
+    public string Directory;
     public List<ForwardSpec> Rules=new List<ForwardSpec>();
  }
  public sealed class ForwardSpec {
@@ -34,7 +34,7 @@ namespace Workstation {
     static string ProjectPath{get{return Path.Combine(HomePath,"projects.dat");}}
     static readonly byte[] ProjectPurpose=Encoding.UTF8.GetBytes("PuTTY Workstation projects 1");
     static void CheckPlan(SessionPlan plan){
-        if(plan==null||(plan.Root!=null&&!FilePick.Absolute(plan.Root))||Regex.IsMatch(plan.Branch??"",@"[\p{Cc}\p{Cf}]")||plan.Rules==null||plan.Rules.Count>32||String.IsNullOrWhiteSpace(plan.Directory)||
+        if(plan==null||plan.Rules==null||plan.Rules.Count>32||String.IsNullOrWhiteSpace(plan.Directory)||
             plan.Directory.Length>4096||Regex.IsMatch(plan.Directory,@"[\p{Cc}\p{Cf}\\]"))throw new InvalidDataException();
         var used=new HashSet<string>();
         foreach(var spec in plan.Rules){
@@ -64,7 +64,7 @@ namespace Workstation {
         Atomic(ProjectPath,bytes);
     }
     static SessionPlan CapturePlan(Session t){
-        return new SessionPlan{Directory=t.Files.Directory,Branch=t.ProjectBranch,Root=t.ProjectDirectory,Rules=t.Tunnels.Where(r=>!r.Pending).Select(r=>
+        return new SessionPlan{Directory=t.Files.Directory,Rules=t.Tunnels.Where(r=>!r.Pending).Select(r=>
             new ForwardSpec{Reverse=r.Reverse,Source=r.Source,Host=r.Host,Dest=r.Dest}).ToList()};
     }
     ProjectLayout SnapshotProject(string name,Session only,bool all){
@@ -84,7 +84,6 @@ namespace Workstation {
             var plan=item.Plans[i];
             if(only!=null)lines.Add(only.Target.Endpoint);
             else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"\r\n    SFTP   "+plan.Directory);
-            if(only==null&&FilePick.Absolute(plan.Root))lines.Add("    Git    "+plan.Branch+"   ·   "+plan.Root);
             foreach(var rule in plan.Rules)lines.Add("    "+rule.Rule().Description);
         }
         return String.Join("\r\n",lines);
@@ -145,7 +144,7 @@ namespace Workstation {
         var d=Sheet(rules?"轉送組合":"專案工作區",810,620);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page(d.Title,rules?"保存目前分頁的雙向規則。套用前請核對目前主機及每個目的埠。":
-            "以 Windows 帳戶加密儲存分頁、SFTP、Git 目錄與轉送。分支僅供核對，不自動切換。");
+            "以 Windows 帳戶加密儲存分頁、SFTP 目錄與轉送。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var name=Input(page,rules?"組合名稱":"專案名稱","",60);
         var optionsBar=new WrapPanel();page.Children.Add(optionsBar);

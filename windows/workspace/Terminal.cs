@@ -140,7 +140,7 @@ namespace Workstation {
     public Site Target;
     internal Session Replaces;
     internal bool Replaced;
-    internal readonly PaneState Pane=new PaneState();
+    internal int DirectoryRevision;
     public readonly FileState Files=new FileState();
     public readonly System.Collections.Generic.List<Tunnel> Tunnels=new System.Collections.Generic.List<Tunnel>();
     public readonly System.Collections.Generic.List<string> Log=new System.Collections.Generic.List<string>();
@@ -152,7 +152,6 @@ namespace Workstation {
     internal DateTime NextContext;
     internal bool Recording;
     internal readonly List<CommandEntry> Blocks=new List<CommandEntry>();
-    internal string ProjectBranch,ProjectDirectory;
     internal SessionPlan PendingPlan,RecoveryPlan;
     internal bool DetectPorts;
     internal DateTime NextScan,NextReady;

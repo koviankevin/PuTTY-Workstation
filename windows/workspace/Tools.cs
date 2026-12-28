@@ -93,7 +93,6 @@ namespace Workstation {
         if(File.Exists(db.LayoutPath))Menu(views,"還原上次工作區…",Restore);
         Menu(views,"關閉分頁"+hint('W'),()=>RequestClose(t));
         Menu(menu,(t.Files.Open?"收起 SFTP":"檔案管理")+hint('E'),()=>{if(t==active)ToggleFiles(!t.Files.Open);});
-        Menu(menu,"Git"+hint('G'),()=>Trees(t));
         var tools=GroupMenu(menu,"工具");
         Menu(tools,"快速搜尋"+hint(32),QuickJump);
         var folders=new MenuItem{Header="工作目錄"};tools.Items.Add(folders);PaneMenu(folders,t);
@@ -174,7 +173,7 @@ namespace Workstation {
             if(kind==2){
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
             }
-            t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.Pane.Reset();
+            t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;t.Files.PendingOpen=t.Files.Open;
             t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
             if(kind==1){

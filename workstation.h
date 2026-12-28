@@ -7,15 +7,15 @@ enum { WS_PASTE_OFF, WS_PASTE_ASK, WS_PASTE_AUTO };
 /* Only individual messages are bounded. A file is a sequence of frames. */
 #define WS_FRAME_BYTES (256u * 1024u)
 #define WS_DIRECTORY_BYTES (4096u * (4096u + 16u))
+#define WS_DIRECTORY_ENTRIES 65536u
 enum { WS_LIST = 1, WS_GET, WS_PUT, WS_NEXT, WS_ABORT, WS_MKDIR, WS_CLEAN, WS_PASTE_TEXT,
        WS_INSPECT, WS_HISTORY, WS_PREVIEW, WS_FORWARD = 13, WS_PICK = 15,
-       WS_SCREEN = 20, WS_GIT_DIFF = 23, WS_HEALTH, WS_STUDIO = 28, WS_KEYTEST,
+       WS_SCREEN = 20, WS_HEALTH = 24, WS_STUDIO = 28, WS_KEYTEST,
        WS_READY, WS_RESUME, WS_PREVIOUS, WS_IMAGEPATH = 34, WS_CONTEXT,
-       WS_NEXT_KEY, WS_RECORD, WS_PANE, WS_LOCATE };
+       WS_NEXT_KEY, WS_RECORD, WS_LOCATE = 39 };
 static inline bool ws_query(unsigned op)
 {
-    return op == WS_GIT_DIFF || op == WS_HEALTH || op == WS_STUDIO ||
-        op == WS_PANE || op == WS_LOCATE;
+    return op == WS_HEALTH || op == WS_STUDIO || op == WS_LOCATE;
 }
 
 int ssh_workspace_forward(Backend *, ptrlen, ptrlen);

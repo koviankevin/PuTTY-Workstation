@@ -17,11 +17,11 @@ namespace Workstation {
 
     static bool Reserved(Site s,int key){
         return (s.RemoteKeys??"").Contains(key==1||key==2?"#":((char)key).ToString())||
-            (s.PassSpace&&key==32)||(s.PassStudio&&"GE".IndexOf((char)key)>=0);
+            (s.PassSpace&&key==32)||(s.PassStudio&&key=='E');
     }
     static readonly string[] Keys17={
         "P常用操作"," 快速搜尋","B顯示或收起管理介面","J通知中心","F搜尋終端",
-        "GGit 工作台","ESFTP 檔案總管","#切換分頁","T新增連線","N新增視窗",
+        "ESFTP 檔案總管","#切換分頁","T新增連線","N新增視窗",
         "D移至新視窗","W關閉分頁","1常用指令 1","2常用指令 2","3常用指令 3",
         "4常用指令 4","5常用指令 5","6常用指令 6"};
     void KeyGuide(Window parent,Site source,bool save){
@@ -46,7 +46,7 @@ namespace Workstation {
             "Ctrl + 滾輪    縮放目前分頁，工具選單可還原","Ctrl + F    "+(site.CtrlFind?"工作台搜尋，可能與 Vim 向下翻頁衝突":"留給遠端"),
             "Shift + ←    "+(site.LegacyArrows?"傳統模式會失去 Shift，建議選 xterm":"保留 Shift，可在診斷檢查按鍵編碼"),
             "Shift + 拖曳／右鍵    暫時交給 PuTTY 選字或貼上","Ctrl + 左鍵    網址",
-            "Ctrl + Shift + 左鍵    檔案、行號、Git 提交、IP 與埠、PID",
+            "Ctrl + Shift + 左鍵    檔案、行號、IP 與埠、PID",
             "Ctrl + V    圖片上傳（依站台設定）","SFTP    空白鍵預覽、F2 編輯、Shift + 拖曳到另一視窗的 SFTP",
             "Esc    關閉工具視窗"};
         foreach(var hint in hints)body.Children.Add(Info(hint));
