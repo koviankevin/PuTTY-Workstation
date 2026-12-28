@@ -2874,6 +2874,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 else
                     nflg |= WS_MAXIMIZEBOX;
 
+#ifdef PUTTY_WORKSTATION
+                /* Updating settings must not give a pane its own resize
+                 * frame or caption controls. Keep PuTTY's scrollbar. */
+                if (workstation_tab && (flag & WS_CHILD))
+                    nflg &= ~WS_OVERLAPPEDWINDOW;
+#endif
                 if (nflg != flag || nexflag != exflag) {
                     if (nflg != flag)
                         SetWindowLongPtr(hwnd, GWL_STYLE, nflg);
@@ -6541,6 +6547,12 @@ static void clear_full_screen(WinGuiSeat *wgs)
 
     /* Reinstate the window furniture. */
     style = oldstyle = GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE);
+#ifdef PUTTY_WORKSTATION
+    /* Docking and ordinary pane resizes also send SIZE_RESTORED.
+     * Only a top-level window can be leaving full-screen mode. */
+    if (workstation_tab && (style & WS_CHILD))
+        return;
+#endif
     style |= WS_CAPTION | WS_BORDER;
     if (conf_get_int(wgs->conf, CONF_resize_action) == RESIZE_DISABLED)
         style &= ~WS_THICKFRAME;

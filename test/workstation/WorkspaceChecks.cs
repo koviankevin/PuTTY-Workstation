@@ -18,6 +18,12 @@ namespace Workstation {
         if(!pass)throw new Exception(label);
         File.AppendAllText("results.txt","PASS "+label+"\r\n");
     }
+    static void CheckDockedFrame(Session t,string step){
+        const int child=0x40000000,overlappedWindow=0x00cf0000;
+        Check(t.Docked&&Terminal.Owns(t)&&
+              (WindowStyle(t.Handle,-16)&(child|overlappedWindow))==child,
+              "embedded PuTTY without a title or resize frame after "+step);
+    }
     static void Pump(int ms) {
         var end=DateTime.UtcNow.AddMilliseconds(ms);
         do{
@@ -467,6 +473,7 @@ namespace Workstation {
         File.WriteAllText("config",a.configuring.Id.ToString());
         Until(()=>a.active!=null&&a.active.Docked&&File.Exists("ready0"),"saved native tab connected");
         var first=a.active;
+        CheckDockedFrame(first,"profile login");
         Check(first.Target.Profile==id&&!first.Target.NativeConfig&&first.Target.User=="fixture"&&
               first.Target.Name==ProfileName(id)&&!first.Target.LegacyArrows,"saved PuTTY SSH profile bound by escaped name");
         var view=NativeSite(first.Target);
@@ -488,6 +495,7 @@ namespace Workstation {
               second.Target.Name=="Workstation alias"&&second.Target.Paste==1,"duplicate reads updated keyboard, preferences and paste cap");
         File.WriteAllText("pid1",second.Engine.Id.ToString());
         Until(()=>second.Docked&&File.Exists("ready1"),"duplicate logged in using saved proxy");
+        CheckDockedFrame(second,"duplicate");
         a.CloseEngine(first);Until(()=>a.tabs.Count==1,"old connection closed");
         a.Reconnect(second);
         Check(a.active!=second&&a.tabs.Count==2,"reconnect retains original until verified");
@@ -502,6 +510,7 @@ namespace Workstation {
         Check(third!=second&&third.Target.Profile==id&&third.Engine.Id!=second.Engine.Id,"reconnect opens separate native session");
         File.WriteAllText("pid2",third.Engine.Id.ToString());
         Until(()=>third.Docked&&File.Exists("ready2")&&a.tabs.Count==1&&a.active==third,"successful reconnect replaces one tab");
+        CheckDockedFrame(third,"reconnect");
         a.CloseEngine(third);Until(()=>a.tabs.Count==0,"close before restore");
         a.Restore();var last=a.active;
         Check(last.Target.Profile==id&&last.Target.LegacyArrows&&last.Target.Paste==1,"restore reloads saved settings by reference");
@@ -509,6 +518,7 @@ namespace Workstation {
         Until(()=>last.Docked&&File.Exists("ready3"),"restored connection reached fixture");
         a.ToggleFiles(true);
         Until(()=>last.Files.Loaded&&!last.Files.Busy,"SFTP on restored native connection");
+        CheckDockedFrame(last,"workspace restore and SFTP");
         Check(last.Files.Directory=="."&&last.Files.Entries.Any(x=>x.Name=="readme.txt"),"restored SFTP at home");
         a.ToggleFiles(false);a.Remember(false);
         Check(!TfliteHeader(new byte[]{8,0,0,0,84,70,76,51},8),"truncated model keeps hex preview");
@@ -612,6 +622,7 @@ namespace Workstation {
             Pump(250);
             Check(!a.Get<System.Windows.Controls.Border>("HeaderBar").IsVisible&&!a.Get<System.Windows.Controls.Border>("FooterBar").IsVisible&&
                   Math.Abs(a.pane.ActualHeight-((FrameworkElement)a.w.Content).ActualHeight)<1,"terminal uses full client height");
+            CheckDockedFrame(first,"first connection");
             if(pictures)Snapshot(a,"terminal");
             Check(Phase(first)==7,"native SSH session stage");
             DialogCheck(a,()=>a.ConnectionInfo(first),"phase");
@@ -670,15 +681,18 @@ namespace Workstation {
             Check(b.tabs.Count==0&&a.active==second&&a.tabs.Count==2&&Terminal.Owns(first)&&Terminal.Owns(second),"move back without reconnecting");
             b.w.Close();a.w.Width=911;a.w.Height=670;Pump(300);
             Check(Terminal.Owns(second),"resize terminal");
+            CheckDockedFrame(second,"window move and resize");
             Stroke(second,'D',32);
             a.Command(1);Stroke(first,'E',18);
             a.w.Width=1320;a.w.Height=760;
             Check(!a.RailOpen,"sidebar stays collapsed after move");
             a.Divide(false);Pump(400);
+            CheckDockedFrame(first,"left split");CheckDockedFrame(second,"right split");
             Check(a.Split&&a.side.Active==second&&a.pane.Active==first&&a.side.ActualWidth>200&&a.side.ActualWidth<a.w.Width*.6,"side by side native terminals");
             Check(PostMessage(second.Handle,513,(IntPtr)1,(IntPtr)0x00200020)&&PostMessage(second.Handle,514,IntPtr.Zero,(IntPtr)0x00200020),"mouse down/up to second native terminal");
             Pump(350);Check(a.active==second,"native click switches active split");
             a.Divide(true);a.Arrange(.4);Pump(350);
+            CheckDockedFrame(first,"top split");CheckDockedFrame(second,"bottom split");
             Check(a.side.ActualHeight>100&&a.pane.ActualHeight<a.side.ActualHeight&&a.side.ActualWidth>800,"horizontal splitter sizing");
             a.Drop(second,a,2);Check(a.tabs[0]==first&&a.tabs[1]==second,"drag insertion index moves across neighbor");
             a.Remember(false);var layout=Saved();
@@ -805,6 +819,7 @@ namespace Workstation {
             File.WriteAllText("config-pid",configPid.ToString());
             Until(()=>a.active!=null&&a.active.Docked&&File.Exists("configured"),"full PuTTY settings opens inside workspace");
             var configured=a.active;
+            CheckDockedFrame(configured,"unsaved native configuration");
             Check(configured.Engine.Id==configPid&&configured.Target.NativeConfig&&configured.Target.Host=="127.0.0.1"&&
                 a.Current().Tabs.Count==0,"configured process reused and private settings not replayed");
             a.ToggleFiles(true);

@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.13.0 · Windows x64
+# PuTTY Workstation 1.13.1 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.13.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.13.0/PuTTY-Workstation-1.13.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.13.1/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.13.1/PuTTY-Workstation-1.13.1-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 新站台預設進入 SSH Shell，原生站台會套用自己的啟動設定。分頁、SFTP、Git、預覽和轉送都能按需開啟。如要使用 tmux，請自行在遠端啟動。1.12 可選擇讀取目前窗格的工作目錄。Windows 不會自動啟動或接回 tmux，也不會監看 AI 工作。舊站台、工作區的啟動及接回選項不再生效，舊工作綁定檔保留在原處。
 
@@ -33,6 +33,8 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 - 圖形預覽上限 512 MiB。開頭不符 TFL3 或明顯截斷時顯示十六進位資料。大型檔案可查看開頭 64 KiB 或直接用 SFTP 下載。
 
 ## 單排標題與檔案位置
+
+1.13.1 修正 SSH 連線後多出一排淺色主機標題的問題。按 Ctrl + Shift + B 切換管理介面，收起時終端機直接接在視窗標題下方。
 
 - **工作台選單**　Ctrl + Shift + P 開啟深色選單。展開管理介面時，分頁與視窗控制共用一排。收起管理介面時保留 Windows 標題列。
 - **完整 PuTTY 設定**　從工作台左下角開啟，按「連線」後，原程序加入工作台分頁。儲存具名 SSH 站台後，工作台可按名稱重新載入。從命令列傳入 `--classic` 仍可單獨啟動。
