@@ -95,11 +95,30 @@ SetEnv TMUX_TMPDIR={root}
         plain=ssh('plain')+['-T','127.0.0.1',command]
         assert run(plain,env=env).strip()==b'PW-PANE-1 unbound'
         print('PASS unrelated SSH login never borrows another client')
+        shell=sp.Popen(ssh('c')+['-tt','-M','127.0.0.1',
+                       'exec /bin/bash --noprofile --norc -i'],env=env,
+                       stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
+        clients.append(shell)
+        wait(lambda:(root/'cm-c').exists())
+        def preview(name):
+            return channel(name,command+' preview').strip().split()
+        for directory in dirs:
+            shell.stdin.write(('cd -- '+shlex.quote(str(directory))+'\n').encode())
+            shell.stdin.flush()
+            time.sleep(.12)
+            result=preview('c')
+            assert result[0]==b'PW-CWD-1' and len(result)==2,result[:1]
+            assert base64.b64decode(result[1],validate=True)==os.fsencode(directory)
+            assert observe('c')==['PW-PANE-1','unbound']
+        print('PASS foreground shell directory after three changes, no OSC or tmux')
+        assert preview('b')[-1]==base64.b64encode(os.fsencode(dirs[2]))
+        print('PASS one-shot file lookup for a real tmux pane')
         extra=sp.Popen(ssh('a')+['-tt','127.0.0.1','exec tmux attach-session -t b'],
                        env=env,stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
         clients.append(extra)
         wait(lambda:len(tm('list-clients').splitlines())==3)
         assert observe('a')==['PW-PANE-1','ambiguous']
+        assert preview('a')==[b'PW-PANE-1',b'ambiguous']
         assert check('b',dirs[2])==other
         print('PASS ambiguous clients on the same connection rejected')
     finally:

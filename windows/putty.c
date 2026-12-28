@@ -133,6 +133,39 @@ void gui_term_process_cmdline(Conf *conf, char *cmdline)
     conf_set_int(conf, CONF_logtype, LGTYP_NONE);
 
 #ifdef PUTTY_WORKSTATION
+    if (!strcmp(cmdline, "--ws-config")) {
+        /* The workbench owns this exact process. Only display metadata
+         * crosses the pipe. Leave credentials and the full Conf here. */
+        HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+        HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (GetFileType(input) != FILE_TYPE_PIPE ||
+            GetFileType(output) != FILE_TYPE_PIPE)
+            cleanup_exit(1);
+        SetHandleInformation(input, HANDLE_FLAG_INHERIT, 0);
+        SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0);
+        do_defaults(NULL, conf);
+        if (!do_config(conf))
+            cleanup_exit(0);
+        prepare_session(conf);
+        conf_set_bool(conf, CONF_no_remote_resize, true);
+        conf_set_bool(conf, CONF_sunken_edge, false);
+        workstation_tab = true;
+        int proto = conf_get_int(conf, CONF_protocol);
+        const char *host = conf_get_str(conf, proto == PROT_SERIAL ?
+                                        CONF_serline : CONF_host);
+        const char *at = strrchr(host, '@');
+        if (at) host = at + 1;
+        unsigned char data[264] = {'P','W','C',1};
+        data[4] = proto == PROT_SSH;
+        data[5] = conf_get_int(conf, CONF_workstation_paste);
+        PUT_32BIT_MSB_FIRST(data + 6, conf_get_int(conf, CONF_port));
+        memcpy(data + 10, host, min(strlen(host), sizeof(data) - 11));
+        DWORD sent;
+        if (!WriteFile(output, data, sizeof(data), &sent, NULL) ||
+            sent != sizeof(data))
+            cleanup_exit(1);
+        return;
+    }
     if (!strncmp(cmdline, "-ws ", 4)) {
         configure_tab(conf);
         return;

@@ -14,8 +14,33 @@ namespace Workstation {
             catch(Exception){bad=true;}
             Check(bad,"reject invalid or ambiguous pane report");
         }
+        Until(()=>Phase(t)==7&&!t.Files.Busy&&Sftp.Operation(t.Engine,Sftp.Ready).Single()==1,"foreground SSH shell ready before file click");
         var p=t.Pane;var f=t.Files;int epoch=t.Epoch;
         Check(t.Target.PaneMode==0&&!f.Busy&&t==a.active,"pane tracking defaults off");
+        var model="model_test.tflite";
+        var cwd=PreviewRoot(t,epoch,model,null);
+        Until(()=>cwd.IsCompleted,"one-shot preview directory over SSH");
+        Check(cwd.Result=="/work/with space","one-shot shell path with space");
+        Check(RemotePath(cwd.Result,model)=="/work/with space/"+model&&f.Directory=="."&&!f.Loaded,
+              "file click resolves shell cwd without moving SFTP from home");
+        var tmux=PreviewRoot(t,epoch,model,"/old-prompt");
+        Until(()=>tmux.IsCompleted,"one-shot preview in tmux");
+        Check(tmux.Result=="/work/測試"&&f.Directory=="."&&p.Current==null,"pane lookup independent of SFTP");
+        var unknown=PreviewRoot(t,epoch,model,null);
+        Until(()=>unknown.IsCompleted,"ambiguous preview reply");
+        Check(unknown.Result==null&&f.Directory==".","no guessing on missing CWD");
+        bool seen=false;
+        var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+        timer.Tick+=delegate{
+            var dialog=a.w.OwnedWindows.Cast<System.Windows.Window>().FirstOrDefault(x=>x.IsVisible);
+            if(dialog==null)return;
+            var box=dialog.Content as System.Windows.Controls.TextBox;
+            seen=dialog.Title.EndsWith(model)&&box!=null&&box.Text.Contains("TFL3");
+            timer.Stop();dialog.Close();
+        };
+        timer.Start();a.PickedFile(t,new FilePick{Name=model});
+        Until(()=>!timer.IsEnabled,"preview window for clicked model");
+        Check(seen&&f.Directory=="."&&!f.Loaded,"TFLite binary preview from foreground cwd keeps SFTP home");
         a.SetPaneMode(t,2);
         Until(()=>p.Pending==null,"manual pane synchronization");
         Check(p.Current!=null&&p.Current.Pane=="%0"&&f.Directory=="/work/with space"&&!f.Loaded,"current pane without opening browser");

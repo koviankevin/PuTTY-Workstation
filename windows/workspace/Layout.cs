@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shell;
 using System.Xml;
 using System.Xml.Serialization;
 
@@ -31,8 +32,34 @@ namespace Workstation {
     bool stacked;
     bool? railChoice;
     bool RailOpen {get{return Get<Border>("Connections").Visibility==Visibility.Visible;}}
+    // When management is visible the tabs occupy the title area. Return
+    // the original system caption to the terminal-only view.
+    void SetupCaption(){
+        foreach(var id in new[]{"Rail","Tabs","Tools","More","WindowControls"})
+            WindowChrome.SetIsHitTestVisibleInChrome(Get<FrameworkElement>(id),true);
+        ActionOn("MinimizeWindow",()=>w.WindowState=WindowState.Minimized);
+        ActionOn("MaximizeWindow",()=>w.WindowState=w.WindowState==WindowState.Maximized?
+            WindowState.Normal:WindowState.Maximized);
+        ActionOn("CloseWindow",()=>w.Close());
+        w.StateChanged+=delegate{UpdateCaption();};
+    }
+    void UpdateCaption(){
+        bool combined=Get<Border>("HeaderBar").Visibility==Visibility.Visible;
+        if(combined!=(WindowChrome.GetWindowChrome(w)!=null)){
+            WindowChrome.SetWindowChrome(w,combined?new WindowChrome{
+                CaptionHeight=36,ResizeBorderThickness=new Thickness(5),
+                GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(0),
+                UseAeroCaptionButtons=false}:null);
+        }
+        bool max=w.WindowState==WindowState.Maximized;
+        var button=Btn("MaximizeWindow");
+        button.Content=max?"\uE923":"\uE922";button.ToolTip=max?"還原":"最大化";
+        System.Windows.Automation.AutomationProperties.SetName(button,(string)button.ToolTip);
+        ((FrameworkElement)w.Content).Margin=combined&&max?SystemParameters.WindowResizeBorderThickness:new Thickness(0);
+    }
     void SetRail(bool open){
         Get<Border>("HeaderBar").Visibility=Get<Border>("FooterBar").Visibility=Vis(open||active==null);
+        UpdateCaption();
         Get<ColumnDefinition>("RailCol").Width=new GridLength(open?248:0);
         Get<Border>("Connections").Visibility=Vis(open);
         Text("RailLabel").Text=open?"收起":"連線";
@@ -47,6 +74,7 @@ namespace Workstation {
     bool Split {get{return side.Active!=null;}}
     Terminal Slot(Session t){return t!=null&&t==side.Active?side:pane;}
     void SetupLayout(){
+        SetupCaption();
         Get<DockPanel>("FirstBox").Children.Add(pane);
         Get<DockPanel>("SecondBox").Children.Add(side);
         ActionOn("FirstTitle",delegate{Select(pane.Active);});
@@ -65,6 +93,7 @@ namespace Workstation {
         } else if(!Split){
             var other=tabs.FirstOrDefault(x=>x!=active);
             if(other==null){
+                if(active.Target.NativeConfig){OpenConfigured(vertical);return;}
                 if(!Ask("再連線一次到 "+active.Target.Endpoint+" 並分割畫面？"))return;
                 try{other=new Session(active.Target);tabs.Add(other);}
                 catch(Exception e){Warn(e.Message);return;}
@@ -238,14 +267,19 @@ namespace Workstation {
             Math.Max(area.Top,Math.Min(top,area.Bottom-height)),width,height);
     }
     WindowLayout Current(){
+        // A native PuTTY Conf can include proxy, command and authentication
+        // settings. Replaying only its host and port would change the route.
+        var saved=tabs.Where(t=>!t.Target.NativeConfig).ToList();
+        var first=saved.Contains(pane.Active)?pane.Active:saved.Contains(side.Active)?side.Active:saved.FirstOrDefault();
+        var second=first==pane.Active&&saved.Contains(side.Active)?side.Active:null;
         var bounds=w.RestoreBounds;
         if(bounds.IsEmpty)bounds=new Rect(w.Left,w.Top,w.ActualWidth,w.ActualHeight);
         var monitor=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
         var area=MonitorArea(monitor);
         return new WindowLayout{
             Display=monitor.DeviceName,OffsetX=bounds.Left-area.Left,OffsetY=bounds.Top-area.Top,
-            Tabs=tabs.Select(t=>t.Target.Copy()).ToList(),First=tabs.IndexOf(pane.Active),Second=tabs.IndexOf(side.Active),
-            Selected=tabs.IndexOf(active??pane.Active),Stacked=stacked,Ratio=Ratio(),
+            Tabs=saved.Select(t=>t.Target.Copy()).ToList(),First=saved.IndexOf(first),Second=saved.IndexOf(second),
+            Selected=saved.IndexOf(active==second&&second!=null?second:first),Stacked=stacked,Ratio=Ratio(),
             Left=bounds.Left,Top=bounds.Top,Width=bounds.Width,Height=bounds.Height,
             Maximized=w.WindowState==WindowState.Maximized,Rail=Get<ColumnDefinition>("RailCol").Width.Value>0
         };
@@ -259,7 +293,11 @@ namespace Workstation {
         if(auto&&savedClosing)return;
         string path=db.LayoutPath,temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try {
-            var list=windows.Where(x=>!x.closing&&x.tabs.Count!=0).Select(x=>x.Current()).ToList();
+            var list=windows.Where(x=>!x.closing&&x.tabs.Count!=0).Select(x=>x.Current()).Where(x=>x.Tabs.Count!=0).ToList();
+            if(list.Count==0&&windows.Any(x=>x.tabs.Any(t=>t.Target.NativeConfig))){
+                if(!auto)Warn("完整 PuTTY 連線請在原設定視窗保存，工作區不會以簡化設定重連。");
+                return;
+            }
             Validate(list);Directory.CreateDirectory(Path.GetDirectoryName(path));
             using(var stream=File.Create(temp))layouts.Serialize(stream,list);
             if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);

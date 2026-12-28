@@ -117,6 +117,7 @@ namespace Workstation {
         ShowPopup(menu,t);
     }
     void EditCurrent(Session t){
+        if(t.Target.NativeConfig){OpenConfigured();return;}
         var site=db.All.FirstOrDefault(s=>s.Name==t.Target.Name&&s.Endpoint==t.Target.Endpoint);
         if(site!=null)Edit(site);else{Edit(t.Target.Copy());editing=null;EditorMode();}
         if(active==null)Advanced();

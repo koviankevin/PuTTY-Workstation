@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.12.0 · Windows x64
+# PuTTY Workstation 1.12.1 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.12.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.12.0/PuTTY-Workstation-1.12.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.12.1/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.12.1/PuTTY-Workstation-1.12.1-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按需開啟。如要使用 tmux，請自行在遠端啟動。1.12 可選擇讀取目前窗格的工作目錄。Windows 不會自動啟動或接回 tmux，也不會監看 AI 工作。舊站台、工作區的啟動及接回選項不再生效，舊工作綁定檔保留在原處。
 
@@ -13,6 +13,14 @@ SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按
 [版本紀錄](CHANGELOG.md) · [Windows 測試和安全檢查](WINDOWS-QA.md)
 
 Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站台與工作區。登入前請核對主機指紋。
+
+## 1.12.1 單排標題與檔案位置
+
+- **工作台選單**　Ctrl + Shift + P 開啟深色選單。展開管理介面時，分頁與視窗控制共用一排。收起管理介面時保留 Windows 標題列。
+- **完整 PuTTY 設定**　從工作台左下角開啟，按「連線」後，原程序加入工作台分頁。請在完整設定內儲存傳統站台。這類分頁不會加入工作區還原或最近關閉清單，以免用基本連線參數取代代理、金鑰或其他傳統選項。複製連線時會再開啟完整設定。從命令列傳入 `--classic` 仍可單獨啟動。
+- **SFTP**　新連線預設從伺服器指定的登入起始目錄（一般是家目錄，在面板中以 `.` 表示）開啟。若要取消這次連線的目錄跟隨，點面板頂端 →「SFTP 登入家目錄」。站台指定的跟隨模式與專案保存的起始位置仍有效。
+- **點檔案預覽**　按 Ctrl + Shift + 左鍵點目前畫面上的檔名。預設模式遇到相對路徑會在同一 SSH 上單次查詢目前的 Shell 或 tmux 窗格目錄，SFTP 留在原處。查詢使用 Python 3、Linux /proc 和 OpenSSH，須能辨認唯一的前景登入 Shell 或預設 socket 的 tmux 用戶端。無法確認時請填完整路徑。歷史輸出或指定其他資料夾的 ls 可能與目前位置不同。TFLite 顯示檔案開頭最多 64 KiB 的十六進位資料。
+- **下載**　只執行程式可選單檔 EXE。ZIP 另含 START.txt、README、版本紀錄、測試紀錄、授權、截圖與校驗檔，程式執行時不需要這些附檔。
 
 ## 1.12 跟著 tmux 窗格找檔案
 
@@ -32,7 +40,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 ### 支援的遠端環境
 
-預設關閉。請只在信任的 Linux 主機啟用。需 OpenSSH 允許同一連線開啟命令通道、Python 3、可讀取相關程序的 `/proc`、同帳號的預設 tmux socket，以及能存取該路徑的 SFTP。每次查詢會短暫執行內嵌的唯讀 Python 程式，依 SSH 工作程序比對 tmux 用戶端，讀取 `pane_current_path`。沒有第二次登入、常駐服務或 `tmux.conf` 變更。SFTP 收起時不定時查詢。
+自動跟隨預設關閉。請只在信任的 Linux 主機啟用。需 OpenSSH 允許同一連線開啟命令通道、Python 3、可讀取相關程序的 `/proc`、同帳號的預設 tmux socket，以及能存取該路徑的 SFTP。每次查詢會短暫執行內嵌的唯讀 Python 程式，依 SSH 工作程序比對 tmux 用戶端，讀取 `pane_current_path`。沒有第二次登入、常駐服務或 `tmux.conf` 變更。SFTP 收起時不定時查詢。
 
 若無法唯一配對、兩個 tmux 用戶端共用同一 SSH、遠端不允許查詢或目錄無法讀取，面板保留原位置並顯示「tmux 暫停」。自動模式會停止使用舊路徑發起新的窗格上傳。可切回固定模式。自訂 socket、巢狀 tmux、從窗格再 SSH 到另一台主機，以及容器內外不同的路徑，均無法保證對應到內層目錄。
 
@@ -340,7 +348,7 @@ Ctrl + Shift + 左鍵點提交簡碼或 PID，先選擇操作再確認。點 IP:
 - **備份與還原**　以 Windows DPAPI 加密站台和上次儲存的工作區，產生 `.pwb`，請在原電腦、原 Windows 帳戶還原。還原前會確認取代範圍。不含私鑰檔、Windows Hello、更新信任設定與傳統站台。
 - **更新驗證**　可手動選擇具有同名 `.zip.p7s` 簽章的 ZIP，或指定固定磁碟上不含連結的本機資料夾，在啟動時尋找 `PuTTY-Workstation-update.zip` 及其簽章。須提供可信來源的發行憑證 SHA-256 指紋。驗證成功的較新版本會解壓到 `%LOCALAPPDATA%\PuTTYWorkstation\Updates`，由你選擇何時開啟。此為獨立的本機 CMS 更新選項。GitHub 正式版另使用 .zip.sig 專案簽章。
 - **本機檔案**　`%LOCALAPPDATA%\PuTTYWorkstation` 下的 `sites.xml`、`workspace.xml` 及 `desktop.xml` 以明文保存站台、工作區和工作台選項，可能含帳號、主機、私鑰路徑和常用指令。程式不記錄登入密碼或私鑰內容。刪除站台不會清除先前的工作區快照。
-- **傳統站台**　「完整 PuTTY 設定」在獨立視窗開啟完整設定。兩種介面各自保存站台，使用相同的 PuTTY 主機金鑰快取。
+- **傳統站台**　「完整 PuTTY 設定」使用傳統設定視窗，連線後加入工作台分頁。兩種介面各自保存站台，使用相同的 PuTTY 主機金鑰快取。
 
 ## 快捷鍵
 

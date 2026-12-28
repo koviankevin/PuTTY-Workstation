@@ -9,7 +9,7 @@ fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().r
 class Fixture(p.ServerInterface):
     def __init__(self,mode='ok',listener=None):
         self.mode=mode
-        self.pane_queries=0;self.pane_answers=[];self.tree_roots=[]
+        self.pane_queries=0;self.pane_answers=[];self.tree_roots=[];self.preview_answers=[]
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event()
         self.sock=socket.socket() if listener is None else listener.dup()
@@ -70,15 +70,19 @@ class Fixture(p.ServerInterface):
             parts=shlex.split(command.decode())
             script=parts[3]
             if script.startswith('# ws-pane-v1'):
-                self.pane_queries+=1
                 src=ROOT/'ssh/ws-pane.py'
                 if not src.exists():src=ROOT/'source/ssh/ws-pane.py'
                 assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
-                assert len(parts)==4 and self.pane_answers
-                answer=self.pane_answers.pop(0)
+                if parts[4:]==['preview']:
+                    assert self.preview_answers
+                    answer=self.preview_answers.pop(0)
+                else:
+                    self.pane_queries+=1
+                    assert len(parts)==4 and self.pane_answers
+                    answer=b'PW-PANE-1 '+self.pane_answers.pop(0)
                 def pane():
                     time.sleep(.06)
-                    c.sendall(b'PW-PANE-1 '+answer+b'\n')
+                    c.sendall(answer+b'\n')
                     c.send_exit_status(0);c.shutdown_write();c.close()
                 threading.Thread(target=pane,daemon=True).start()
                 return True
@@ -202,6 +206,7 @@ class Store(p.SFTPServerInterface):
             a=p.SFTPAttributes();a.filename=name;a.st_mode=mode;a.st_size=size
             a.st_uid=500;a.st_gid=500;a.st_atime=a.st_mtime=1660000000
             a.attr={'info':'qa'};values.append(a)
+        if path=='/work/測試':entry('model_test.tflite',0o100600,8)
         if path=='.':
             entry('reports',0o40755,0)
             entry('readme.txt',0o100600,1024)
@@ -221,6 +226,9 @@ class Store(p.SFTPServerInterface):
             if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o100600,len(f.data))
         return values
     def open(self,path,flags,attr):
+        if path=='/work/測試/model_test.tflite':
+            assert not flags&os.O_WRONLY
+            f=File(path,self.owner);f.data=b'\x08\0\0\0TFL3';return f
         if path=="/work/with space/preview.png":path="./preview.png"
         if path.startswith('./reports/') and hasattr(self.owner,'reports'):
             assert not flags&os.O_WRONLY

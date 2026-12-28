@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.12.0.0")]
+[assembly:AssemblyVersion("1.12.1.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -86,7 +86,7 @@ namespace Workstation {
             ShowSummary();
         };
         ActionOn("Connect",ConnectEditor);
-        ActionOn("Classic",delegate{try{using(var proc=Terminal.Start(null)){} }catch(Exception e){Warn(e.Message);}});
+        ActionOn("Classic",OpenConfigured);
         ActionOn("More",delegate{
             var m=Options(null);
             m.PlacementTarget=Btn("More");m.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;m.IsOpen=true;
@@ -108,7 +108,7 @@ namespace Workstation {
                 closing=true;foreach(var t in tabs.ToArray())CloseEngine(t);
             }
         };
-        w.Closed+=delegate{FinishSwitch(false);timer.Stop();windows.Remove(this);};
+        w.Closed+=delegate{CancelConfig();FinishSwitch(false);timer.Stop();windows.Remove(this);};
         w.Deactivated+=delegate{FinishSwitch(false);};
         w.Activated+=delegate{if(!locked&&active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();};
         timer.Tick+=delegate{Tick();};
@@ -207,7 +207,7 @@ namespace Workstation {
     void UpdateBar(){
         var s=active==null?null:active.Target;
         UpdateTitle();
-        Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?"等待重新連線   ":s.Production?"●   正式機   ":"SSH   •   ")+s.Endpoint;
+        Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?"等待重新連線   ":s.Production?"●   正式機   ":s.OtherProtocol?"PuTTY   •   ":"SSH   •   ")+s.Endpoint;
         Text("Status").Foreground=ColorOf(s!=null&&s.Production?"#FF9184":"#B4C6D9");
         SetFade(s==null?100:s.Opacity);
         Text("Detail").Text=s==null?"連線後按 Ctrl + Shift + P 開啟管理選單":

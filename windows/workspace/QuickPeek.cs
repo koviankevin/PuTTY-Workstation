@@ -78,6 +78,15 @@ namespace Workstation {
         if(name.StartsWith("~/"))return "./"+name.Substring(2);
         return dir.TrimEnd('/')+"/"+(name.StartsWith("./")?name.Substring(2):name);
     }
+    // An explicit click may resolve a missing OSC 7 hint once. Never change
+    // SFTP, write to the PTY or start a polling loop from a preview.
+    static async Task<string> PreviewRoot(Session t,int epoch,string name,string hint){
+        if(t.Target.PaneMode!=0)return ProjectRoot(t);
+        if(name.StartsWith("/")||name.StartsWith("~/"))return null;
+        if(t.Target.Follow&&FilePick.Absolute(hint))return hint;
+        try{return PaneLocation.PreviewDirectory(await Query(t,epoch,Sftp.Locate));}
+        catch(Exception){return null;}
+    }
     async void PickedFile(Session t,FilePick hit){
         if(locked||t!=active||!tabs.Contains(t))return;
         int epoch=t.Epoch;
@@ -85,13 +94,16 @@ namespace Workstation {
             if(hit.Name==""||!Live(t,epoch)||active!=t)return;
             if(!w.IsEnabled)return;
             int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
-            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(hit.Name.StartsWith("/")||
-               ((t.Target.Follow||t.Target.PaneMode!=0)&&FilePick.Absolute(hit.Hint)&&!hit.Name.StartsWith("~/")))){
-                var path=RemotePath(hit.Hint,clean);
+            int revision=t.Pane.Revision;
+            string dir=hit.Scrolled?null:await PreviewRoot(t,epoch,clean,hit.Hint);
+            if(!Live(t,epoch)||active!=t||!w.IsEnabled||t.Pane.Revision!=revision)return;
+            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(clean.StartsWith("/")||
+               (FilePick.Absolute(dir)&&!clean.StartsWith("~/")))){
+                var path=RemotePath(dir,clean);
                 try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
             }
-            FilePrompt(w,t,hit.Name,hit.Hint);
+            FilePrompt(w,t,hit.Name,dir);
         }catch(Exception ex){if(Live(t,epoch)&&active==t)Warn(ex.Message);}
     }
     void FilePrompt(Window owner,Session t,string name,string dir){
@@ -100,13 +112,17 @@ namespace Workstation {
         if(!FilePick.Absolute(dir))dir=null;
         if(name.Length>4096||Regex.IsMatch(name,@"[\p{Cc}\p{Cf}]"))name="";
         int line=FilePick.Line(name);name=FilePick.Suggest(name);
-        var d=Sheet("預覽遠端檔案",665,350);d.Owner=owner;
+        var d=Sheet("預覽遠端檔案",665,306);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
-        var page=Page("預覽遠端檔案",t.Target.Endpoint+"    ·    "+(dir==null?"請確認目錄，相對路徑以 SFTP 登入目錄為準。":"請確認路徑，窗格可能已切換目錄。"));
-        var path=Input(page,"遠端路徑",name==""&&dir!=null?dir.TrimEnd('/')+"/":RemotePath(dir??t.Files.Directory,name),4096);
+        bool unknown=dir==null&&name!=""&&!name.StartsWith("/")&&!name.StartsWith("~/")&&t.Target.PaneMode==0;
+        var page=new StackPanel();
+        page.Children.Add(Info(t.Target.Endpoint+"    ·    "+(unknown?
+            "無法確認終端目錄，請輸入完整路徑。":"請確認要預覽的路徑。")));
+        var path=Input(page,"遠端路徑",unknown?name:name==""&&dir!=null?dir.TrimEnd('/')+"/":RemotePath(dir??t.Files.Directory,name),4096);
         var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
         var open=Link("預覽",delegate{},true);open.IsDefault=true;
         open.Click+=async delegate{
+            if(unknown&&!FilePick.Absolute(path.Text)){note.Text="請輸入以 / 開頭的完整遠端路徑，或從 SFTP 選取檔案。";path.Focus();return;}
             open.IsEnabled=false;note.Text="讀取中…";
             try{await OpenRemote(d,t,epoch,path.Text,line);if(d.IsVisible)d.Close();}
             catch(Exception ex){note.Text=ex.Message;open.IsEnabled=true;}
@@ -143,7 +159,7 @@ namespace Workstation {
                 else if(Regex.IsMatch(name,@"(?i)\.(zip|tar|tgz|gz)$")){
                     if(file.Size>16UL*1024*1024)throw new IOException("壓縮目錄預覽上限為 16 MiB。仍可下載原檔。");
                     special=ArchiveList(name,PeekBytes(t,path,file.Size,16777216));
-                }else if(Regex.IsMatch(name,@"(?i)\.(bin|dat|o|so|exe|dll|elf|raw)$"))
+                }else if(Regex.IsMatch(name,@"(?i)\.(bin|dat|o|so|exe|dll|elf|raw|tflite)$"))
                     special=HexDump(PeekBytes(t,path,file.Size,65536));
                 else try{text=line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);}
                 catch(IOException ex){

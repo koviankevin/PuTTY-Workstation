@@ -72,7 +72,8 @@ namespace Workstation {
         if(only!=null){
             p.Plans.Add(CapturePlan(only));if(p.Plans[0].Rules.Count==0)throw new IOException("請先建立至少一條已確認的轉送。");
         }else foreach(var v in windows.Where(x=>!x.closing&&x.tabs.Count>0&&(all||x==this))){
-            p.Windows.Add(v.Current());p.Plans.AddRange(v.tabs.Select(CapturePlan));
+            var snapshot=v.Current();if(snapshot.Tabs.Count==0)continue;
+            p.Windows.Add(snapshot);p.Plans.AddRange(v.tabs.Where(t=>!t.Target.NativeConfig).Select(CapturePlan));
         }
         CheckProjects(new List<ProjectLayout>{p});return p;
     }

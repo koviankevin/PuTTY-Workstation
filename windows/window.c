@@ -2453,6 +2453,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_CREATE:
         break;
 #ifdef PUTTY_WORKSTATION
+      case WM_WINDOWPOSCHANGING:
+        if (workstation_tab && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
+            /* A docked terminal has no independent position or frame.
+             * Ignore late top-level placement from startup or DPI changes. */
+            WINDOWPOS *pos = (WINDOWPOS *)lParam;
+            RECT client;
+            if (!(pos->flags & SWP_NOMOVE))
+                pos->x = pos->y = 0;
+            if (!(pos->flags & SWP_NOSIZE) &&
+                GetClientRect(GetParent(hwnd), &client) &&
+                client.right > 1 && client.bottom > 1) {
+                pos->cx = client.right;
+                pos->cy = client.bottom;
+            }
+        }
+        break;
       case WM_DROPFILES: {
         HDROP drop = (HDROP)wParam;
         if (wgs && workstation_tab && IsWindowEnabled(hwnd) &&

@@ -695,6 +695,18 @@ namespace Workstation {
             PaneChecks(a,copy,reopened);
             a.CloseEngine(copy);Until(()=>a.tabs.Count==1,"close duplicate");
             a.CloseEngine(reopened);Until(()=>a.tabs.Count==0,"close reopened");
+            a.Btn("Classic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(a.configuring!=null,"full configuration process started");
+            int configPid=a.configuring.Id;
+            File.WriteAllText("config-pid",configPid.ToString());
+            Until(()=>a.active!=null&&a.active.Docked&&File.Exists("configured"),"full PuTTY settings opens inside workspace");
+            var configured=a.active;
+            Check(configured.Engine.Id==configPid&&configured.Target.NativeConfig&&configured.Target.Host=="127.0.0.1"&&
+                a.Current().Tabs.Count==0,"configured process reused and private settings not replayed");
+            a.ToggleFiles(true);
+            Until(()=>!configured.Files.Busy&&configured.Files.Loaded,"configured tab SFTP ready");
+            Check(configured.Files.Directory=="."&&configured.Files.Entries.Any(x=>x.Name=="readme.txt"),"configured tab starts at SFTP home");
+            a.CloseEngine(configured);Until(()=>a.tabs.Count==0,"configured tab closes");
             db.Update(db.All[0],null);var again=new Catalog(dir);again.Load();
             Check(again.All.Count==1&&again.All[0].Name=="Build Server","delete only selected site");
             File.AppendAllText("results.txt","DONE\r\n");return 0;

@@ -22,9 +22,10 @@ namespace Workstation {
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
     public int Accent, Font, TextSize=12, LineGap, Theme, Opacity=100, Expire;
     [XmlIgnore] internal string RouteId="";
+    [XmlIgnore] internal bool NativeConfig,OtherProtocol;
     internal string LoginId {get{return Endpoint+RouteId;}}
     public int Port = 22, Paste = 1;
-    public string Endpoint { get { return (String.IsNullOrEmpty(User) ? "" : User+"@") +
+    public string Endpoint { get { if(OtherProtocol)return Host; return (String.IsNullOrEmpty(User) ? "" : User+"@") +
         (Host.Contains(":") ? "["+Host+"]" : Host) + ":" + Port; } }
     public Site Copy() { return (Site)MemberwiseClone(); }
     public void Check() {

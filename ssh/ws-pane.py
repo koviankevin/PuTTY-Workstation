@@ -4,6 +4,7 @@ import base64
 import os
 import re
 import subprocess
+import sys
 import unicodedata
 
 
@@ -48,10 +49,49 @@ def attached(worker):
     return matches
 
 
+def shell_path(worker):
+    # Only inspect PTY children of this connection's SSH worker. Do not
+    # read command lines, shell history, environment files or terminal text.
+    with open('/proc/%d/task/%d/children' % (worker, worker), 'rb') as stream:
+        children = stream.read(4097)
+    if len(children) > 4096:
+        return None
+    sessions = []
+    for child in children.split():
+        pid = int(child)
+        try:
+            with open('/proc/%d/stat' % pid, 'rb') as stream:
+                name, fields = stream.read(4096).rsplit(b')', 1)
+        except FileNotFoundError:
+            continue
+        fields = fields.split()
+        if int(fields[1]) == worker and int(fields[4]) != 0:
+            sessions.append((pid, name.split(b'(', 1)[1], fields))
+    if len(sessions) != 1:
+        return None
+    pid, name, fields = sessions[0]
+    if name.lstrip(b'-') not in (b'sh', b'bash', b'dash', b'zsh', b'fish',
+                                 b'ksh', b'ksh93', b'csh', b'tcsh', b'ash'):
+        return None
+    if fields[2] != fields[5] or int(fields[3]) != pid:
+        return None  # not the foreground login shell
+    path = os.readlink(b'/proc/%d/cwd' % pid)
+    if (not path.startswith(b'/') or len(path) > 4096 or path.endswith(b' (deleted)') or
+            any(unicodedata.category(c) in ('Cc', 'Cf') for c in path.decode('utf-8'))):
+        return None
+    return pid, path
+
+
 def lookup():
     worker = login(os.getpid())
     if not worker or not os.environ.get('SSH_CONNECTION'):
         return 'unbound'
+    if sys.argv[1:] == ['preview']:
+        direct = shell_path(worker)
+        if direct:
+            if direct != shell_path(worker):
+                return 'changed'
+            return 'shell ' + base64.b64encode(direct[1]).decode('ascii')
     matches = attached(worker)
     if len(matches) != 1:
         return 'ambiguous' if matches else 'unbound'
@@ -75,4 +115,7 @@ try:
     answer = lookup()
 except (OSError, ValueError, IndexError, subprocess.SubprocessError):
     answer = 'unavailable'
-print('PW-PANE-1 ' + answer)
+if answer.startswith('shell '):
+    print('PW-CWD-1 ' + answer[6:])
+else:
+    print('PW-PANE-1 ' + answer)

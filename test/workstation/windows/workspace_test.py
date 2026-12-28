@@ -178,6 +178,9 @@ try:
                         left=b'230 501 %0 '+base64.b64encode(b'/work/with space')
                         right=b'230 501 %7 '+base64.b64encode('/work/測試'.encode())
                         temp.folders.add('/work/測試')
+                        temp.preview_answers=[b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
+                            b'PW-PANE-1 '+right,b'PW-PANE-1 ambiguous',
+                            b'PW-CWD-1 '+base64.b64encode('/work/測試'.encode())]
                         temp.pane_answers=[left,right,right,left,left,left,left,right,b'ambiguous',
                             b'230 501 %9 '+base64.b64encode(b'/denied'),right,left,right]
                     extra_sessions.append(temp)
@@ -190,10 +193,33 @@ try:
                     ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x111,1000,0))
                     assert temp.ready.wait(6)
                     (run/('ready'+str(j))).write_text('ready')
+                wait(lambda:(run/'config-pid').exists() or a.done(),32,'workstation full settings')
+                if not a.done():
+                    engine=int((run/'config-pid').read_text())
+                    def full_dialog():
+                        return next((x for x in enum() if pid(x)==engine and cls(x)=='PuTTYConfigBox'),None)
+                    config=wait(full_dialog,8,'native configuration')
+                    wait(lambda:len(enum(config))>=28,what='configuration fields')
+                    time.sleep(.3)
+                    edits=[x for x in enum(config) if cls(x)=='Edit' and api(U,'GetDlgCtrlID',I,H)(x)!=31001]
+                    assert len(edits)==4
+                    configured=Fixture()
+                    extra_sessions.append(configured)
+                    put(edits[0],'fixture@127.0.0.1')
+                    put(edits[1],str(configured.port))
+                    click(button(config,'Open'))
+                    h=wait(hostdialog,10,'configured tab host key')
+                    time.sleep(.15)
+                    assert fp in ' '.join(txt(x) for x in enum(h))
+                    ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x111,1000,0))
+                    assert configured.ready.wait(7)
+                    (run/'configured').write_text('ready')
                 wait(a.done,55,'workspace checks')
                 if (run/'error.txt').exists():raise AssertionError((run/'error.txt').read_text(encoding='utf-8')[:500])
                 assert extra_sessions[0].pane_queries==0
-                assert temp.pane_queries==13 and not temp.pane_answers
+                assert temp.pane_queries==13 and not temp.pane_answers and not temp.preview_answers
+                assert configured.listed==['.']
+                print('PASS full PuTTY Open returns to a tab, one SSH login, SFTP home')
                 assert temp.tree_roots==['/work/測試']
                 assert temp.files['/work/with space/pane-upload.txt'].data==b'pane test'
                 assert temp.files['/work/with space/pane-second.txt'].data==b'confirmed destination'

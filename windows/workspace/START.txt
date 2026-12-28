@@ -1,10 +1,15 @@
-PuTTY Workstation 1.12.0 · Windows x64
+PuTTY Workstation 1.12.1 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。右上角「⋯」可匯入 PuTTY 或 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
 「工具」可查看連線診斷。進階設定的「終端外觀」可開啟錯誤、IP、路徑及自訂字詞高亮。
 
 預設滿版終端機。右鍵點標題列可開工作台選單。
+      工作台與分頁共用一排。從「完整 PuTTY 設定」連線後也會進入分頁。
+      請在完整設定內保存傳統站台，這類分頁不會用簡化設定自動還原。
+      SFTP 預設顯示登入家目錄（.），點面板頂端即可回到家目錄。
+      Ctrl + Shift + 左鍵點相對檔名時，預設會單次查詢目前的 Shell 或 tmux 目錄。
+      在支援的 Linux 主機上不必啟用持續跟隨。查不到目錄時請輸入完整路徑。
       站台進階設定可選 SSH 跳板、跟隨目錄與 Ctrl 懸停。Ctrl + Shift + 左鍵開完整預覽。
       圖片可用方向鍵切換、滾輪縮放。文字預覽可開樹狀、圖表與波形。
       Ctrl + Shift + Space 搜尋 Shell 整合，可選 Bash 或 Zsh，核對後自行按 Enter。

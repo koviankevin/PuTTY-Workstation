@@ -73,7 +73,7 @@ namespace Workstation {
         if(GetParent(t.Handle)!=Container) {
             int style=GetWindowLong(t.Handle,-16);
             SetWindowLong(t.Handle,-16,(style & ~unchecked((int)0x80CF0000))|0x40000000);
-            SetWindowLong(t.Handle,-20,GetWindowLong(t.Handle,-20)&~0x40100);
+            SetWindowLong(t.Handle,-20,GetWindowLong(t.Handle,-20)&~0x40300);
             SetParent(t.Handle,Container);
             if(GetParent(t.Handle)!=Container)return false;
         }
@@ -96,10 +96,10 @@ namespace Workstation {
         // the download before launching it. Never search for a sibling core.
         using(var current=Process.GetCurrentProcess()){
             string path=current.MainModule.FileName;
-            var info=new ProcessStartInfo(path,s==null?"--classic":s.Arguments());
+            var info=new ProcessStartInfo(path,s==null?"--ws-config":s.Arguments());
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
-            info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
+            info.RedirectStandardInput=info.RedirectStandardOutput=true;
             foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","GAP","CUSTOM_F12","RETRY","FIND","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","MAP","HOVER","HIGHLIGHT","MARKS"})
                 info.EnvironmentVariables.Remove("PW_"+name);
             if(s!=null){
@@ -151,6 +151,10 @@ namespace Workstation {
     public IntPtr Handle;
     public bool Docked;
     public DateTime Started=DateTime.UtcNow;
-    public Session(Site s){Target=s.Copy();Engine=Terminal.Start(Target);}
+    public Session(Site s){
+        if(s.NativeConfig)throw new InvalidOperationException("請從完整 PuTTY 設定開啟這條連線。");
+        Target=s.Copy();Engine=Terminal.Start(Target);
+    }
+    public Session(Site s,Process configured){Target=s;Engine=configured;}
  }
 }

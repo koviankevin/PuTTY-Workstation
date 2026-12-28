@@ -16,17 +16,28 @@ namespace Workstation {
     internal bool Matches(PaneLocation other){
         return other!=null&&Server==other.Server&&Client==other.Client&&Pane==other.Pane&&Path==other.Path;
     }
+    static string DirectoryName(string value){
+        byte[] raw=Convert.FromBase64String(value);
+        string path=new UTF8Encoding(false,true).GetString(raw);
+        if(raw.Length>4096||Convert.ToBase64String(raw)!=value||!FilePick.Absolute(path)||
+           path.Contains("//")||path.Split('/').Any(x=>x=="."||x==".."))
+            throw new IOException("無法確認遠端目錄。");
+        return path;
+    }
+    internal static string PreviewDirectory(byte[] reply){
+        if(reply.Length<=5550){
+            var match=Regex.Match(Encoding.ASCII.GetString(reply),@"\APW-CWD-1 ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");
+            if(match.Success)return DirectoryName(match.Groups[1].Value);
+        }
+        return Decode(reply).Path;
+    }
     internal static PaneLocation Decode(byte[] reply){
         if(reply.Length<=5550){
             string data=Encoding.ASCII.GetString(reply);
             var match=Regex.Match(data,@"\APW-PANE-1 ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9}) (%[0-9]{1,10}) ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");
             if(match.Success){
                 var g=match.Groups;
-                byte[] raw=Convert.FromBase64String(g[4].Value);
-                string path=new UTF8Encoding(false,true).GetString(raw);
-                if(raw.Length<=4096&&Convert.ToBase64String(raw)==g[4].Value&&FilePick.Absolute(path)&&
-                   !path.Contains("//")&&!path.Split('/').Any(x=>x=="."||x==".."))
-                    return new PaneLocation{Server=g[1].Value,Client=g[2].Value,Pane=g[3].Value,Path=path};
+                return new PaneLocation{Server=g[1].Value,Client=g[2].Value,Pane=g[3].Value,Path=DirectoryName(g[4].Value)};
             }
         }
         throw new IOException("無法確認目前的 tmux 窗格。");
@@ -56,6 +67,11 @@ namespace Workstation {
         Menu(menu,(mode==2?"✓  ":"")+"tmux · 手動同步",()=>SetPaneMode(t,2));
         Menu(menu,(mode==3?"✓  ":"")+"固定在目前 SFTP 目錄",()=>SetPaneMode(t,3));
         if(mode==1||mode==2)Menu(menu,"立即同步目前窗格",()=>FollowNow(t,true));
+        Menu(menu,"SFTP 登入家目錄",()=>{
+            if(t!=active||!Live(t,t.Epoch)||t.Files.Busy)return;
+            t.Target.Follow=false;t.Target.PaneMode=0;t.Pane.Reset();t.Files.Open=true;
+            Request(t,Sftp.List,".",null);
+        });
     }
     void SetPaneMode(Session t,int mode){
         if(active!=t||!Live(t,t.Epoch))return;
@@ -148,7 +164,10 @@ namespace Workstation {
         if(await PreparePane(t))Changes(w,t,ProjectRoot(t));
     }
     async void PromptCurrent(Session t,string name){
-        if(await PreparePane(t))FilePrompt(w,t,name,t.Target.PaneMode!=0?ProjectRoot(t):null);
+        if(!await PreparePane(t))return;
+        int epoch=t.Epoch;
+        string dir=await PreviewRoot(t,epoch,name,null);
+        if(active==t&&Live(t,epoch)&&w.IsEnabled)FilePrompt(w,t,name,dir);
     }
  }
 }

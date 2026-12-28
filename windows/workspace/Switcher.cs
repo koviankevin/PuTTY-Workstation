@@ -53,7 +53,7 @@ namespace Workstation {
     }
     readonly List<Site> recentClosed=new List<Site>();
     void SaveClosed(Session t){
-        if(closing||locked)return;
+        if(closing||locked||t.Target.NativeConfig)return;
         var s=t.Target.Copy();
         s.Paste=Math.Min(1,s.Paste);
         s.RestorePorts=false;
@@ -71,6 +71,7 @@ namespace Workstation {
     }
     void DuplicateTab(Session from){
         if(locked||closing||!tabs.Contains(from))return;
+        if(from.Target.NativeConfig){OpenConfigured();return;}
         try{
             var s=from.Target.Copy();s.Paste=Math.Min(1,s.Paste);
             var before=active;Open(s);
