@@ -54,8 +54,19 @@
   </Style>
   <Style TargetType="ContextMenu"><Setter Property="Background" Value="#1C2736"/><Setter Property="Foreground" Value="#F3F6FB"/><Setter Property="BorderBrush" Value="#36465D"/><Setter Property="Padding" Value="4"/></Style>
   <Style TargetType="MenuItem"><Setter Property="Foreground" Value="#E5ECF8"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-   <Border x:Name="R" CornerRadius="4" Background="Transparent" Padding="12,8"><ContentPresenter ContentSource="Header"/></Border>
-   <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="R" Property="Background" Value="#37495E"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="R" Property="Opacity" Value=".4"/></Trigger></ControlTemplate.Triggers>
+   <Grid>
+    <Border x:Name="R" CornerRadius="4" Background="Transparent" Padding="12,8">
+     <DockPanel><TextBlock x:Name="Arrow" DockPanel.Dock="Right" Margin="24,0,0,0" Foreground="#99B3CA" Text="›" Visibility="Collapsed"/>
+      <TextBlock DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Margin="18,0,0,0" Foreground="#A7BBD1" HorizontalAlignment="Right"/>
+      <ContentPresenter ContentSource="Header"/></DockPanel>
+    </Border>
+    <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-3" IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False">
+     <Border Background="#1C2736" BorderBrush="#36465D" BorderThickness="1" CornerRadius="5" Padding="4">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="500"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/></ScrollViewer>
+     </Border>
+    </Popup>
+   </Grid>
+   <ControlTemplate.Triggers><Trigger Property="HasItems" Value="True"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="R" Property="Background" Value="#37495E"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="R" Property="Opacity" Value=".4"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter></Style>
   <Style x:Key="Label" TargetType="TextBlock"><Setter Property="Foreground" Value="#B6C4D6"/><Setter Property="Margin" Value="0,0,0,8"/><Setter Property="FontSize" Value="13"/></Style>
  </Window.Resources>
@@ -84,10 +95,10 @@
      <Border Height="1" Background="#2C3646" Margin="0,0,0,9"/>
      <Button x:Name="Resume" Content="還原上次工作區" HorizontalContentAlignment="Left" Foreground="#79E3C6" Visibility="Collapsed" ToolTip="先檢視連線目的地，再重新登入"/>
      <Button x:Name="Preferences" Content="工作台設定" HorizontalContentAlignment="Left" Foreground="#C2D5EF"/>
-     <Button x:Name="Classic" ToolTip="在獨立視窗開啟舊版站台與完整進階設定" HorizontalContentAlignment="Left" Foreground="#B5C3D4">
-      <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="傳統 PuTTY 設定"/></StackPanel>
+     <Button x:Name="Classic" ToolTip="搜尋 PuTTY 設定、管理傳統站台及其他協定" HorizontalContentAlignment="Left" Foreground="#B5C3D4">
+      <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="完整 PuTTY 設定"/></StackPanel>
      </Button>
-     <TextBlock Text="Workstation   1.8.0" Foreground="#879AB1" FontSize="11.5" Margin="10,7,0,0"/>
+     <TextBlock x:Name="ReleaseLabel" Foreground="#879AB1" FontSize="11.5" Margin="10,7,0,0"/>
     </StackPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Sites"/></ScrollViewer>
    </DockPanel>
@@ -104,7 +115,7 @@
      </Button>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
       <StackPanel Orientation="Horizontal" x:Name="Tools" Visibility="Collapsed" Margin="0,0,7,0">
-       <Button x:Name="Toolbox" Content="工具  ▾" Height="32" Padding="10,0" FontSize="13" ToolTip="搜尋、常用指令、tmux 與監控"/>
+       <Button x:Name="Toolbox" Content="工具  ▾" Height="32" Padding="10,0" FontSize="13" ToolTip="搜尋、常用指令與主機監控"/>
        <Button x:Name="Files" Content="SFTP" FontSize="12" FontWeight="SemiBold" Height="32" Foreground="#6EE5C6" ToolTip="檔案總管 · 使用選取的 SSH 連線"/>
       </StackPanel>
       <Button x:Name="More" Style="{StaticResource Glyph}" Content="&#xE712;" ToolTip="分頁與視窗選單"/>

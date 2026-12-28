@@ -97,11 +97,23 @@ namespace Workstation {
             if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
+    static bool LocalUpdateSource(string dir,string pin){
+        if(String.IsNullOrEmpty(dir)||!Regex.IsMatch(pin??"",@"\A[0-9a-fA-F]{64}\z")||
+           !Regex.IsMatch(dir,@"\A[A-Za-z]:\\")||dir.Length>500)return false;
+        try{
+            if(new DriveInfo(Path.GetPathRoot(dir)).DriveType!=DriveType.Fixed)return false;
+            for(var d=new DirectoryInfo(dir);d!=null;d=d.Parent)
+                if(!d.Exists||(d.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+            return true;
+        }catch(Exception){return false;}
+    }
     static void LoadOptions(){
         if(!File.Exists(SettingsPath))return;
         if(new FileInfo(SettingsPath).Length>65536)throw new InvalidDataException();
         options=Deserialize<DesktopOptions>(File.ReadAllBytes(SettingsPath));
-        Chords(options.KeyMap);
+        options.KeyMap=CurrentMap(options.KeyMap);
+        // Never probe a network path from a restored or edited configuration.
+        if(!LocalUpdateSource(options.Directory,options.Publisher))options.Directory="";
         if(options.Idle<0||options.Idle>4)throw new InvalidDataException();
     }
     static readonly byte[] purpose=Encoding.UTF8.GetBytes("PuTTYWorkstation/settings/v1");
@@ -206,9 +218,13 @@ namespace Workstation {
         if(locked||closing||!w.IsLoaded||windows.Count==0||windows[0]!=this)return;
         if(!checkedUpdate){
             checkedUpdate=true;
-            if(!String.IsNullOrWhiteSpace(options.Directory)){
+            if(LocalUpdateSource(options.Directory,options.Publisher)){
                 string path=Path.Combine(options.Directory,"PuTTY-Workstation-update.zip");
-                if(File.Exists(path))CheckUpdate(path,options.Publisher,null);
+                try{
+                    if(File.Exists(path)&&File.Exists(path+".p7s")&&
+                        ((File.GetAttributes(path)|File.GetAttributes(path+".p7s"))&FileAttributes.ReparsePoint)==0)
+                        CheckUpdate(path,options.Publisher,null);
+                }catch(IOException){}catch(UnauthorizedAccessException){}
             }
         }
         if(!options.Hello||options.Idle==0)return;
@@ -258,10 +274,10 @@ namespace Workstation {
         var idle=Choice(safety,"Windows 閒置後鎖定",new[]{"手動鎖定","5 分鐘","10 分鐘","15 分鐘","30 分鐘"},options.Idle);
         safety.Children.Add(Info("儲存時先驗證裝置是否可用。若要保護整台電腦，請使用 Win + L。這項功能不會加密正在使用的本機設定。"));
         var archive=Page("備份與還原","使用 Windows DPAPI 加密站台、偏好和上次儲存的工作區。需在原 Windows 帳戶和電腦還原。");
-        var resume=Flag(archive,"啟動時詢問是否還原上次工作區與 tmux 工作階段",options.Resume);
+        var resume=Flag(archive,"啟動時詢問是否還原上次工作區",options.Resume);
         archive.Children.Add(Link("加密備份…",()=>Backup(d,false)));
         archive.Children.Add(Link("從備份還原…",()=>Backup(d,true)));
-        archive.Children.Add(Info("備份不包含密碼、PPK 檔案、Windows Hello、更新信任設定或傳統 PuTTY 登錄資料。"));
+        archive.Children.Add(Info("備份含常用指令及 PPK 路徑，請勿在指令內儲存密碼。私鑰檔、Windows Hello、更新信任及登錄資料不隨備份搬移。"));
         var moving=Page("可攜設定","啟用後，下次啟動會使用程式旁的 Data 目錄。舊設定留在原處，請自行匯出並在新位置還原。PuTTY 主機金鑰仍由 Windows 帳戶記錄。");
         moving.Children.Add(Info("Data 內的站台不是加密備份。請使用受保護的磁碟，避免在指令欄填入密碼。"));
         bool wasPortable=File.Exists(PortableFlag);
@@ -289,7 +305,7 @@ namespace Workstation {
                 if(!choices.Hello&&choices.Idle>0)throw new IOException("自動鎖定需要先啟用 Windows Hello。");
                 if(choices.Publisher!=""&&!Regex.IsMatch(choices.Publisher,@"\A[A-Fa-f0-9]{64}\z"))
                     throw new IOException("發行憑證指紋格式不符。");
-                if(choices.Directory!=""&&(choices.Publisher==""||!Regex.IsMatch(choices.Directory,@"\A[A-Za-z]:\\")||!Directory.Exists(choices.Directory)))
+                if(choices.Directory!=""&&!LocalUpdateSource(choices.Directory,choices.Publisher))
                     throw new IOException("請指定存在的本機資料夾及憑證指紋。");
                 if((choices.Hello||options.Hello)&&!await Consent.Confirm(d))throw new IOException("Windows Hello 無法使用或未完成驗證，原設定未變更。");
                 if(!d.IsVisible)return;

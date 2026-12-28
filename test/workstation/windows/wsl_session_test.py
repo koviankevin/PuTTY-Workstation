@@ -1,118 +1,9 @@
-"""WSL Ubuntu smoke tests. No user tmux server, SSH keys, or known_hosts."""
+"""WSL Ubuntu X11 smoke tests with temporary SSH keys."""
 from pathlib import Path
 import os, pwd, socket, subprocess as sp, tempfile, time, shlex, sys
 
 def run(args, **kw):
     return sp.check_output(args, timeout=15, text=True, **kw).strip()
-
-def tmux(root):
-    env = dict(os.environ, TMUX_TMPDIR=str(root), HOME=str(root), TERM='xterm-256color')
-    env.pop('TMUX',None)
-    env.pop('TMUX_PANE',None)
-    def call(*args):
-        return run(['/usr/bin/tmux','-f','/dev/null',*args],env=env)
-    def wait(predicate):
-        for _ in range(120):
-            try:
-                if predicate(): return
-            except sp.CalledProcessError:
-                if client.poll() is not None:
-                    raise
-            time.sleep(.05)
-        raise RuntimeError('tmux session did not reach expected state')
-    def attach(*args):
-        cmd = shlex.join(['/usr/bin/tmux','-f','/dev/null',*args])
-        return sp.Popen(['/usr/bin/script','-qec',cmd,'/dev/null'],env=env,
-                        stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
-    client=attach('new-session','-A','-s','workstation')
-    try:
-        # Do not issue the first query before the isolated server has bound.
-        wait(lambda:(root / ("tmux-%d" % os.getuid()) / "default").is_socket())
-        wait(lambda:call('display-message','-p','-t','workstation','#{session_attached}')=='1')
-        rows = call('list-sessions','-F','#{session_id}|#{session_windows}|#{session_created}|#{session_name}')
-        sid, count, stamp, name = rows.split('|')
-        assert sid[0]=='$' and count=='1' and name=='workstation'
-        print('PASS tmux new-session and list-sessions',rows)
-        created = call('display-message','-p','-t',sid+':','#{session_created}')
-        assert created==stamp and created.isascii() and created.isdigit()
-        assert call('display-message','-p','-t',sid+':','#{session_id}.#{session_created}')==sid+'.'+created
-        pid = call('display-message','-p','-t',sid,'#{pane_pid}')
-        call('send-keys','-t',sid,'printf "WORKSTATION_%s\\n" SESSION_OK','Enter')
-        wait(lambda:'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid))
-        assert 'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid+':','-S','-80')
-        fmt='#{session_id}|#{session_created}|#{window_active}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{session_name}|#{pane_current_path}'
-        head=call('display-message','-p','-t',sid+':','#{session_id}|#{session_created}|#{pane_id}|#{pane_current_command}|#{pane_current_path}')
-        assert head.startswith(sid+'|'+created+'|%')
-        subdir=root/'project with spaces'
-        subdir.mkdir()
-        call('split-window','-d','-h','-c',str(subdir),'-t',sid+':')
-        wait(lambda: str(subdir) in call('list-panes','-a','-F',fmt))
-        panes=call('list-panes','-a','-F',fmt).splitlines()
-        assert len(panes)==2 and all(len(row.split('|'))==12 for row in panes)
-        assert all(row.startswith(sid+'|'+created+'|1|%') for row in panes)
-        current=fmt.replace('#{window_active}', '#{?window_active,#{?pane_active,A,1},0}')
-        active=call('list-panes','-a','-F',current).splitlines()
-        assert sorted(row.split('|')[2] for row in active)==['1','A']
-        print('PASS unique active tmux pane among two path hints')
-        assert len(set(row.split('|')[4] for row in panes))==2
-        assert 'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid+':','-S','-80')
-        def same_session(expected):
-            query = shlex.join(['tmux','display-message','-p','-t',sid+':','#{session_id}.#{session_created}'])
-            command = 'if [ "$('+query+' 2>/dev/null)" = '+shlex.quote(expected)+' ]; then echo match; else echo stale; fi'
-            return run(['/bin/sh','-c',command],env=env)
-        assert same_session(sid+'.'+created)=='match'
-        assert same_session(sid+'.'+str(int(created)-1))=='stale'
-        print('PASS session identity guard, pane preview and two-pane coordinates, path with spaces')
-        fmt='#{session_id}|#{session_created}|#{window_id}|#{pane_id}|#{window_active}|#{pane_active}|#{pane_dead}|#{session_attached}|#{pane_current_command}|#{session_name}|#{window_name}|#{pane_title}'
-        jobs=call('list-panes','-a','-F',fmt).splitlines()
-        assert len(jobs)==2
-        row=next(x for x in jobs if x.split('|')[5]=='0').split('|',11)
-        assert row[4:8]==['1','0','0','1'] and row[9]=='workstation'
-        win,pane=row[2:4]
-        target=sid+':'+win+'.'+pane
-        fmt_id='#{session_id}.#{session_created}.#{window_id}.#{pane_id}'
-        assert call('display-message','-p','-t',target,fmt_id)=='.'.join([sid,created,win,pane])
-        call('send-keys','-t',pane,'printf "CLAUDE_%s\\n" PANE_OK','Enter')
-        wait(lambda:'CLAUDE_PANE_OK' in call('capture-pane','-p','-t',target,'-S','-50'))
-        assert call('display-message','-p','-t',sid+':','#{pane_pid}')==pid
-        call('select-window','-t',sid+':'+win)
-        call('select-pane','-t',target)
-        assert call('display-message','-p','-t',sid+':','#{pane_id}')==pane
-        call('select-pane','-t',jobs[0].split('|')[3])
-        assert call('display-message','-p','-t',sid+':','#{pane_pid}')==pid
-        print('PASS exact tmux pane addressing, inactive preview, explicit focus and return',target)
-        other=call('new-window','-d','-P','-F','#{window_id}.#{pane_id}','-t',sid+':')
-        dest=sid+':'+other
-        assert call('display-message','-p','-t',dest,fmt_id)=='.'.join([sid,created,other])
-        assert call('display-message','-p','-t',dest,'#{window_active}')=='0'
-        call('select-window','-t',sid+':'+other.split('.')[0])
-        call('select-pane','-t',dest)
-        assert call('display-message','-p','-t',sid+':','#{window_id}.#{pane_id}')==other
-        call('select-window','-t',sid+':'+win)
-        assert call('display-message','-p','-t',sid+':','#{pane_pid}')==pid
-        call('kill-window','-t',sid+':'+other.split('.')[0])
-        print('PASS exact cross-window selection and return to original shell')
-        call('detach-client','-s',sid)
-        assert client.wait(4)==0
-        assert call('display-message','-p','-t',sid,'#{session_attached}')=='0'
-        client=attach('attach-session','-t',sid)
-        wait(lambda:call('display-message','-p','-t',sid,'#{session_attached}')=='1')
-        assert call('display-message','-p','-t',sid,'#{pane_pid}')==pid
-        assert 'WORKSTATION_SESSION_OK' in call('capture-pane','-p','-t',sid)
-        print('PASS tmux detach and reattach by session id, same shell and scrollback')
-        call('detach-client','-s',sid)
-        assert client.wait(4)==0
-        client=attach('new-session','-A','-s','workstation')
-        wait(lambda:call('display-message','-p','-t',sid,'#{session_attached}')=='1')
-        assert call('display-message','-p','-t',sid,'#{pane_pid}')==pid
-        print('PASS tmux new-session -A resumed original pane')
-    finally:
-        sp.run(['/usr/bin/tmux','-f','/dev/null','kill-server'],env=env,timeout=5,check=False)
-        try:
-            client.wait(5)
-        except sp.TimeoutExpired:
-            client.terminate()
-            client.wait(5)
 
 def check_display():
     import ctypes as c
@@ -203,4 +94,4 @@ if __name__=='__main__':
         sys.exit()
     with tempfile.TemporaryDirectory(prefix='.pw-smoke-', dir=Path.home()) as folder:
         for check in sys.argv[1:]:
-            {'tmux': tmux,'x11': x11}[check](Path(folder))
+            {'x11': x11}[check](Path(folder))

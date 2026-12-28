@@ -250,7 +250,7 @@ namespace Workstation {
             var t=active;
             if(t==null||t.Files.Busy||list.Any(f=>!t.Files.Entries.Contains(f)))return;
             if(Keyboard.Modifiers==ModifierKeys.Shift){
-                if(list.Length==1&&!list[0].Folder)RelayDrag(t,list[0]);
+                RelayDrag(t,list);
                 return;
             }
             t.Files.Busy=true;t.Files.Error=false;

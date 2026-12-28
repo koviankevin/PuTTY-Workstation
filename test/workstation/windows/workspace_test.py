@@ -30,8 +30,6 @@ class TunnelFixture(Fixture):
         self.reverse=False
 one,two,three,four=TunnelFixture(),Fixture(),Fixture(),Fixture()
 one.pick=True
-two.label=b'analysis'
-two.agent=True
 pdf=io.BytesIO()
 Image.new('RGB',(440,240),(45,105,160)).save(pdf,'PDF',save_all=True,append_images=[Image.new('RGB',(440,240),(52,164,123))])
 one.reports={
@@ -110,6 +108,21 @@ try:
                     stream=next(x for x in one.t._channels.values() if x.active)
                     stream.sendall(b'\x1b]7;file:///work/with%20space\x07\x1b]777;PW+C\x07sample\r\n\x1b]777;PW+D;2;31;bWFrZSB0ZXN0\x07')
                     (run/'recorded').write_text('yes')
+                    wait(lambda:(run/'mouse-start').exists() or a.done(),45,'mouse tests')
+                    assert not a.done()
+                    stream.sendall(b'\x1b[?1000h\x1b[?1006h')
+                    (run/'mouse-on').touch()
+                    wait(lambda:(run/'local-done').exists() or a.done(),8,'local override')
+                    time.sleep(.1)
+                    assert one.received==b'\x1b[1;2D\x16',bytes(one.received)
+                    (run/'local-ok').touch()
+                    wait(lambda:b'\x1b[<64;' in one.received or a.done(),5,'remote wheel')
+                    time.sleep(.1)
+                    assert re.fullmatch(br'\x1b\[1;2D\x16\x1b\[<64;\d+;\d+M',one.received),bytes(one.received)
+                    mouse_input=bytes(one.received)
+                    stream.sendall(b'\x1b[?1000l\x1b[?1006l')
+                    (run/'mouse-off').touch()
+                    print('PASS raw ^V and exact local/remote SGR mouse routing')
                 if j==2:exercise_tunnels()
                 if j==2 and pictures:
                     wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),60,'docked image')
@@ -151,30 +164,20 @@ try:
                 print('PASS preview PNG exact pixels, path only, expiry only removed preview image')
             else:assert three.received==b'f'
             assert four.received==(b'g' if pictures else b'gh')
-            assert len(four.commands)==(1 if pictures else 2)
-            assert all(b'tmux attach-session -t \'$7\'' in c and b'$7.1700000000' in c for c in four.commands)
-            assert len(three.commands)==1 and three.commands[0].startswith(b'claude; ' if pictures else b'tmux new-session -A -s claude claude; ')
-            if pictures:assert b"select-pane -t '$7:@2.%2'" in four.commands[0]
-            assert any(b"ws-agents-v1" in q for q in one.queries) and any(b"ws-diff-v1" in q for q in one.queries)
-            assert any(b"ws-agents-v1" in q for q in two.queries)
+            assert not any(f.commands for f in (one,two,three,four))
+            assert any(b"ws-diff-v1" in q for q in one.queries)
+            for host in (one,two,three,four):
+                assert not any(any(s in q.lower() for s in (b'tmux',b'herdr',b'codex',b'claude',b'ws-agents-v1')) for q in host.queries)
             assert any(b"ws-studio-v1" in q and q.endswith(b" studio") for q in one.queries)
             assert any(q.startswith(b'# pw-health-v1') for q in one.queries)
             assert '/tmp/sample.txt' in one.files and one.files['/tmp/sample.txt'].data.startswith(b'first')
-            print("PASS embedded AI and Git queries match checked-in Python and path argument")
-            assert any(b"select-pane -t '$7:@2.%2'" in q for q in one.queries)
-            assert any(b"capture-pane -p -t '$8:@4.%3'" in q for q in one.queries)
-            assert not any(b"capture-pane -p -t '$9:@5.%4'" in q for q in one.queries)
-            assert not any(b"send-keys" in q for q in one.queries+two.queries)
-            print("PASS exact inactive pane snapshot and focus, Claude launch, no injected keys")
+            print("PASS only shell on login, restore and reconnect, no retired queries")
             assert not two.listed and one.listed
             assert list(two.files)==['./relay17.bin']
             assert bytes(two.files['./relay17.bin'].data)==bytes(one.files['./queue17.bin'].data)
             assert len(two.files['./relay17.bin'].data)==1048909
             print('PASS resumed SFTP upload, independent remote-to-remote payload, SHA and download')
-            assert any(q.startswith(b'tmux list-sessions ') for q in two.queries)
-            assert any(q.startswith(b'tmux list-panes ') for q in one.queries)
-            assert any(b"tmux capture-pane -p -t '$7:'" in q for q in one.queries)
-            assert '/work/demo' in one.listed
+            assert '/work/with space' in one.listed
             assert one.sparse_reads and min(one.sparse_reads)>=5*1024**3-262144
             assert len(one.sparse_reads)<=10,one.sparse_reads
             print('PASS 5 GiB virtual log only read the last SFTP frame')
@@ -191,13 +194,12 @@ try:
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
             extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
-            assert one.received==b'\x1b[1;2Da/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
+            assert one.received==mouse_input+b'a/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'
-            assert len(one.commands)==1 and one.commands[0].startswith(b'tmux new-session -A -s codex codex;') and not two.commands
             assert 'DONE' in (run/'results.txt').read_text(encoding='utf-8')
-            print('PASS original tabs only 2 SSH authentications, tmux+Codex request captured, second tab shell')
+            print('PASS original tabs only 2 SSH authentications, both normal shells')
         finally:
             for f in ('results.txt','error.txt'):
                 if (run/f).exists():print((run/f).read_text(encoding='utf-8')[:4800])

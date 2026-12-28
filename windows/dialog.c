@@ -57,7 +57,9 @@ typedef struct PortableDialogStuff {
      * setup.
      */
     bool initialised;
+    struct PreferencesUI *prefs;
 } PortableDialogStuff;
+static void pref_free(struct PreferencesUI *u);
 
 /*
  * Initialise a PortableDialogStuff, before launching the dialog box.
@@ -87,6 +89,7 @@ static PortableDialogStuff *pds_new(size_t nctrltrees)
 
 static void pds_free(PortableDialogStuff *pds)
 {
+    pref_free(pds->prefs);
     ctrl_free_box(pds->ctrlbox);
 
     dp_cleanup(pds->dp);
@@ -510,6 +513,8 @@ enum {
     TREE_BASE, /* fixed things at the bottom like OK and Cancel buttons */
 };
 
+#include "settings-ui.h"
+
 /*
  * This function is the configuration box.
  * (Being a dialog procedure, in general it returns 0 if the default
@@ -523,6 +528,18 @@ static INT_PTR GenericMainDlgProc(HWND hwnd, UINT msg, WPARAM wParam,
     HWND treeview;
     struct treeview_faff tvfaff;
 
+    if (pds->prefs && !(msg == WM_TIMER && dialog_box_demo_screenshot_filename))
+        return pref_dialog(pds, hwnd, msg, wParam, lParam);
+    if (msg == WM_INITDIALOG && !strcmp(appname, "PuTTY")) {
+        HIGHCONTRAST hc = {sizeof(hc)};
+        if (!SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) ||
+            !(hc.dwFlags & HCF_HIGHCONTRASTON)) {
+            pref_init(pds, hwnd);
+            if (dialog_box_demo_screenshot_filename)
+                SetTimer(hwnd, DEMO_SCREENSHOT_TIMER_ID, TICKSPERSEC, NULL);
+            return 0;
+        }
+    }
     switch (msg) {
       case WM_INITDIALOG:
         pds_initdialog_start(pds, hwnd);

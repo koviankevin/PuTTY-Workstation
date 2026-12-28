@@ -90,6 +90,31 @@ int ShinyDialogBox(HINSTANCE hinst, LPCTSTR tmpl, const char *winclass,
     MSG msg;
     int gm;
     while ((gm = GetMessage(&msg, NULL, 0, 0)) > 0) {
+        HWND find = (HWND)GetPropW(hwnd, L"PW.Find");
+        if (find && msg.message == WM_KEYDOWN) {
+            if (msg.wParam == 'F' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                SetFocus(find);
+                SendMessage(find, EM_SETSEL, 0, -1);
+                continue;
+            }
+            if (msg.hwnd == find && msg.wParam == VK_ESCAPE &&
+                GetWindowTextLengthW(find)) {
+                SetWindowTextW(find, L"");
+                continue;
+            }
+            HWND nav = (HWND)GetPropW(hwnd, L"PW.Navigation");
+            if (msg.hwnd == nav && msg.wParam == VK_RETURN) {
+                if (SendMessage(nav, LB_GETCOUNT, 0, 0))
+                    SetFocus(GetNextDlgTabItem(hwnd, nav, false));
+                continue;
+            }
+            if (msg.hwnd == find &&
+                (msg.wParam == VK_RETURN || msg.wParam == VK_DOWN)) {
+                if (nav && SendMessage(nav, LB_GETCOUNT, 0, 0))
+                    SetFocus(nav);
+                continue;
+            }
+        }
         if (!state->ended && !IsDialogMessage(hwnd, &msg))
             DispatchMessage(&msg);
         if (state->ended)

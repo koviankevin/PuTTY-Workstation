@@ -374,19 +374,13 @@ static void start_query(WorkspaceTransfer *u)
         sshfwd_start_command(u->sc, true, health);
         return;
     }
-    static const char agents[] =
-#include "ws-agents.inc"
-        ;
     static const char diff[] =
 #include "ws-diff.inc"
         ;
     static const char studio[] =
-#include "ws-agents.inc"
-        "\n"
 #include "ws-studio.inc"
         ;
-    const char *script = u->op == WS_STUDIO ? studio :
-        u->op == WS_GIT_DIFF ? diff : agents;
+    const char *script = u->op == WS_STUDIO ? studio : diff;
     strbuf *cmd = strbuf_new();
     put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
     for (; *script; script++) {
@@ -396,15 +390,9 @@ static void start_query(WorkspaceTransfer *u)
             put_byte(cmd, *script);
     }
     put_byte(cmd, '\'');
-    if (u->op == WS_LAUNCH_CODEX)
-        put_datapl(cmd, PTRLEN_LITERAL(" codex"));
-    if (u->op == WS_LAUNCH_CLAUDE)
-        put_datapl(cmd, PTRLEN_LITERAL(" claude"));
-    if (u->op == WS_SUMMARY)
-        put_datapl(cmd, PTRLEN_LITERAL(" summary"));
     if (u->op == WS_STUDIO)
         put_datapl(cmd, PTRLEN_LITERAL(" studio"));
-    else if (u->op != WS_AGENT_STATUS) {
+    else {
         put_byte(cmd, ' ');
         base64_encode_bs(BinarySink_UPCAST(cmd), ptrlen_from_asciz(u->remote), 0);
     }
@@ -418,50 +406,8 @@ static void opened(Channel *chan)
     if (u->state == IMG_FINISHED)
         return;
     u->state = IMG_SUBSYSTEM;
-    /* Selecting an existing pane requires an explicit user action. */
     if (ws_query(u->op)) {
         start_query(u);
-        return;
-    }
-    if (u->op == WS_AI_LIST) {
-        sshfwd_start_command(u->sc, true,
-            "tmux list-panes -a -F '#{session_id}|#{session_created}|#{window_id}|#{pane_id}|"
-            "#{window_active}|#{pane_active}|#{pane_dead}|#{session_attached}|#{pane_current_command}|"
-            "#{session_name}|#{window_name}|#{pane_title}' 2>/dev/null");
-        return;
-    }
-    if (u->op == WS_AI_CAPTURE || u->op == WS_AI_FOCUS) {
-        char *cmd = ws_pane_command(u->remote, u->op);
-        if (!cmd) {
-            stop_upload(u, "Invalid tmux pane identity.");
-            return;
-        }
-        sshfwd_start_command(u->sc, true, cmd);
-        sfree(cmd);
-        return;
-    }
-    if (u->op == WS_SESSIONS) {
-        sshfwd_start_command(u->sc, true,
-            "tmux list-sessions -F '#{session_id}|#{session_windows}|#{session_created}|#{session_name}' 2>/dev/null");
-        return;
-    }
-    if (u->op == WS_PANES) {
-        sshfwd_start_command(u->sc, true,
-            "tmux list-panes -a -F '#{session_id}|#{session_created}|#{?window_active,#{?pane_active,A,1},0}|"
-            "#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|"
-            "#{window_width}|#{window_height}|#{session_name}|#{pane_current_path}' 2>/dev/null");
-        return;
-    }
-    if (u->op == WS_CAPTURE) {
-        /* Only decimal session ids pass ssh_workspace_file. Stay on the
-         * selected pane, without changing clients, keys or copy mode. */
-        char *cmd = dupprintf(
-            "tmux display-message -p -t '$%s:' "
-            "'#{session_id}|#{session_created}|#{pane_id}|#{pane_current_command}|#{pane_current_path}' "
-            "2>/dev/null && tmux capture-pane -p -t '$%s:' -S -80 2>/dev/null",
-            u->remote, u->remote);
-        sshfwd_start_command(u->sc, true, cmd);
-        sfree(cmd);
         return;
     }
     if (u->op == WS_INSPECT) {
@@ -493,9 +439,7 @@ static void response(Channel *chan, bool ok)
         stop_upload(u, "This SSH server refused the SFTP subsystem.");
         return;
     }
-    if (u->op == WS_INSPECT || u->op == WS_SESSIONS || u->op == WS_CAPTURE ||
-        u->op == WS_PANES || u->op == WS_AI_LIST || u->op == WS_AI_CAPTURE ||
-        u->op == WS_AI_FOCUS || ws_query(u->op)) {
+    if (u->op == WS_INSPECT || ws_query(u->op)) {
         u->state = IMG_INSPECT;
         if (u->op == WS_STUDIO)
             sshfwd_write(u->sc, u->rx->s, u->rx->len);

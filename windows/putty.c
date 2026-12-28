@@ -48,7 +48,6 @@ static void configure_tab(Conf *conf)
     conf_set_int(conf, CONF_port, atoi(port));
     conf_set_str(conf, CONF_username, user);
     conf_set_int(conf, CONF_workstation_paste, *paste - '0');
-    conf_set_int(conf, CONF_workstation_launch, *launch - '0');
     conf_set_int(conf, CONF_logtype, LGTYP_NONE);
     conf_set_bool(conf, CONF_agentfwd, false);
     conf_set_bool(conf, CONF_mouse_override, true);
@@ -88,9 +87,11 @@ static void configure_tab(Conf *conf)
     const int palettes[][6] = {
         {0}, {0x242c37,0x0a1520,0xf8f9fb,0xe7ecf4,0xffffff,0x00755e},
         {0xb5fac7,0xd6ffe4,0x061a12,0x123126,0x051810,0x60ff93},
-        {0xf3dcb1,0xffedce,0x201b19,0x332b26,0x1a1614,0xf4b564}
+        {0xf3dcb1,0xffedce,0x201b19,0x332b26,0x1a1614,0xf4b564},
+        {0xf1f5f9,0xffffff,0x000000,0x171717,0x000000,0xffda47},
+        {0xc5d4ec,0xe7efff,0x18233a,0x243553,0x14213c,0x91c9ff}
     };
-    unsigned theme = ws_pref("PW_THEME", 0, 3);
+    unsigned theme = ws_pref("PW_THEME", 0, 5);
     if (theme)
         for (int i = 0; i < 6; i++)
             for (int j = 0; j < 3; j++)

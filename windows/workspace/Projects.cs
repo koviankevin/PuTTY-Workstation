@@ -82,7 +82,7 @@ namespace Workstation {
         for(int i=0;i<item.Plans.Count;i++){
             var plan=item.Plans[i];
             if(only!=null)lines.Add(only.Target.Endpoint);
-            else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"   ·   "+RestoreLabel(sites[i])+"\r\n    SFTP   "+plan.Directory);
+            else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"\r\n    SFTP   "+plan.Directory);
             if(only==null&&FilePick.Absolute(plan.Root))lines.Add("    Git    "+plan.Branch+"   ·   "+plan.Root);
             foreach(var rule in plan.Rules)lines.Add("    "+rule.Rule().Description);
         }
@@ -126,7 +126,7 @@ namespace Workstation {
         }catch(Exception){
             if(Live(t,epoch)&&(DateTime.UtcNow-t.Started).TotalMinutes>2){
                 t.PendingPlan=null;
-                RecordNotice("無法確認轉送狀態",t.Target.Name,t,null);
+                RecordNotice("無法確認轉送狀態",t.Target.Name,t);
             }
         }
     }
@@ -136,7 +136,7 @@ namespace Workstation {
         int epoch=t.Epoch;
         try{
             await RestoreRules(t,epoch,plan);
-            if(Live(t,epoch))RecordNotice("專案轉送已套用",t.Target.Name,t,null);
+            if(Live(t,epoch))RecordNotice("專案轉送已套用",t.Target.Name,t);
         }catch(Exception ex){if(!locked)Notify("請核對專案轉送",t.Target.Name+"   "+ex.Message,t);}
     }
     void Projects(Window owner,Session only=null){
@@ -144,7 +144,7 @@ namespace Workstation {
         var d=Sheet(rules?"轉送組合":"專案工作區",810,620);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page(d.Title,rules?"保存目前分頁的雙向規則。套用前請核對目前主機及每個目的埠。":
-            "以 Windows 帳戶加密儲存分頁、tmux、SFTP、Git 目錄與轉送。分支僅供核對，不自動切換。");
+            "以 Windows 帳戶加密儲存分頁、SFTP、Git 目錄與轉送。分支僅供核對，不自動切換。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var name=Input(page,rules?"組合名稱":"專案名稱","",60);
         var optionsBar=new WrapPanel();page.Children.Add(optionsBar);

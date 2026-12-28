@@ -70,8 +70,8 @@ namespace Workstation {
         if(dir==".."||dir.EndsWith("/.."))return dir+"/..";
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
-    internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11,Sessions=12;
-    internal const int AiList=17,AiCapture=18,AiFocus=19,Screen=20,AgentStatus=22,GitDiff=23,Health=24,StartCodex=25,StartClaude=26,Summary=27,Studio=28,KeyTest=29,Ready=30;
+    internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
+    internal const int Screen=20,GitDiff=23,Health=24,Studio=28,KeyTest=29,Ready=30;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();
@@ -242,7 +242,7 @@ namespace Workstation {
     void SetupFiles(){
         SetupDrop();
         var context=new ContextMenu();
-        Menu(context,"傳輸佇列與目錄比對…",()=>{if(active!=null)QueuePanel(active);});
+        Menu(context,"傳輸佇列與資料夾同步…",()=>{if(active!=null)QueuePanel(active);});
         Entries.ContextMenu=context;
         ActionOn("MakeFolder",CreateRemoteFolder);
         ActionOn("Transfers",delegate{if(active!=null)QueuePanel(active);});
@@ -289,7 +289,6 @@ namespace Workstation {
     void ToggleFiles(bool show){
         if(active==null)return;
         active.Files.Open=show;
-        if(show && w.ActualWidth<970 && RailOpen){railChoice=false;SetRail(false);}
         if(show&&!active.Files.Loaded&&!active.Files.Busy)Request(active,Sftp.List,active.Files.Directory,null);
         else ShowFiles();
     }

@@ -18,11 +18,10 @@ namespace Workstation {
     public bool PassSpace,SelectionMenu,PassStudio;
     public string Bookmarks="";
     public bool Favorite, Production, Agent=true, Retry, Preview, Notify, CtrlFind, LegacyArrows;
-    public int Accent, Font, TextSize=12, Theme, Opacity=100, Expire;
-    [XmlIgnore] public string Attach;
+    public int Accent, Font, TextSize=12, LineGap, Theme, Opacity=100, Expire;
     [XmlIgnore] internal string RouteId="";
     internal string LoginId {get{return Endpoint+RouteId;}}
-    public int Port = 22, Paste = 1, Launch;
+    public int Port = 22, Paste = 1;
     public string Endpoint { get { return (String.IsNullOrEmpty(User) ? "" : User+"@") +
         (Host.Contains(":") ? "["+Host+"]" : Host) + ":" + Port; } }
     public Site Copy() { return (Site)MemberwiseClone(); }
@@ -39,17 +38,18 @@ namespace Workstation {
             throw new ArgumentException("帳號可使用英文字母、數字、點、底線與連字號，也可以留空。");
         if (String.IsNullOrWhiteSpace(Name) || Name.Length>64 || Regex.IsMatch(Name,@"[\p{Cc}\p{Cf}]"))
             throw new ArgumentException("請使用 1 到 64 個可見字元作為站台名稱。");
-        if(Paste<0 || Paste>2 || Launch<0 || Launch>7)
-            throw new ArgumentException("請選擇登入和貼圖設定。");
+        if(Paste<0 || Paste>2)throw new ArgumentException("請選擇貼圖設定。");
     }
     public void CheckExtras(){
         if(Via==null||Via.Length>64||Regex.IsMatch(Via,@"[\p{Cc}\p{Cf}]"))throw new InvalidDataException();
+        KeyMap=Workspace.CurrentMap(KeyMap);
         Workspace.NativeKeys(this);
         if(RemoteKeys==null||RemoteKeys.Length>30||Regex.IsMatch(RemoteKeys,@"[^TNDWBFPJAGE123456#]"))
             throw new ArgumentException("快捷鍵設定無效。");
+        RemoteKeys=RemoteKeys.Replace("A","");
         if(Group==null||Group.Length>48||Regex.IsMatch(Group,@"[\p{Cc}\p{Cf}]")||
            Accent<0||Accent>5||Font<0||Font>3||TextSize<8||TextSize>32||
-           Theme<0||Theme>3||Opacity<70||Opacity>100||Expire<0||Expire>3)
+           LineGap<0||LineGap>6||Theme<0||Theme>5||Opacity<70||Opacity>100||Expire<0||Expire>3)
             throw new ArgumentException("請檢查群組名稱及外觀設定。");
         if(KeyFile==null||KeyFile.Length>1000||(KeyFile!=""&&
            (!Regex.IsMatch(KeyFile,@"\A[A-Za-z]:\\[^\p{Cc}:\x22]+\.ppk\z",RegexOptions.IgnoreCase))))
@@ -63,22 +63,11 @@ namespace Workstation {
         if(Snippets==null||Snippets.Length>12000||Snippets.Split('\n').Length>6||
            Snippets.Split('\n').Any(line=>line.Length>1800||Regex.IsMatch(line.TrimEnd('\r'),@"[\p{Cc}\p{Cf}]")))
             throw new ArgumentException("最多 6 行常用指令，每行限 1800 個一般字元。");
-        if(Attach!=null&&!Regex.IsMatch(Attach,@"\A[0-9]{1,10}\z")&&!ValidTarget(Attach))throw new InvalidDataException();
-    }
-    internal static bool ValidTarget(string key){
-        return Regex.IsMatch(key,@"\A[0-9]{1,10}\.[0-9]{1,12}(?:\.[0-9]{1,10}\.[0-9]{1,10})?\z");
-    }
-    internal string TmuxName {
-        get{return Launch==1?"workstation":Launch==4?"herdr":Launch==5?"codex":Launch==7?"claude":null;}
-    }
-    internal bool AttachedTo(string key,string name){
-        return !String.IsNullOrEmpty(Attach)?Attach==key||Attach.StartsWith(key+".",StringComparison.Ordinal):
-            TmuxName!=null&&TmuxName==name;
     }
     public string Arguments() {
         Check();
         // A fixed positional grammar, no interpolation into a shell. Names never become arguments.
-        return String.Format(CultureInfo.InvariantCulture,"-ws {0} {1} \"{2}\" {3} {4}",Host,Port,User,Paste,Launch);
+        return String.Format(CultureInfo.InvariantCulture,"-ws {0} {1} \"{2}\" {3} 0",Host,Port,User,Paste);
     }
  }
  internal class Catalog {

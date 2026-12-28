@@ -194,7 +194,7 @@ struct terminal_tag {
     int osc_strlen;
     char osc_string[OSC_STR_MAX + 1];
     char workstation_cwd[OSC_STR_MAX + 1];
-    bool ws_enabled, ws_running;
+    bool ws_enabled, ws_running, ws_local_mouse;
     unsigned ws_head, ws_count;
     struct {
         char meta[OSC_STR_MAX+1];

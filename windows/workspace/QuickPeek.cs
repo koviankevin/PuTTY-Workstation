@@ -65,23 +65,6 @@ namespace Workstation {
     internal static bool Absolute(string s){
         return !String.IsNullOrEmpty(s)&&s.StartsWith("/")&&s.Length<=4096&&!Regex.IsMatch(s,@"[\p{Cc}\p{Cf}\\]");
     }
-    // Coordinates refer to the visible window, never to PuTTY scrollback.
-    internal string[] Directories(Site site,byte[] panes){
-        if(Scrolled)return new string[0];
-        var result=new List<string>();
-        foreach(var line in Encoding.UTF8.GetString(panes).Split('\n')){
-            var f=line.TrimEnd('\r').Split(new[]{'|'},12);
-            if(f.Length!=12||(f[2]!="1"&&f[2]!="A")||!Absolute(f[11])||!Regex.IsMatch(f[0],@"^\$[0-9]+$")||
-               !Regex.IsMatch(f[1],@"^[0-9]+$")||!Regex.IsMatch(f[3],@"^%[0-9]+$"))continue;
-            if((site.Attach!=null||site.TmuxName!=null)&&!site.AttachedTo(f[0].Substring(1)+"."+f[1],f[10]))continue;
-            int x,y,width,height,cols,rows;
-            if(!Int32.TryParse(f[4],out x)||!Int32.TryParse(f[5],out y)||!Int32.TryParse(f[6],out width)||
-               !Int32.TryParse(f[7],out height)||!Int32.TryParse(f[8],out cols)||!Int32.TryParse(f[9],out rows)||
-               x<0||y<0||cols!=Cols||(Rows!=rows&&Rows!=rows+1)||X<x||X-x>=width||Y<y||Y-y>=height)continue;
-            result.Add(f[11]);
-        }
-        return result.Distinct().ToArray();
-    }
  }
  internal partial class Workspace {
     static TextBox ReadOnlyText(){
@@ -100,24 +83,18 @@ namespace Workstation {
         int epoch=t.Epoch;
         try{
             if(hit.Name==""||!Live(t,epoch)||active!=t)return;
-            string[] dirs=new string[0];
-            if(!hit.Scrolled&&!hit.Name.StartsWith("/")&&!hit.Name.StartsWith("~/")){
-                try{dirs=hit.Directories(t.Target,await Query(t,epoch,16));}
-                catch(IOException){ /* tmux is optional */ }
-            }
-            if(!Live(t,epoch)||active!=t||!w.IsEnabled)return;
-            bool attached=t.Target.Attach!=null||t.Target.TmuxName!=null;
+            if(!w.IsEnabled)return;
             int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
-            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&
-               (hit.Name.StartsWith("/")||(attached&&dirs.Length==1))){
-                var path=RemotePath(dirs.FirstOrDefault()??".",clean);
+            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(hit.Name.StartsWith("/")||
+               (t.Target.Follow&&FilePick.Absolute(hit.Hint)&&!hit.Name.StartsWith("~/")))){
+                var path=RemotePath(hit.Hint,clean);
                 try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
             }
-            FilePrompt(w,t,hit.Name,dirs.Length==1?dirs[0]:hit.Hint,dirs);
+            FilePrompt(w,t,hit.Name,hit.Hint);
         }catch(Exception ex){if(Live(t,epoch)&&active==t)Warn(ex.Message);}
     }
-    void FilePrompt(Window owner,Session t,string name,string dir,string[] choices=null){
+    void FilePrompt(Window owner,Session t,string name,string dir){
         int epoch=t.Epoch;
         if(!Live(t,epoch)||!owner.IsVisible)return;
         if(!FilePick.Absolute(dir))dir=null;
@@ -127,10 +104,6 @@ namespace Workstation {
         var root=Body(d);var foot=Footer(root);
         var page=Page("預覽遠端檔案",t.Target.Endpoint+"    ·    "+(dir==null?"請確認目錄，相對路徑以 SFTP 登入目錄為準。":"請確認路徑，窗格可能已切換目錄。"));
         var path=Input(page,"遠端路徑",RemotePath(dir??t.Files.Directory,name),4096);
-        if(choices!=null&&choices.Length>1){
-            var choice=Choice(page,"可能的 tmux 目錄",choices,-1);
-            choice.SelectionChanged+=delegate{if(choice.SelectedIndex>=0)path.Text=RemotePath((string)choice.SelectedItem,name);};
-        }
         var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
         var open=Link("預覽",delegate{},true);open.IsDefault=true;
         open.Click+=async delegate{

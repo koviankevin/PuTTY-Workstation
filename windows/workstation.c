@@ -111,12 +111,6 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
         file_result(b, WS_OK, ptrlen_from_strbuf(wgs->ws_previous), NULL);
     } else if (op == WS_IMAGEPATH && !disabled && wgs->image_path[0]) {
         file_result(b, WS_OK, ptrlen_from_asciz(wgs->image_path), NULL);
-    } else if (op == WS_REPIN && size < 60 && workstation_tab) {
-        char *key = mkstr(body);
-        bool ok = strspn(key, "0123456789.") == size &&
-            SetEnvironmentVariableA("PW_TMUX", key);
-        sfree(key);
-        file_result(b, ok ? WS_OK : WS_FAILED, make_ptrlen(NULL,0), NULL);
     } else if (op == WS_READY && !disabled && size == 0) {
         unsigned char ready = wgs->ws_started && wgs->backend &&
             backend_sendok(wgs->backend);
@@ -386,74 +380,4 @@ bool workstation_paste(WinGuiSeat *wgs, bool repeat)
         image_done(wgs, NULL, "Image paste needs an active SSH-2 terminal with SFTP.");
     }
     return true;
-}
-
-/* User-defined remote commands always take precedence. Do not persist
- * generated commands into the PuTTY session or affect PSCP/Plink. */
-Conf *workstation_launch_conf(Conf *conf)
-{
-    Conf *out = conf_copy(conf);
-    if (conf_get_int(conf, CONF_protocol) != PROT_SSH ||
-        *conf_get_str_ambi(conf, CONF_remote_cmd, NULL) ||
-        conf_get_bool(conf, CONF_ssh_subsys) ||
-        conf_get_bool(conf, CONF_ssh_no_shell) || conf_get_bool(conf, CONF_nopty))
-        return out;
-    char session[64];
-    DWORD n = GetEnvironmentVariableA("PW_TMUX", session, sizeof(session));
-    if (workstation_tab && n && n < sizeof(session)) {
-        char *pane = ws_pane_command(session, WS_AI_RESTORE);
-        if (pane) {
-            conf_set_str(out, CONF_remote_cmd, pane);
-            sfree(pane);
-            return out;
-        }
-        size_t digits = strspn(session, "0123456789");
-        if (digits && digits <= 10 && session[digits] == '.' &&
-            n > digits + 1 && n <= digits + 13 &&
-            strspn(session + digits + 1, "0123456789") == n - digits - 1) {
-            session[digits] = 0;
-            const char *created = session + digits + 1;
-            char *attach = dupprintf(
-                "if [ \"$(tmux display-message -p -t '$%s:' '#{session_id}.#{session_created}' 2>/dev/null)\" = '$%s.%s' ]; "
-                "then tmux attach-session -t '$%s'; "
-                "else echo 'Saved tmux session is unavailable. Open the tmux panel to choose another.'; fi; "
-                "exec \"${SHELL:-/bin/sh}\" -l",
-                session, session, created, session);
-            conf_set_str(out, CONF_remote_cmd, attach);
-            sfree(attach);
-            return out;
-        }
-    }
-    if (workstation_tab && n && n <= 10 &&
-        !GetEnvironmentVariableA("PW_RECOVER", NULL, 0) && strspn(session, "0123456789") == n) {
-        char *attach = dupprintf("tmux attach-session -t '$%s'; exec \"${SHELL:-/bin/sh}\" -l", session);
-        conf_set_str(out, CONF_remote_cmd, attach);
-        sfree(attach);
-        return out;
-    }
-    const char *cmd;
-    if (workstation_tab && GetEnvironmentVariableA("PW_RECOVER", NULL, 0)) {
-        /* A new shell is safe. Never replay a startup command or create a
-         * replacement job for a vanished tmux session. */
-        switch (conf_get_int(conf, CONF_workstation_launch)) {
-          case WS_TMUX: cmd = "tmux attach-session -t '=workstation'"; break;
-          case WS_TMUX_HERDR: cmd = "tmux attach-session -t '=herdr'"; break;
-          case WS_TMUX_CODEX: cmd = "tmux attach-session -t '=codex'"; break;
-          case WS_TMUX_CLAUDE: cmd = "tmux attach-session -t '=claude'"; break;
-          default: return out;
-        }
-    } else switch (conf_get_int(conf, CONF_workstation_launch)) {
-      case WS_TMUX: cmd = "tmux new-session -A -s workstation"; break;
-      case WS_HERDR: cmd = "herdr"; break;
-      case WS_CODEX: cmd = "codex"; break;
-      case WS_TMUX_HERDR: cmd = "tmux new-session -A -s herdr herdr"; break;
-      case WS_TMUX_CODEX: cmd = "tmux new-session -A -s codex codex"; break;
-      case WS_CLAUDE: cmd = "claude"; break;
-      case WS_TMUX_CLAUDE: cmd = "tmux new-session -A -s claude claude"; break;
-      default: return out;
-    }
-    char *remote = dupprintf("%s; exec \"${SHELL:-/bin/sh}\" -l", cmd);
-    conf_set_str(out, CONF_remote_cmd, remote);
-    sfree(remote);
-    return out;
 }

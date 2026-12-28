@@ -199,8 +199,6 @@ namespace Workstation {
         string name=FilePick.Suggest(hit.Name);
         if(name.StartsWith(".")||!Regex.IsMatch(name,@"^[^/\\:]{1,150}\.[^/\\:]{1,20}$"))return;
         string dir=hit.Hint;
-        if(t.Target.Attach!=null||t.Target.TmuxName!=null)
-            dir=hit.Directories(t.Target,await Query(t,epoch,16)).SingleOrDefault();
         if(!FilePick.Absolute(dir)||t.Files.Busy||active!=t)return;
         var mouse=System.Windows.Forms.Cursor.Position;
         string path=Sftp.Join(dir,name);string value=null;System.Windows.Media.Imaging.BitmapSource image=null;

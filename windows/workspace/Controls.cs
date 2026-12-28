@@ -20,8 +20,9 @@ namespace Workstation {
     static string Accent(Site site){return site.Production?"#FF8678":accents[site.Accent];}
     static string Tag(Site s){return (s.Production?"正式機   ":"")+s.Name;}
     Window Sheet(string title,double width=610,double height=480){
-        var d=new Window{Owner=w,Title=title,Width=Math.Min(width,SystemParameters.WorkArea.Width),
-            Height=Math.Min(height,SystemParameters.WorkArea.Height),WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var area=w.IsLoaded?MonitorArea(System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(w).Handle)):SystemParameters.WorkArea;
+        var d=new Window{Owner=w,Title=title,Width=Math.Min(width,area.Width),
+            Height=Math.Min(height,area.Height),WindowStartupLocation=WindowStartupLocation.CenterOwner,
             FontFamily=w.FontFamily,FontSize=14,Background=ColorOf("#131C28"),Foreground=ColorOf("#DFEAF6"),
             ShowInTaskbar=false,MinHeight=270,MinWidth=390,UseLayoutRounding=true};
         d.Resources.MergedDictionaries.Add(w.Resources);
@@ -88,7 +89,6 @@ namespace Workstation {
         var summary=new List<string>();
         if(s.Production)summary.Add("正式機");
         if(s.Group!="")summary.Add(s.Group);
-        if(s.Launch>0)summary.Add(launchOptions[s.Launch]);
         if(s.KeyFile!="")summary.Add("PPK");
         if(!String.IsNullOrEmpty(s.Via))summary.Add("經 "+s.Via);
         if(s.Follow)summary.Add("跟隨目錄");
@@ -105,16 +105,15 @@ namespace Workstation {
         var connection=Page("連線與登入","設定會套用到下一次連線。按「儲存站台」可保留這些偏好。");
         var hosts=new[]{"直接連線"}.Concat(db.All.Where(x=>x!=editing).Select(x=>x.Name)).ToArray();
         var via=Choice(connection,"SSH 跳板站台  ·  可串接四層",hosts,s.Via==""?0:Array.IndexOf(hosts,s.Via));
-        var follow=Flag(connection,"跟隨 tmux 或 Shell 目錄  ·  SFTP、Git、搜尋與 AI",s.Follow);
+        var follow=Flag(connection,"跟隨 Shell 目錄  ·  SFTP、Git 與搜尋（需 OSC 7）",s.Follow);
         var hover=Flag(connection,"Ctrl 懸停預覽  ·  允許讀取目前遠端目錄的檔案",s.Hover);
-        var launch=Choice(connection,"登入後啟動",launchOptions,s.Launch);
         var key=Input(connection,"PuTTY 私鑰  ·  可留空",s.KeyFile,1000);
         connection.Children.Add(Link("選擇 .ppk",delegate{
             var file=new OpenFileDialog{Title="選擇本機私鑰",Filter="PuTTY 私鑰|*.ppk",CheckFileExists=true};
             if(file.ShowDialog(d)==true)key.Text=file.FileName;
         }));
         var agent=Flag(connection,"允許使用 Pageant 中的金鑰登入",s.Agent);
-        var retry=Flag(connection,"異常斷線時自動重連，最多六次，恢復原有通知",s.Retry);
+        var retry=Flag(connection,"異常斷線時自動重連，最多六次",s.Retry);
         var restorePorts=Flag(connection,"重連成功後重新建立已確認的轉送（需指定登入帳號）",s.RestorePorts);
         connection.Children.Add(Info("不保存密碼或私鑰內容。重連仍會驗證主機，必要時會要求重新登入。"));
         var group=Page("站台與分頁","可依專案分組，收藏的站台會排在最上面。");
@@ -127,17 +126,18 @@ namespace Workstation {
         var style=Page("終端外觀","字型與顏色只影響目前站台。視窗透明度跟隨選取的分頁。");
         var font=Choice(style,"等寬字型",new[]{"Consolas","Cascadia Mono","Lucida Console","Courier New"},s.Font);
         var size=Choice(style,"字級",Enumerable.Range(8,25).Select(x=>x+" pt").ToArray(),s.TextSize-8);
-        var theme=Choice(style,"終端配色",new[]{"午夜藍","白晝","綠磷光","暖琥珀"},s.Theme);
+        var gap=Choice(style,"額外行距",Enumerable.Range(0,7).Select(x=>x==0?"預設":x+" px（以 96 DPI 計）").ToArray(),s.LineGap);
+        var theme=Choice(style,"終端配色",new[]{"午夜藍","白晝","綠磷光","暖琥珀","高對比黑","深海藍"},s.Theme);
         var fade=new Slider{Minimum=70,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=s.Opacity};
         Add(style,"視窗不透明度  ·  70% 至 100%",fade);
         var keys=Page("指令與快捷鍵","終端中按 Ctrl + Shift + P 叫出管理選單，按 Esc 返回。");
-        var arrows=Choice(keys,"Shift／Ctrl／Alt ＋ 方向鍵",new[]{"xterm-style bitmap  ·  Codex、tmux","PuTTY 傳統模式  ·  Ctrl 切換游標模式"},s.LegacyArrows?1:0);
+        var arrows=Choice(keys,"Shift／Ctrl／Alt ＋ 方向鍵",new[]{"xterm  ·  保留組合鍵","PuTTY 傳統模式  ·  Ctrl 切換游標模式"},s.LegacyArrows?1:0);
         keys.Children.Add(Info("預設保留 Shift ＋ ← 等組合鍵。傳統模式下，Shift ＋ ← 與 ← 相同。"));
         keys.Children.Add(Info("Ctrl + Shift + 1 到 6 可預覽並填入常用指令，不自動送出。請勿儲存密碼。"));
         var snippets=Input(keys,"常用指令  ·  最多六行",s.Snippets,12000);
         snippets.Height=164;snippets.AcceptsReturn=true;snippets.FontFamily=new FontFamily("Consolas");snippets.TextWrapping=TextWrapping.NoWrap;
         var space=Flag(keys,"將 Ctrl + Shift + Space 留給遠端程式",s.PassSpace);
-        var studioKeys=Flag(keys,"將 Ctrl + Shift + A / G / E 留給遠端",s.PassStudio);
+        var studioKeys=Flag(keys,"將 Ctrl + Shift + G / E 留給遠端",s.PassStudio);
         keys.Children.Add(Link("逐項設定快捷鍵…",delegate{
             s.PassStudio=studioKeys.IsChecked==true;s.PassSpace=space.IsChecked==true;
             KeyGuide(d,s,false);studioKeys.IsChecked=s.PassStudio;space.IsChecked=s.PassSpace;
@@ -159,7 +159,7 @@ namespace Workstation {
         foot.Children.Add(Link("套用",delegate{
             s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
             s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;s.RestorePorts=restorePorts.IsChecked==true;
-            s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
+            s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.LineGap=gap.SelectedIndex;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
             s.PassStudio=studioKeys.IsChecked==true;s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
             s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
             s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
@@ -167,7 +167,7 @@ namespace Workstation {
             s.Via=via.SelectedIndex==0?"":hosts[via.SelectedIndex];
             s.Follow=follow.IsChecked==true;s.Hover=hover.IsChecked==true;
             try{s.CheckExtras();Workspace.Route(s,db.All);}catch(Exception ex){MessageBox.Show(d,ex.Message);return;}
-            s.Paste=s.Via!=draft.Via&&paste.SelectedIndex==2?1:paste.SelectedIndex;s.Launch=launch.SelectedIndex;draft=s;
+            s.Paste=s.Via!=draft.Via&&paste.SelectedIndex==2?1:paste.SelectedIndex;draft=s;
             ShowSummary();Note("已套用。儲存站台後，下次連線會沿用這些設定。",true);d.Close();
         },true));
         d.ShowDialog();
@@ -180,15 +180,7 @@ namespace Workstation {
             catch(Exception e){Warn(e.Message);}
         });
         Menu(menu,"編輯進階設定",delegate{Edit(s);if(editing==s)Advanced();});
-        Menu(menu,"以 tmux 連線",()=>LaunchAs(s,1));
-        Menu(menu,"以 Herdr 連線",()=>LaunchAs(s,2));
-        Menu(menu,"以 Codex CLI 連線",()=>LaunchAs(s,3));
-        Menu(menu,"以 Claude Code 連線",()=>LaunchAs(s,6));
         menu.PlacementTarget=b;menu.IsOpen=true;
-    }
-    void LaunchAs(Site site,int mode){
-        var copy=site.Copy();copy.Launch=mode;copy.Attach=null;
-        try{Open(copy);}catch(Exception ex){Warn(ex.Message);}
     }
  }
 }

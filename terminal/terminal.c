@@ -7278,7 +7278,7 @@ void term_mouse(Terminal *term, Mouse_Button braw, Mouse_Button bcooked,
 {
     pos selpoint;
     termline *ldata;
-    bool raw_mouse = (term->xterm_mouse &&
+    bool raw_mouse = (term->xterm_mouse && !term->ws_local_mouse &&
                       !term->no_mouse_rep &&
                       !(term->mouse_override && shift));
     int default_seltype;

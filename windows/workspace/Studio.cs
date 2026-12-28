@@ -101,7 +101,6 @@ namespace Workstation {
         var branch=Input(a,"新分支","",120);var dest=Input(b,"新 worktree 的絕對路徑","",4096);
         page.Children.Add(inputs);
         var tools=new WrapPanel{Margin=new Thickness(0,10,0,6)};page.Children.Add(tools);
-        tools.Children.Add(PeekAction("審查與復原",()=>Checkpoints(d,t,null)));
         var note=Info("先按「列出工作目錄」，再選取要比較或接手的分支。");DockPanel.SetDock(note,Dock.Bottom);root.Children.Add(note);
         var list=StudioList();root.Children.Add(list);
         StudioRow data=null;bool busy=false;
@@ -125,7 +124,7 @@ namespace Workstation {
             if(op!="trees"&&data==null){note.Text="請先列出工作目錄。";return;}
             if(op!="create"&&op!="trees"&&item==null){note.Text="請先選擇分支。";return;}
             if(op=="diff"){Changes(d,t,item.path);return;}
-            if(op=="launch"){LaunchJob(d,new[]{t},item.path);return;}
+            if(op=="review"){GitReview(d,t,item);return;}
             if(op=="pin"||op=="sftp"){
                 t.ProjectDirectory=item.path;t.ProjectBranch=item.branch;
                 note.Text="已記住 "+item.branch+"    ·    "+item.path+"，可另存專案工作區。";
@@ -153,7 +152,7 @@ namespace Workstation {
                 }else await refresh();
             }catch(Exception ex){note.Text=ex.Message;}finally{wait(false);}
         };
-        foreach(var pair in new[]{"trees|列出工作目錄","create|新增 worktree","diff|Git Diff","compare|比較提交","sftp|SFTP","pin|記住分支","launch|在此啟動 AI"}){
+        foreach(var pair in new[]{"trees|列出工作目錄","create|新增 worktree","diff|Git Diff","review|審查與復原","compare|比較提交","sftp|SFTP","pin|記住分支"}){
             var parts=pair.Split('|');tools.Children.Add(PeekAction(parts[1],()=>run(parts[0])));
         }
         foot.Children.Add(PeekAction("移除工作目錄",()=>run("remove")));

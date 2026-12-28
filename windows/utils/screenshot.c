@@ -32,7 +32,13 @@ char *save_screenshot(HWND hwnd, Filename *outfile)
     /* Use DwmGetWindowAttribute in place of GetWindowRect to exclude
      * drop shadow, otherwise we get a load of unwanted desktop
      * background under the shadow */
-    if (p_DwmGetWindowAttribute &&
+    bool prefs = GetPropW(hwnd, L"PW.Prefs") != NULL;
+    if (prefs) {
+        GetClientRect(hwnd, &wr);
+        x = y = 0;
+        w = wr.right;
+        h = wr.bottom;
+    } else if (p_DwmGetWindowAttribute &&
         0 <= p_DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS,
                                      &wr, sizeof(wr))) {
         x = wr.left;
@@ -68,7 +74,23 @@ char *save_screenshot(HWND hwnd, Filename *outfile)
         goto out;
     }
 
-    if (!BitBlt(dcSave, 0, 0, w, h, dcWindow, x, y, SRCCOPY)) {
+    if (prefs) {
+        SendMessage(hwnd, WM_PRINTCLIENT, (WPARAM)dcSave, PRF_CLIENT);
+        for (HWND child = GetWindow(hwnd, GW_CHILD); child;
+             child = GetWindow(child, GW_HWNDNEXT)) {
+            if (!(GetWindowLongPtr(child, GWL_STYLE) & WS_VISIBLE))
+                continue;
+            RECT rect;
+            GetWindowRect(child, &rect);
+            MapWindowPoints(NULL, hwnd, (POINT *)&rect, 2);
+            int state = SaveDC(dcSave);
+            IntersectClipRect(dcSave, rect.left, rect.top, rect.right, rect.bottom);
+            SetViewportOrgEx(dcSave, rect.left, rect.top, NULL);
+            SendMessage(child, WM_PRINT, (WPARAM)dcSave,
+                        PRF_CLIENT | PRF_CHILDREN | PRF_ERASEBKGND | PRF_NONCLIENT);
+            RestoreDC(dcSave, state);
+        }
+    } else if (!BitBlt(dcSave, 0, 0, w, h, dcWindow, x, y, SRCCOPY)) {
         err = dupprintf("BitBlt: %s", win_strerror(GetLastError()));
         goto out;
     }

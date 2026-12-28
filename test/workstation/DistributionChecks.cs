@@ -20,6 +20,21 @@ class DistributionChecks {
     static void Run(string[] args){
         var assembly=Assembly.Load(File.ReadAllBytes(args[0]));
         app=assembly.GetType("Workstation.Workspace",true);
+        if(args.Length>1&&args[1]=="--upgrade"){
+            var zip=File.ReadAllBytes(args[2]);
+            if(!(bool)Call("ValidRelease",zip,File.ReadAllBytes(args[2]+".sig")))throw new Exception("Upgrade signature rejected");
+            var work=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"WorkstationUpgrade-"+Guid.NewGuid().ToString("N")));
+            var dbOld=Activator.CreateInstance(assembly.GetType("Workstation.Catalog"),work.FullName);
+            app.GetField("db",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,dbOld);
+            var target=(string)Call("StagePackage",zip,new Version(args[3]));
+            if(!target.StartsWith(work.FullName+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Expected a new staging directory");
+            foreach(var name in new[]{"PuTTY-Workstation.exe","PuTTY-Core.exe","LICENCE"})
+                if(!File.ReadAllBytes(Path.Combine(target,name)).SequenceEqual(File.ReadAllBytes(Path.Combine(args[4],name))))
+                    throw new Exception("Unexpected staged bytes "+name);
+            Console.WriteLine("PASS previous release validates ZIP and stages exact binary pair and license");
+            return;
+        }
         if(args.Length>1&&args[1]=="--online"){
             var version=(Version)Call("Latest");
             Console.WriteLine("PASS online release discovery "+version);

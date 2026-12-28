@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.8.0.0")]
+[assembly:AssemblyVersion("1.9.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -24,7 +24,6 @@ namespace Workstation {
     readonly List<Session> tabs=new List<Session>();
     readonly DispatcherTimer timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(150)};
     readonly string[] imageOptions={"關閉貼圖","每次連線首次確認","自動上傳"};
-    readonly string[] launchOptions={"登入 Shell","tmux","Herdr","Codex CLI","tmux + Herdr","tmux + Codex CLI","Claude Code","tmux + Claude Code"};
     Site editing;
     Session active;
     bool closing,quiet;
@@ -40,8 +39,10 @@ namespace Workstation {
     static TextBlock Icon(string s,string color,double size){
         var v=Label(s,color,size);v.FontFamily=new FontFamily("Segoe MDL2 Assets");return v;
     }
-    static void Menu(ContextMenu menu,string title,Action action) {
+    static void Menu(ItemsControl menu,string title,Action action) {
         var b=new MenuItem{Header=title};
+        int shortcut=title.IndexOf("    Ctrl+",StringComparison.Ordinal);
+        if(shortcut>0){b.Header=title.Substring(0,shortcut);b.InputGestureText=title.Substring(shortcut+4);}
         b.Click+=delegate{action();};menu.Items.Add(b);
     }
     void ActionOn(string id,Action a){Btn(id).Click+=delegate{a();};}
@@ -56,6 +57,7 @@ namespace Workstation {
     void Warn(string msg){MessageBox.Show(w,msg,"PuTTY Workstation",MessageBoxButton.OK,MessageBoxImage.Warning);}
     Workspace() {
         using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Workspace.xaml")) w=(Window)XamlReader.Load(s);
+        Text("ReleaseLabel").Text="Workstation   "+typeof(Workspace).Assembly.GetName().Version.ToString(3);
         w.Width=Math.Min(w.Width,SystemParameters.WorkArea.Width);
         w.Height=Math.Min(w.Height,SystemParameters.WorkArea.Height);
         if(windows.Count!=0) {
@@ -126,7 +128,7 @@ namespace Workstation {
     void Edit(Site item) {
         if(!Select(null))return;
         editing=item;
-        var s=item??new Site();draft=s.Copy();draft.Attach=null;
+        var s=item??new Site();draft=s.Copy();
         quiet=true;
         Field("Alias").Text=s.Name??"";Field("Host").Text=s.Host??"";
         Field("Port").Text=s.Port.ToString();Field("User").Text=s.User??"";
@@ -207,7 +209,7 @@ namespace Workstation {
         Text("Status").Foreground=ColorOf(s!=null&&s.Production?"#FF9184":"#B4C6D9");
         SetFade(s==null?100:s.Opacity);
         Text("Detail").Text=s==null?"連線後按 Ctrl + Shift + P 開啟管理選單":
-            (active.Docked?launchOptions[s.Launch]+"   ·   "+imageOptions[s.Paste]:"正在啟動…");
+            (active.Docked?imageOptions[s.Paste]:"正在啟動…");
     }
     void RenderTabs() {
         if(active!=null)UpdateBar();
@@ -310,9 +312,9 @@ namespace Workstation {
         RunQueue();FileProgress();
         SecurityTick();
         foreach(var t in tabs.ToArray()){
-            if(!closing&&!t.Engine.HasExited){UpdatePin(t);ContextTick(t);CheckPlanReady(t);CleanDue(t);WatchTick(t);DetectTick(t);}
+            if(!closing&&!t.Engine.HasExited){ContextTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
             if(t.Engine.HasExited){
-                ForgetTransient(t);Removed(t);t.Engine.Dispose();
+                Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);
             } else if(!t.Docked&&!closing) {
                 if(t.Handle==IntPtr.Zero)t.Handle=Terminal.Find(t.Engine);
@@ -328,9 +330,9 @@ namespace Workstation {
     }
     void Command(int key) {
         if(closing||locked)return;
-        if(active!=null&&Reserved(active.Target,key))return;
+        if(key==127){if(active!=null)SwitchInput(active,true);return;}
+        if(active!=null&&(active.RemotePriority||Reserved(active.Target,key)))return;
         if(active!=null&&!active.Target.PassStudio){
-            if(key=='A'){AiPanel();return;}
             if(key=='G'){Trees(active);return;}
             if(key=='E'){ToggleFiles(!active.Files.Open);return;}
         }
@@ -348,11 +350,15 @@ namespace Workstation {
         else if(key=='D')Detach(active);
     }
     IntPtr Hook(IntPtr h,int msg,IntPtr arg,IntPtr src,ref bool handled) {
+        if(msg==0x218&&(arg.ToInt32()==18||arg.ToInt32()==7)&&!closing)Wake();
         if(msg==0x8016&&!closing){
             var source=tabs.FirstOrDefault(x=>x.Handle==src&&Terminal.Owns(x));
             if(source!=null)w.Dispatcher.BeginInvoke(new Action(()=>{if(tabs.Contains(source))TabEvent(source,arg.ToInt32());}));
         }
         if(locked)return IntPtr.Zero;
+        if(msg==0x112&&(arg.ToInt64()&0xFFF0)==0x6A20&&!closing&&active!=null){
+            handled=true;SwitchInput(active,true);return IntPtr.Zero;
+        }
         if(msg==0x112&&(arg.ToInt64()&0xFFF0)==0x6A10&&!closing){
             handled=true;w.Dispatcher.BeginInvoke(new Action(Notifications));return IntPtr.Zero;
         }
@@ -373,6 +379,10 @@ namespace Workstation {
     void Keys(object sender,KeyEventArgs e){
         if(e.Key==Key.Escape&&dragging!=null){ClearDrag();e.Handled=true;return;}
         if(e.IsRepeat||locked)return;
+        if(active!=null&&Chord(e)==768+123&&!CustomF12(active.Target)){
+            SwitchInput(active,true);e.Handled=true;return;
+        }
+        if(active!=null&&active.RemotePriority)return;
         if(e.Key==Key.Escape&&active!=null&&RailOpen){ToggleRail();e.Handled=true;return;}
         var mod=Keyboard.Modifiers;
         if(mod==ModifierKeys.Control&&e.Key==Key.K){
@@ -395,6 +405,13 @@ namespace Workstation {
 #if TEST_BUILD
             return RunChecks(app);
 #else
+            try{
+                System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged+=delegate{
+                    if(!app.Dispatcher.HasShutdownStarted)app.Dispatcher.BeginInvoke(new Action(delegate{
+                        foreach(var v in windows.ToArray())if(!v.closing)v.Wake();
+                    }));
+                };
+            }catch(System.Net.NetworkInformation.NetworkInformationException){}
             db=new Catalog(DataRoot());
             db.Load();LoadOptions();var home=OpenWindow();
             if(options.Resume&&File.Exists(db.LayoutPath))

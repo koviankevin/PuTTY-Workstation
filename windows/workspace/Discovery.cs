@@ -20,8 +20,8 @@ namespace Workstation {
     }
     Session[] SearchScope(Window owner,Session[] tabsNow,string term,out bool deep){
         var d=Sheet("搜尋內容",736,498);d.Owner=owner;var root=Body(d);var foot=Footer(root);
-        var page=Page("搜尋內容","搜尋各分頁的終端與捲動記錄。遠端搜尋會送出關鍵字至勾選的主機，讀取 tmux 畫面及受信任 Git 專案。");
-        var remote=Flag(page,"同時搜尋 tmux、Git 提交與追蹤中的文字檔（有數量及容量上限）",false);
+        var page=Page("搜尋內容","搜尋各分頁的終端與捲動記錄。遠端搜尋會送出關鍵字至勾選的主機，讀取受信任的 Git 專案。");
+        var remote=Flag(page,"同時搜尋 Git 提交與追蹤中的文字檔（有數量及容量上限）",false);
         page.Children.Add(Info("關鍵字    "+term));
         var picks=tabsNow.Select(t=>Flag(page,Tag(t.Target)+"    "+t.Target.Endpoint+"    "+ProjectRoot(t),true)).ToArray();
         remote.Click+=delegate{
@@ -53,20 +53,6 @@ namespace Workstation {
             }
         }catch(Exception){miss++;}
         if(!valid()||!deep)return miss;
-        try{
-            var panes=AiPanes(t,epoch,await Query(t,epoch,Sftp.AiList)).Where(r=>!r.Dead).Take(13).ToArray();
-            if(panes.Length>12)miss++;
-            foreach(var row in panes.Take(12)){
-                if(!valid())return miss;
-                try{
-                    var frame=await CaptureTmux(row);
-                    foreach(var line in MatchingLines(frame.Text,term).Take(6)){
-                        results.Add(new JumpResult{Title=line,Keywords=term,Type="tmux",Detail=host+"   %"+row.PaneId,
-                            Run=()=>{if(Live(t,epoch))PlainView(host+"   ·   "+row.Name+"  %"+row.PaneId,frame.Text);}});
-                    }
-                }catch(Exception){miss++;}
-            }
-        }catch(Exception){miss++;}
         foreach(var op in new[]{"search","search-git"}){
             if(!valid())break;
             try{

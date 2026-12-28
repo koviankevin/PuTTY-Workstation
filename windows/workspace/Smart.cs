@@ -129,7 +129,6 @@ namespace Workstation {
         Func<bool> valid=()=>active==t&&Live(t,epoch);
         Menu(menu,"複製",delegate{if(valid())try{Clipboard.SetText(value);}catch(Exception){Warn("剪貼簿忙碌中。");}});
         Menu(menu,"另存文字…",()=>{if(valid())SaveText(w,"selection.txt",value);});
-        Menu(menu,"交給 AI 分析…",()=>{if(valid())Handoff(w,t,ProjectRoot(t),"terminal",value);});
         string line=value.Trim();
         if(line.Length<=256&&!line.Contains("\n"))Menu(menu,"搜尋終端",()=>{if(valid())SearchOutput(t,line);});
         var uri=WebAddress(line);

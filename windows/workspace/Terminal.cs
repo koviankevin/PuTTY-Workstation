@@ -50,6 +50,9 @@ namespace Workstation {
         IntPtr popup=GetLastActivePopup(t.Handle);
         return !IsWindowEnabled(t.Handle) || (popup!=IntPtr.Zero && popup!=t.Handle);
     }
+    internal static bool Control(Session t,int op,int value){
+        return Owns(t)&&PostMessage(t.Handle,0x8017,new IntPtr(op),new IntPtr(value));
+    }
     public static void Close(Session t) {if(Owns(t))PostMessage(t.Handle,16,IntPtr.Zero,IntPtr.Zero);}
     public static void Hide(Session t) {if(Owns(t))ShowWindowAsync(t.Handle,0);}
     public static IntPtr Find(Process p) {
@@ -99,7 +102,7 @@ namespace Workstation {
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;
-            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","RETRY","FIND","TMUX","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","RECOVER","MAP","HOVER"})
+            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","GAP","CUSTOM_F12","RETRY","FIND","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","MAP","HOVER"})
                 info.EnvironmentVariables.Remove("PW_"+name);
             if(s!=null){
                 var env=info.EnvironmentVariables;
@@ -111,13 +114,14 @@ namespace Workstation {
                 }
                 env["PW_SIZE"]=s.TextSize.ToString();env["PW_FONT"]=s.Font.ToString();env["PW_THEME"]=s.Theme.ToString();
                 if(s.RemoteKeys!="")env["PW_KEYS"]=s.RemoteKeys;
+                env["PW_GAP"]=s.LineGap.ToString();
+                if(Workspace.CustomF12(s))env["PW_CUSTOM_F12"]="1";
                 if(s.Retry)env["PW_RETRY"]="1";
                 if(s.SelectionMenu)env["PW_SELECT"]="1";
                 if(s.PassStudio)env["PW_PASS_STUDIO"]="1";
                 if(s.PassSpace)env["PW_PASS_SPACE"]="1";
                 if(s.CtrlFind)env["PW_FIND"]="1";
                 if(s.LegacyArrows)env["PW_LEGACY_ARROWS"]="1";
-                if(s.Attach!=null)env["PW_TMUX"]=s.Attach;
                 if(s.Preview||s.Expire!=0||s.ImageDir!="/tmp")env["PW_PREVIEW"]="1";
             }
             return Process.Start(info);
@@ -131,20 +135,16 @@ namespace Workstation {
     public readonly System.Collections.Generic.List<string> Log=new System.Collections.Generic.List<string>();
     public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
     public DateTime LastAlert=DateTime.MinValue;
-    public bool Retrying,NotifyOnce;
+    public bool Retrying,NotifyOnce,RemotePriority,LocalMouse;
     internal string Cwd;
     internal DateTime NextContext;
     internal bool Recording;
     internal readonly List<CommandEntry> Blocks=new List<CommandEntry>();
-    internal string ResumeKey,ProjectBranch,ProjectDirectory;
+    internal string ProjectBranch,ProjectDirectory;
     internal SessionPlan PendingPlan,RecoveryPlan;
-    internal TmuxWatch[] ResumeWatches;
-    internal string LastPin;
     internal bool DetectPorts;
     internal DateTime NextScan,NextReady;
     internal readonly HashSet<int> SeenPorts=new HashSet<int>();
-    internal AgentRecord[] RecentAgents=new AgentRecord[0];
-    internal readonly List<TmuxWatch> Watches=new List<TmuxWatch>();
     public int Epoch;
     public Process Engine;
     public IntPtr Handle;

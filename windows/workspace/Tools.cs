@@ -36,6 +36,7 @@ namespace Workstation {
         AppendMenu(system,0x800,UIntPtr.Zero,null);
         AppendMenu(system,0,new UIntPtr(ManagementCommand),"工作台選單");
         AppendMenu(system,0,new UIntPtr(0x6A10),"通知中心");
+        AppendMenu(system,0,new UIntPtr(0x6A20),"切換遠端按鍵優先");
     }
     ContextMenu popup;
     void ShowPopup(ContextMenu menu,Session t){
@@ -52,68 +53,98 @@ namespace Workstation {
         };
         menu.IsOpen=true;
     }
+    DateTime lastWake;
+    void Wake(){
+        if(DateTime.UtcNow-lastWake<TimeSpan.FromSeconds(5))return;
+        lastWake=DateTime.UtcNow;
+        foreach(var t in tabs)if(t.Target.Retry&&t.Docked)Terminal.Control(t,4,0);
+    }
+    void SwitchInput(Session t,bool keys){
+        if(locked||closing||active!=t||!t.Docked)return;
+        bool on=!(keys?t.RemotePriority:t.LocalMouse);
+        if(!Terminal.Control(t,keys?1:2,on?1:0))return;
+        if(keys)t.RemotePriority=on;else t.LocalMouse=on;
+        UpdateTitle();Slot(t).Refocus();
+    }
+    static MenuItem GroupMenu(ContextMenu menu,string name){
+        var group=new MenuItem{Header=name};menu.Items.Add(group);return group;
+    }
     void QuickMenu(){
         if(locked||closing)return;
         var t=active;
         if(t==null){Btn("More").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
         if(Blocked(t))return;
+        Func<int,string> hint=key=>t.RemotePriority?"":Hint(t.Target,key);
         var menu=new ContextMenu();
-        Menu(menu,"新增連線"+Hint(t.Target,'T'),()=>Edit(null));
-        Menu(menu,"所有分頁…"+Hint(t.Target,1),ChooseTab);
-        Menu(menu,RailOpen?"收起管理介面"+Hint(t.Target,'B'):"顯示分頁和連線欄"+Hint(t.Target,'B'),ToggleRail);
-        menu.Items.Add(new Separator());
-        Menu(menu,t.Target.PassSpace?"快速搜尋…":"快速搜尋"+Hint(t.Target,32),QuickJump);
-        Menu(menu,t.Target.PassStudio?"AI 工作台…":"AI 工作台"+Hint(t.Target,'A'),AiPanel);
-        Menu(menu,"待處理工作…",()=>AgentPanel(true,null));
-        Menu(menu,"通知中心"+Hint(t.Target,'J'),Notifications);
-        Menu(menu,"遠端環境健康檢查…",()=>Health(t));
-        Menu(menu,t.Target.PassStudio?"Git 工作台…":"Git 工作台"+Hint(t.Target,'G'),()=>Trees(t));
-        Menu(menu,"專案工作區…",()=>Projects(w));
-        Menu(menu,"tmux 工作台    所有主機",TmuxPanel);
-        Menu(menu,t.Files.Open?"關閉 SFTP":t.Target.PassStudio?"SFTP 檔案總管":"SFTP"+Hint(t.Target,'E'),()=>{if(t==active)ToggleFiles(!t.Files.Open);});
-        Menu(menu,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
-        Menu(menu,"連接埠轉送    Port forwarding",()=>Tunnels(t));
-        Menu(menu,"分割、搜尋與其他工具…",()=>w.Dispatcher.BeginInvoke(new Action(ToolMenu)));
-        Menu(menu,"視窗與工作區…",()=>w.Dispatcher.BeginInvoke(new Action(delegate{if(!locked&&active==t)ShowPopup(Options(null),t);})));
-        menu.Items.Add(new Separator());
-        Menu(menu,"下一鍵交給 PuTTY",()=>PassOnce(t));
-        Menu(menu,"快捷鍵一覽…",()=>KeyGuide(w,t.Target,true));
-        Menu(menu,"工作台設定…",Preferences);
-        Menu(menu,"關閉分頁"+Hint(t.Target,'W'),()=>RequestClose(t));
+        Menu(menu,"新增連線"+hint('T'),()=>Edit(null));
+        var views=GroupMenu(menu,"分頁與視窗");
+        Menu(views,"所有分頁"+hint(1),ChooseTab);
+        Menu(views,(RailOpen?"收起管理介面":"顯示分頁和連線欄")+hint('B'),ToggleRail);
+        Menu(views,Split&&!stacked?"取消左右分割":"左右分割",()=>Divide(false));
+        Menu(views,Split&&stacked?"取消上下分割":"上下分割",()=>Divide(true));
+        Menu(views,"新增視窗"+hint('N'),()=>OpenWindow());
+        Menu(views,"移至新視窗"+hint('D'),()=>Detach(t));
+        Menu(views,"專案工作區…",()=>Projects(w));
+        Menu(views,"儲存目前工作區",()=>Remember(false));
+        if(File.Exists(db.LayoutPath))Menu(views,"還原上次工作區…",Restore);
+        Menu(views,"關閉分頁"+hint('W'),()=>RequestClose(t));
+        Menu(menu,(t.Files.Open?"收起 SFTP":"檔案管理")+hint('E'),()=>{if(t==active)ToggleFiles(!t.Files.Open);});
+        Menu(menu,"Git"+hint('G'),()=>Trees(t));
+        var tools=GroupMenu(menu,"工具");
+        Menu(tools,"快速搜尋"+hint(32),QuickJump);
+        Menu(tools,"通知中心"+hint('J'),Notifications);
+        Menu(tools,"預覽檔案…    Ctrl+Shift+點擊",()=>FilePrompt(w,t,"",null));
+        Menu(tools,"遠端環境健康檢查…",()=>Health(t));
+        FillTools(tools,t,false);
+        var prefs=GroupMenu(menu,"設定");
+        Menu(prefs,(t.RemotePriority?"切回本機快捷鍵":"遠端按鍵優先")+(CustomF12(t.Target)?"":"    Ctrl+Shift+F12"),()=>SwitchInput(t,true));
+        Menu(prefs,t.LocalMouse?"滑鼠交回遠端程式":"本機滑鼠優先",()=>SwitchInput(t,false));
+        if(!t.RemotePriority)Menu(prefs,"下一鍵交給 PuTTY",()=>PassOnce(t));
+        Menu(prefs,"快捷鍵一覽…",()=>KeyGuide(w,t.Target,true));
+        prefs.Items.Add(new Separator());
+        Menu(prefs,"放大文字",()=>Terminal.Control(t,3,1));
+        Menu(prefs,"縮小文字",()=>Terminal.Control(t,3,-1));
+        Menu(prefs,"還原字級",()=>Terminal.Control(t,3,0));
+        prefs.Items.Add(new Separator());
+        Menu(prefs,"編輯此站台設定…",()=>EditCurrent(t));
+        Menu(prefs,"工作台設定…",Preferences);
+        Menu(prefs,"鎖定工作台",()=>LockAll(this));
         ShowPopup(menu,t);
     }
-    void ToolMenu(){
-        if(locked||closing)return;
-        var t=active;if(t==null)return;
-        var menu=new ContextMenu();
-        Menu(menu,"搜尋終端"+Hint(t.Target,'F'),()=>SearchOutput(t));
-        Menu(menu,"左右分割／合併",()=>Divide(false));
-        Menu(menu,"上下分割／合併",()=>Divide(true));
+    void EditCurrent(Session t){
+        var site=db.All.FirstOrDefault(s=>s.Name==t.Target.Name&&s.Endpoint==t.Target.Endpoint);
+        if(site!=null)Edit(site);else{Edit(t.Target.Copy());editing=null;EditorMode();}
+        if(active==null)Advanced();
+    }
+    void FillTools(ItemsControl menu,Session t,bool toolbar){
+        Menu(menu,"搜尋終端"+(t.RemotePriority?"":Hint(t.Target,'F')),()=>SearchOutput(t));
+        if(toolbar){
+            Menu(menu,"左右分割／合併",()=>Divide(false));
+            Menu(menu,"上下分割／合併",()=>Divide(true));
+        }
         menu.Items.Add(new Separator());
         Menu(menu,"連接埠轉送…",()=>Tunnels(t));
         Menu(menu,"Linux 圖形視窗…",()=>LinuxGui(t));
-        Menu(menu,"tmux 工作階段…",()=>Inspect(t,true));
-        Menu(menu,"主機資源監控…",()=>Inspect(t,false));
+        Menu(menu,"主機資源監控…",()=>Inspect(t));
         Menu(menu,"鍵盤與滑鼠診斷…",()=>Diagnostics(t));
-        Menu(menu,"AI 工作歷史…",()=>HistoryPanel(w,t));
-        Menu(menu,"傳輸佇列與目錄比對…",()=>QueuePanel(t));
+        Menu(menu,"傳輸佇列與資料夾同步…",()=>QueuePanel(t));
         Menu(menu,"已貼圖片…",()=>ImageShelf(t));
         Menu(menu,"指令區塊與 Shell 整合…",()=>CommandBlocks(t));
         Menu(menu,"斷線前畫面…",()=>Previous(t));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
-        Menu(menu,Watching(t,null)==null?"本分頁完成與等待通知…":"停止本分頁通知",()=>WatchCurrent(t));
         Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
         var lines=t.Target.Snippets.Split('\n');
         for(int i=0;i<lines.Length;i++)if(lines[i].Length!=0){
             int idx=i;
             Menu(menu,"指令 "+(i+1)+"    "+lines[i].Substring(0,Math.Min(lines[i].Length,36)).Replace("_","__"),()=>Snippet(t,idx));
         }
-        menu.Items.Add(new Separator());
-        Menu(menu,"編輯此站台設定…",delegate{
-            var site=db.All.FirstOrDefault(s=>s.Name==t.Target.Name&&s.Endpoint==t.Target.Endpoint);
-            if(site!=null)Edit(site);else{Edit(t.Target.Copy());editing=null;EditorMode();}
-            if(active==null)Advanced();
-        });
+        if(toolbar)Menu(menu,"編輯此站台設定…",()=>EditCurrent(t));
+    }
+    void ToolMenu(){
+        if(locked||closing)return;
+        var t=active;if(t==null)return;
+        var menu=new ContextMenu();
+        FillTools(menu,t,true);
         if(!Btn("Toolbox").IsVisible){ShowPopup(menu,t);return;}
         menu.PlacementTarget=Btn("Toolbox");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
     }
@@ -133,19 +164,13 @@ namespace Workstation {
     void TabEvent(Session t,int kind){
         if(kind==1||kind==2){
             if(kind==2){
-                t.ResumeWatches=String.IsNullOrEmpty(t.Target.User)?null:t.Watches.ToArray();
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
             }
             t.Blocks.Clear();t.Recording=false;t.Cwd=null;
-            ForgetTransient(t);t.Epoch++;t.RecentAgents=new AgentRecord[0];t.Tunnels.Clear();t.Watches.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
+            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
             if(kind==1){
                 t.NextReady=DateTime.MinValue;
-                if(t.ResumeWatches!=null)foreach(var watch in t.ResumeWatches){
-                    if(watch.Row!=null)watch.Row.Epoch=t.Epoch;
-                    t.Watches.Add(new TmuxWatch{Row=watch.Row,AgentKey=watch.AgentKey,Due=DateTime.UtcNow.AddSeconds(4)});
-                }
-                t.ResumeWatches=null;
                 if(t.RecoveryPlan!=null)t.PendingPlan=t.RecoveryPlan;
                 t.RecoveryPlan=null;
             }
@@ -161,8 +186,8 @@ namespace Workstation {
             if(kind==5)TrackPicture(t);
         }
     }
-    static void Notify(string title,string text,Session source=null,string key=null){
-        RecordNotice(title,text,source,key);if(muted||locked)return;
+    static void Notify(string title,string text,Session source=null){
+        RecordNotice(title,text,source);if(muted||locked)return;
         try{
             var icon=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PuTTY Workstation",Visible=true};
             icon.ShowBalloonTip(6500,title,text,System.Windows.Forms.ToolTipIcon.Info);
@@ -235,10 +260,10 @@ namespace Workstation {
         }
         return result;
     }
-    void Inspect(Session t,bool tmux){
-        if(!Ask((tmux?"讀取 tmux 工作階段？":"監控 Linux 主機資源？關閉面板就會停止更新。")+"\n"+t.Target.Endpoint+
-                (tmux?"\n執行 tmux list-sessions。":"\n透過 SSH 讀取 /proc、df 和 nvidia-smi。")))return;
-        var d=Sheet(tmux?"tmux 工作階段":"主機監控",540,468);var root=Body(d);var foot=Footer(root);
+    void Inspect(Session t){
+        if(!Ask("監控 Linux 主機資源？關閉面板就會停止更新。\n"+t.Target.Endpoint+
+                "\n透過 SSH 讀取 /proc、df 和 nvidia-smi。"))return;
+        var d=Sheet("主機監控",540,468);var root=Body(d);var foot=Footer(root);
         var box=Page(t.Target.Name,t.Target.Endpoint);var detail=new StackPanel();box.Children.Add(detail);
         root.Children.Add(Scroll(box));bool waiting=false;
         var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(6)};
@@ -247,36 +272,21 @@ namespace Workstation {
             waiting=true;
             try{
                 if(detail.Children.Count==0)detail.Children.Add(Info("正在查詢…"));
-                var lines=SafeLines(await ReadTool(t,tmux?Sftp.Sessions:Sftp.Inspect));
+                var lines=SafeLines(await ReadTool(t,Sftp.Inspect));
                 if(!d.IsVisible)return;
                 detail.Children.Clear();
-                if(tmux){
-                    foreach(string line in lines){
-                        var m=Regex.Match(line,@"^\$([0-9]{1,10})\|([0-9]{1,5})\|([0-9]{1,12})\|(.+)$");
-                        if(!m.Success)continue;
-                        string id=m.Groups[1].Value;
-                        var btn=Link(m.Groups[4].Value.Replace("_","__")+"    ·    "+m.Groups[2].Value+" 個視窗   →",delegate{
-                            if(!Ask("在新分頁重新登入 "+t.Target.Endpoint+" 並接回 tmux $"+id+"？"))return;
-                            d.Close();var site=t.Target.Copy();site.Attach=id+"."+m.Groups[3].Value;site.Launch=1;
-                            try{Open(site);}catch(Exception ex){Warn(ex.Message);}
-                        });
-                        btn.HorizontalContentAlignment=HorizontalAlignment.Left;detail.Children.Add(btn);
-                    }
-                    if(detail.Children.Count==0)detail.Children.Add(Info("沒有可用的工作階段，或主機未安裝 tmux。"));
-                }else{
-                    var values=Metrics(lines);
+                var values=Metrics(lines);
                     foreach(var key in new[]{"CPU","記憶體","家目錄磁碟","GPU"}){
                         double value;bool found=values.TryGetValue(key,out value);
                         detail.Children.Add(Info(key+"    "+(found?value.ToString("0.#")+"%":"無資料"),"#E1EBF9"));
                         detail.Children.Add(new ProgressBar{Value=value,Height=6,Foreground=ColorOf("#6CE6BD"),Background=ColorOf("#344155"),BorderThickness=new Thickness(0)});
                     }
                     detail.Children.Add(Info("每 6 秒更新   ·   "+DateTime.Now.ToString("HH:mm:ss")+"   ·   GPU 顯示第一張 NVIDIA 顯示卡"));
-                }
             }catch(Exception ex){detail.Children.Clear();detail.Children.Add(Info(ex.Message,"#FFAB91"));}
             finally{waiting=false;}
         };
         foot.Children.Add(Link("重新整理",refresh));foot.Children.Add(Link("關閉",()=>d.Close(),true));
-        timer.Tick+=delegate{refresh();};d.ContentRendered+=delegate{refresh();if(!tmux)timer.Start();};
+        timer.Tick+=delegate{refresh();};d.ContentRendered+=delegate{refresh();timer.Start();};
         d.Closed+=delegate{timer.Stop();};d.ShowDialog();
     }
  }

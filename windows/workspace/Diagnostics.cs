@@ -39,13 +39,13 @@ namespace Workstation {
         int epoch=t.Epoch;
         t.NextScan=DateTime.UtcNow.AddSeconds(5);
         try{
-            var urls=DetectedLinks((await TabFrame(t,epoch)).Text).ToList();
+            var urls=DetectedLinks(CleanText(Encoding.Unicode.GetString(await Query(t,epoch,Sftp.Screen)))).ToList();
             if(!t.DetectPorts||!Live(t,epoch)||t!=active||!w.IsEnabled)return;
             var hit=urls.FirstOrDefault(x=>!t.SeenPorts.Contains(x.Port));
             if(hit==null)return;
             t.SeenPorts.Add(hit.Port);
             if(!muted&&Ask(t.Target.Endpoint+"    ·    偵測到 localhost:"+hit.Port+"\n要查看轉送建議嗎？")&&Live(t,epoch)&&active==t)Visit(t,hit);
-            else RecordNotice("偵測到開發服務",t.Target.Name+"   ·   localhost:"+hit.Port,t,null);
+            else RecordNotice("偵測到開發服務",t.Target.Name+"   ·   localhost:"+hit.Port,t);
         }catch(Exception){t.DetectPorts=false;}
     }
     void Services(Window owner,Session t){
@@ -60,7 +60,7 @@ namespace Workstation {
         read.Click+=async delegate{
             read.IsEnabled=false;list.Items.Clear();
             try{
-                foreach(var uri in DetectedLinks((await TabFrame(t,epoch)).Text))
+                foreach(var uri in DetectedLinks(CleanText(Encoding.Unicode.GetString(await Query(t,epoch,Sftp.Screen)))))
                     list.Items.Add(StudioItem(uri,uri.GetLeftPart(UriPartial.Authority),uri.AbsolutePath));
                 if(list.Items.Count!=0)list.SelectedIndex=0;else list.Items.Add("未找到 localhost 或 127.0.0.1 的網址。");
             }catch(Exception ex){list.Items.Add(ex.Message);}finally{read.IsEnabled=true;}
@@ -87,13 +87,12 @@ namespace Workstation {
         var caption=Info("點此測試方向鍵、滑鼠按鈕與滾輪。","#78E4C9");sample.Child=caption;page.Children.Add(sample);
         var result=Info("讀取這個分頁的 PuTTY 設定…","#DCE9F9");page.Children.Add(result);
         var mouse=Info("");page.Children.Add(mouse);
-        var profile=Choice(page,"相容性設定  ·  儲存後下次連線生效",new[]{"PuTTY 傳統    ·    傳統方向鍵","tmux    ·    xterm 方向鍵，保留遠端快捷鍵","Codex    ·    xterm 方向鍵，保留 Shift 組合","Vim    ·    保留遠端快捷鍵、關閉浮動選單"},t.Target.LegacyArrows?0:2);
-        var info=Info("遠端測試僅傳送選定的方向鍵序列，使用獨立 tmux，忽略使用者設定。");page.Children.Add(info);
-        var test=PeekAction("測試遠端與 tmux",delegate{});test.IsEnabled=false;
+        var profile=Choice(page,"相容性設定  ·  儲存後下次連線生效",new[]{"PuTTY 傳統    ·    傳統方向鍵","遠端優先    ·    xterm 方向鍵，保留遠端快捷鍵","xterm    ·    保留 Shift 組合","Vim    ·    保留遠端快捷鍵、關閉浮動選單"},t.Target.LegacyArrows?0:2);
+        var info=Info("只在本機顯示 PuTTY 的按鍵編碼與滑鼠模式。");page.Children.Add(info);
         bool pending=false;string hex=null;
         Action<char,int> inspect=async (arrow,flags)=>{
             if(pending||!Live(t,epoch)||t.Files.Busy)return;
-            pending=true;test.IsEnabled=false;t.Files.Busy=true;
+            pending=true;t.Files.Busy=true;
             try{
                 var data=await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.KeyTest,".",arrow+flags.ToString()));
                 if(!Live(t,epoch)||data.Length<3)throw new IOException("無法讀取核心。");
@@ -101,7 +100,6 @@ namespace Workstation {
                 caption.Text=((flags&2)!=0?"Ctrl + ":"")+((flags&1)!=0?"Shift + ":"")+((flags&4)!=0?"Alt + ":"")+"↑↓→←"[arrow-'A'];
                 result.Text="PuTTY 編碼    "+DisplaySequence(hex)+"    ·    "+((data[0]&4)!=0?"應用程式游標":"一般游標");
                 mouse.Text="滑鼠    "+((data[0]&1)==0?"PuTTY 本機選字":"遠端接收"+((data[0]&2)!=0?"，按住 Shift 可改為本機選字":""));
-                test.IsEnabled=true;
             }catch(Exception ex){info.Text=ex.Message;}finally{pending=t.Files.Busy=false;}
         };
         sample.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
@@ -112,16 +110,7 @@ namespace Workstation {
         };
         sample.MouseDown+=delegate(object sender,MouseButtonEventArgs e){sample.Focus();caption.Text="測試區    "+e.ChangedButton+"    "+Keyboard.Modifiers;e.Handled=true;};
         sample.MouseWheel+=delegate(object sender,MouseWheelEventArgs e){caption.Text=e.Delta>0?"滾輪向上":"滾輪向下";e.Handled=true;};
-        test.Click+=async delegate{
-            if(pending||hex==null)return;
-            pending=true;test.IsEnabled=false;
-            try{
-                var r=await Studio(t,epoch,"probe",hex);
-                result.Text="PuTTY    "+DisplaySequence(hex)+"\n遠端收到    "+DisplaySequence(r.text)+
-                    "\ntmux 窗格    "+DisplaySequence(r.detail)+"    ·    "+(r.text==hex&&r.detail==hex?"一致":"請檢查 tmux 或鍵盤模式");
-            }catch(Exception ex){info.Text=ex.Message;}finally{pending=false;test.IsEnabled=true;}
-        };
-        foot.Children.Add(test);foot.Children.Add(PeekAction("儲存相容性設定",delegate{
+        foot.Children.Add(PeekAction("儲存相容性設定",delegate{
             var site=db.All.FirstOrDefault(x=>x.Name==t.Target.Name&&x.Endpoint==t.Target.Endpoint);
             if(site==null){info.Text="請先儲存此站台。";return;}
             if(!Confirm(d,"儲存相容性設定","更新 "+Tag(site)+" 的方向鍵、Ctrl+F 和工作台快捷鍵偏好？"))return;

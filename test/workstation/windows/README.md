@@ -19,6 +19,7 @@ python -m pip install --target qa/deps paramiko==4.0.0 Pillow
 cmake --build qa/build --target workstation_fixture
 & ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./qa/ui -TestBuild
 & ./windows/workspace/Build.ps1 -Core ./qa/build/QA-test.exe -Output ./qa/ui-fixture -TestBuild
+python test/workstation/windows/settings_check.py
 python test/workstation/windows/site_test.py
 python test/workstation/windows/arrow_test.py
 python test/workstation/windows/transfer_test.py
@@ -26,9 +27,11 @@ python test/workstation/windows/workspace_test.py
 python test/workstation/windows/workspace_test.py --images
 ```
 
-方向鍵測試核對一般及應用程式游標模式。另可在已安裝 tmux 的 Ubuntu 執行 `python3 test/workstation/windows/tmux_arrow_test.py`。它使用獨立的臨時 socket 與空白設定重播按鍵，不會連入現有工作階段。工作區測試另會檢查本機及遠端 TCP 轉送的建立、取消與資料收發，並用合成的 PNG 檔驗證 SFTP 圖片預覽。
+`settings_check.py` 在一般顯示模式巡覽設定頁面，檢查欄位邊界、搜尋、鍵盤與滑鼠設定、取消和 GDI / USER 物件數。使用 `python test/workstation/windows/settings_check.py home search 3 7` 另存內建示範站台的設定畫面到 `qa/prefs-*.bmp`。Windows 高對比模式沿用原生設定視窗。
 
-選用的 Ubuntu 整合測試可在 WSLg 環境使用一般使用者執行 `python3 test/workstation/windows/wsl_session_test.py tmux x11`，也可只列出一項。需安裝 tmux、script、OpenSSH、xauth、xdpyinfo 及 libX11。測試使用隔離的 tmux 及臨時的回環 SSH 伺服器，金鑰和信任紀錄只放在家目錄下的測試暫存資料夾。圖形測試會建立並銷毀一個不顯示的 X11 視窗。
+方向鍵測試核對一般及應用程式游標模式下的按鍵編碼。
+
+選用的 Ubuntu 圖形測試可在 WSLg 使用一般使用者執行 `python3 test/workstation/windows/wsl_session_test.py x11`。使用暫存的回環 SSH 伺服器，金鑰和信任紀錄只放在測試目錄。
 
 一般分頁測試使用原生正式核心及含測試入口的工作台，並另外開啟、關閉實際套件。圖片測試專用的 `QA-test.exe` 在編譯時以合成圖取代剪貼簿讀取 API，使用原本的按鍵、PNG、WIC、SSH 與 SFTP 程式碼。這個目標不會由正常建置自動產生，也不隨套件配送。測試截圖與測試用 XML 位於 `qa/run-*`。真實桌面擷取、IME、跨螢幕 DPI 和公司環境須另外實測。
 
@@ -36,23 +39,16 @@ python test/workstation/windows/workspace_test.py --images
 
 一般回歸測試另會在該輪的測試目錄建立合成大檔。以 Windows Shell 的資料物件及資料夾拖放目標測試檔案格式，核對 SFTP 傳輸、分塊邊界、取消、斷流清理及 SHA-256。相關格式見 [Microsoft 的 Shell 檔案資料交換格式](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard)。測試不需要讀寫系統剪貼簿。
 
-0.4.0 的回歸項目也涵蓋資料夾遞迴、Windows Shell 接收空目錄、終端歷史、指令填入、重連時重新驗證主機、模擬的 tmux 與主機資源資料、圖片預覽及清理。測試核心另提供固定多行文字和擷取入口，正常的 PuTTY-Core.exe 不含這些入口。
+還原工作區時驗證每個分頁均開啟 Shell，停用舊啟動動作和遠端監看請求。測試核心提供合成資料及擷取入口，正式核心不含這些入口。
 
 Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)，自動測試只取得介面，不要求驗證。備份使用 [ProtectedData](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=netframework-4.8.1) 的 CurrentUser 範圍。
 
 預覽回歸測試會自動跟著兩輪 workspace_test.py 執行。測試用 SFTP 站提供 5 GiB 的虛擬 log、20,000 行的分段範例、可追加與輪替的 log、UTF-8 跨區段字串、兩頁 PDF、原始碼、Markdown、CSV 和無效資料。測試程式記錄實際讀取位移，檢查 Windows 預覽控制項、翻頁像素與關閉後的連線狀態。測試資料和擷取的畫面僅在本機 QA 目錄產生。
 
-兩輪 workspace_test.py 均包含 AI 工作台。Windows 以兩條回環 SSH 連線模擬直接啟動、同編號的 tmux 窗格、Claude Code 確認提示與 Codex 輸出。檢查狀態、篩選、預覽路徑、通知訂閱、失效目標與還原指令。wsl_session_test.py tmux 另在獨立 tmux 驗證非作用中窗格擷取、跨視窗選取及原 shell 保留。測試無需 AI 服務帳號，不能取代各版本 CLI 的實測。
+兩輪工作台測試會驗證登入、重連、快捷鍵、Git、檔案預覽及 SFTP。測試主機比對固定查詢和 ssh/ws-diff.py、ssh/ws-health.sh、ssh/ws-studio.py 的內容，不執行網路傳入的程式。
 
-1.6.0 新增 Windows 原生快捷鍵、歷史、報告、轉送組合、編輯、輸入診斷及專案還原檢查。Ubuntu 執行 `python3 -B test/workstation/windows/studio_test.py` 驗證隔離的 Git、tmux、檔案讀寫、衝突及模擬的 AI 工作紀錄。歷史和報告只使用合成內容。執行 `launch_test.py` 也會測試兩種 Resume 命令。
+在 Ubuntu 執行 `python3 -B test/workstation/windows/status_test.py` 及 `python3 -B test/workstation/windows/studio_test.py`，以臨時儲存庫測試 Git 差異、合併、復原、檔案編輯及傳輸。
 
-1.5.0 的工作台測試涵蓋綁定和過期目標、兩種啟動要求、摘要、通知及勿擾、健康檢查、原生 Ctrl + 左鍵網址、拖入後的 SFTP 傳輸與填入路徑，以及跨段定位行號。回環伺服器只回覆預設的測試資料。
-
-既有的工作台測試另涵蓋原生 Ctrl + Shift + Space、兩個主機的官方狀態範例、待處理工作和 Git Diff。回環站台比對收到的固定查詢與 ssh/ws-agents.py、ssh/ws-diff.py、ssh/ws-health.sh、ssh/ws-studio.py，不執行來自網路的程式。CMake 在建置時將四份腳本編入 SSH 核心。
-
-在 Ubuntu 執行 `python3 test/workstation/windows/status_test.py`。它會在臨時目錄建立 Git 儲存庫、模擬 Codex App Server 通訊和 Claude CLI，包含二進位檔案、多語言路徑、外部過濾器、超大變更、分段傳輸、未安裝 CLI 及不相容的回覆。不需要登入或呼叫模型。
-
-另在 Ubuntu 執行 `python3 -B test/workstation/windows/launch_test.py`。測試使用臨時 HOME 和獨立的 TMUX_TMPDIR，透過真正的 tmux 及測試用 CLI 核對引數、專案路徑、窗格和摘要，結束時關閉自己的 tmux 伺服器。
 
 ## 發行 Windows 版本
 
@@ -64,7 +60,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，附上 Windows ZIP、SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.8.0'
+$tag = 'v1.9.0'
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
 & ./windows/Sign-Release.ps1 -Package $zip -Sign
@@ -75,7 +71,7 @@ python windows/publish_release.py $tag $zip --publish
 
 ## 選用的更新包簽署
 
-供發行人操作。請以自己的受信任程式碼簽章憑證簽署完成打包的 ZIP。ZIP 內需有 `PuTTY-Workstation/` 子目錄，包含兩個執行檔及 LICENCE。切勿分發簽章私鑰。本版沒有隨附憑證，也沒有線上更新來源。
+供發行人操作。請以自己的受信任程式碼簽章憑證簽署完成打包的 ZIP。ZIP 內需有 `PuTTY-Workstation/` 子目錄，包含兩個執行檔及 LICENCE。切勿分發簽章私鑰。本機 CMS 與 GitHub 的 .zip.sig 分開驗證。
 
 ```powershell
 & ./test/workstation/windows/Sign-Update.ps1 -Package ./PuTTY-Workstation-update.zip -Thumbprint $certificate.Thumbprint
@@ -83,7 +79,19 @@ python windows/publish_release.py $tag $zip --publish
 
 腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的兩個執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
 
-## 1.8.0 跳板、指令與發行測試
+## 1.9.0 升級與輸入測試
+
+工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
+
+在下節的 DistributionChecks 編譯步驟後，指定先前已驗證的 1.8.0 程式及這次的工作台。MigrationChecks 僅使用暫存的合成資料。--upgrade 在 ZIP 已簽署後以舊版載入驗證並檢查暫存的兩個執行檔及授權。
+
+```powershell
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\MigrationChecks.cs
+& ./qa/migration.exe $previousExe $exe
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.9.0.0 ./stable/PuTTY-Workstation
+```
+
+## 1.8.0 起的跳板、指令與發行測試
 
 在 Windows 測試環境跑上述工作台、站台、鍵盤、SFTP、剪貼簿與穩定性項目，並增加以下項目。跳板測試的每一跳只可連到固定的下一台回環測試站。hooks_test.py 使用隔離的互動式 Shell，缺少 Zsh 會顯示 SKIP。請確認兩個 Shell 的結果。保留 $zip 參數供打包後額外驗證。--online 只在要求查詢公開來源時使用，當線上版本相同時下載並核對更新包，拒絕覆蓋目前版本。
 
@@ -99,14 +107,14 @@ $exe = './stable/PuTTY-Workstation/PuTTY-Workstation.exe'
 
 ## 1.7.0 續傳、穩定性與剪貼簿
 
-兩輪工作台測試涵蓋分段續傳、跨兩條獨立 SSH 連線的 SFTP 中繼、暫停、SHA-256、快捷鍵篩選與交接。Ubuntu 的 studio_test.py 另測真實 Git 檔案與區塊復原、暫存區及衝突保護、搜尋、程序資訊、校驗和同目錄發布。
+兩輪測試涵蓋分段續傳、跨 SSH 連線中繼、暫停、SHA-256 與快捷鍵篩選。
 
 ```powershell
 python test/workstation/windows/soak_test.py
 python test/workstation/windows/real_clipboard.py --private-clipboard
 ```
 
-第一項約六分鐘，使用隔離桌面和臨時回環 SSH。每回合切換方向鍵模式，連續輸出文字並驗證按鍵，主動斷線四次，包含一次短暫關閉測試監聽埠。測試只檢查收到的啟動指令，不執行模型。第二項使用獨立的非互動視窗站及其真實 Windows 剪貼簿。驗證正式核心的 PNG 與 DIB 貼圖、遠端像素、輸入路徑與還原。查看 qa/private17-result.txt 的兩次還原與 DONE。Windows 若拒絕該視窗站使用剪貼簿，請記錄為未完成，不自動切換到使用者剪貼簿。
+第一項約六分鐘，使用隔離桌面和臨時回環 SSH。每回合切換方向鍵模式，連續輸出文字並驗證按鍵，主動斷線四次，包含一次短暫關閉測試監聽埠。測試確認每次只建立 Shell，沒有重播啟動指令。第二項使用獨立的非互動視窗站及其真實 Windows 剪貼簿。驗證正式核心的 PNG 與 DIB 貼圖、遠端像素、輸入路徑與還原。查看 qa/private17-result.txt 的兩次還原與 DONE。Windows 若拒絕該視窗站使用剪貼簿，請記錄為未完成，不自動切換到使用者剪貼簿。
 
 ## 選用的互動桌面剪貼簿驗證
 

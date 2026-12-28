@@ -12,26 +12,18 @@ using System.Xml.Serialization;
 namespace Workstation {
  public class WindowLayout {
     public List<Site> Tabs=new List<Site>();
-    public List<string> Tmux=new List<string>();
     public int First, Second=-1, Selected;
     public bool Stacked, Rail, Maximized;
     public double Left, Top, Width, Height, Ratio;
+    public string Display="";
+    public double OffsetX,OffsetY;
     internal void Validate(){
-        if(Tabs==null||Tabs.Count<1||Tabs.Count>32||First<0||First>=Tabs.Count||
+        if(Display==null||Display.Length>64||!(Math.Abs(OffsetX)<131072&&Math.Abs(OffsetY)<131072)||Tabs==null||Tabs.Count<1||Tabs.Count>32||First<0||First>=Tabs.Count||
            Second < -1||Second>=Tabs.Count||Second==First||
            (Selected!=First && Selected!=Second)||Selected<0||
            !(Ratio>=.1&&Ratio<=.9&&Width>=1&&Width<65536&&Height>=1&&Height<65536&&
              Math.Abs(Top)<131072&&Math.Abs(Left)<131072))throw new InvalidDataException();
-        if(Tmux==null||(Tmux.Count!=0&&Tmux.Count!=Tabs.Count))throw new InvalidDataException();
-        for(int i=0;i<Tabs.Count;i++){
-            if(Tmux.Count!=0){
-                var key=Tmux[i];
-                if(!String.IsNullOrEmpty(key)&&!Site.ValidTarget(key))
-                    throw new InvalidDataException("無效的 tmux 工作階段。");
-                Tabs[i].Attach=String.IsNullOrEmpty(key)?null:key;
-            }
-            Tabs[i].Check();
-        }
+        foreach(var tab in Tabs)tab.Check();
     }
  }
  internal partial class Workspace {
@@ -224,12 +216,35 @@ namespace Workstation {
     static readonly XmlSerializer layouts=new XmlSerializer(typeof(List<WindowLayout>));
     static bool savedClosing;
     void ShowRestore(){Btn("Resume").Visibility=Vis(File.Exists(db.LayoutPath));}
+    [System.Runtime.InteropServices.DllImport("shcore.dll")]
+    static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr MonitorFromRect(ref System.Drawing.Rectangle bounds,uint flags);
+    static Rect MonitorArea(System.Windows.Forms.Screen screen){
+        var r=screen.WorkingArea;
+        // RECT stores right and bottom, not width and height.
+        var rect=new System.Drawing.Rectangle(r.Left,r.Top,r.Right,r.Bottom);
+        uint dx,dy;double factor=1;
+        try{
+            if(GetDpiForMonitor(MonitorFromRect(ref rect,2),0,out dx,out dy)==0&&dx>=48&&dx<=960)
+                factor=96.0/dx;
+        }catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
+        return new Rect(r.Left*factor,r.Top*factor,r.Width*factor,r.Height*factor);
+    }
+    static Rect FitLayout(WindowLayout item,Rect area,bool same){
+        double width=Math.Min(item.Width,area.Width),height=Math.Min(item.Height,area.Height);
+        double left=same?area.Left+item.OffsetX:item.Left,top=same?area.Top+item.OffsetY:item.Top;
+        return new Rect(Math.Max(area.Left,Math.Min(left,area.Right-width)),
+            Math.Max(area.Top,Math.Min(top,area.Bottom-height)),width,height);
+    }
     WindowLayout Current(){
         var bounds=w.RestoreBounds;
         if(bounds.IsEmpty)bounds=new Rect(w.Left,w.Top,w.ActualWidth,w.ActualHeight);
+        var monitor=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+        var area=MonitorArea(monitor);
         return new WindowLayout{
+            Display=monitor.DeviceName,OffsetX=bounds.Left-area.Left,OffsetY=bounds.Top-area.Top,
             Tabs=tabs.Select(t=>t.Target.Copy()).ToList(),First=tabs.IndexOf(pane.Active),Second=tabs.IndexOf(side.Active),
-            Tmux=tabs.Select(t=>t.ResumeKey??t.Target.Attach??"").ToList(),
             Selected=tabs.IndexOf(active??pane.Active),Stacked=stacked,Ratio=Ratio(),
             Left=bounds.Left,Top=bounds.Top,Width=bounds.Width,Height=bounds.Height,
             Maximized=w.WindowState==WindowState.Maximized,Rail=Get<ColumnDefinition>("RailCol").Width.Value>0
@@ -260,16 +275,10 @@ namespace Workstation {
             var result=(List<WindowLayout>)layouts.Deserialize(reader);Validate(result);return result;
         }
     }
-    string RestoreLabel(Site s){
-        if(s.Attach==null)return launchOptions[s.Launch];
-        var ids=s.Attach.Split('.');
-        return "tmux $"+ids[0]+(ids.Length==4?"   選取 @"+ids[2]+"  %"+ids[3]:"");
-    }
     void Restore(){
         try{
             var items=Saved();
-            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint+"   /   "+
-                RestoreLabel(s)));
+            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint));
             if(!Ask("還原 "+items.Count+" 個視窗並重新登入下列 SSH 連線？\n自動貼圖將改為首次確認。\n\n"+targets))return;
             ApplyLayouts(items);
         }catch(Exception e){Warn("無法完整還原工作區。\n"+e.Message);}
@@ -278,12 +287,12 @@ namespace Workstation {
         Validate(items);
         foreach(var item in items){
             var v=tabs.Count==0&&!closing?this:OpenWindow();
-            var area=SystemParameters.WorkArea;
+            var display=System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==item.Display);
+            var bounds=FitLayout(item,display==null?SystemParameters.WorkArea:MonitorArea(display),display!=null);
             var win=v.w;
             win.WindowState=WindowState.Normal;
-            win.Width=Math.Min(area.Width,item.Width);win.Height=Math.Min(area.Height,item.Height);
-            win.Left=Math.Max(area.Left,Math.Min(item.Left,area.Right-win.Width));
-            win.Top=Math.Max(area.Top,Math.Min(item.Top,area.Bottom-win.Height));
+            win.Width=bounds.Width;win.Height=bounds.Height;
+            win.Left=bounds.Left;win.Top=bounds.Top;
             if(item.Maximized)win.WindowState=WindowState.Maximized;
             v.railChoice=item.Rail;
             try{

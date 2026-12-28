@@ -52,6 +52,8 @@ namespace Workstation {
             foreach(string item in spec.Split(';')){
                 int cmd,chord;
                 var parts=item.Split('=');
+                // Ignore retired action 65 in previously saved key maps.
+                if(parts.Length==2&&parts[0]=="65")continue;
                 if(parts.Length!=2||!Int32.TryParse(parts[0],out cmd)||!result.ContainsKey(cmd)||
                     !Int32.TryParse(parts[1],out chord)||!LegalKey(chord))throw new IOException("按鍵設定無效。");
                 result[cmd]=chord;
@@ -60,6 +62,11 @@ namespace Workstation {
         if(result.Values.Distinct().Count()!=result.Count)throw new IOException("快捷鍵重複，請重新指定。");
         return result;
     }
+    internal static string CurrentMap(string map){
+        Chords(map);
+        return String.Join(";",(map??"").Split(';').Where(p=>!p.StartsWith("65=",StringComparison.Ordinal)));
+    }
+    internal static bool CustomF12(Site site){return Chords(site.KeyMap).ContainsValue(768+123);}
     static bool LegalKey(int chord){
         if(chord<0||chord>1023)return false;
         int vk=chord%256;
@@ -91,7 +98,7 @@ namespace Workstation {
         var d=Sheet(global?"全域快捷鍵":"自訂站台快捷鍵",615,610);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page("按鍵配置","選取操作後按新組合鍵。可用 F1–F12 或 Ctrl 搭配字母、數字、Tab、空白與 Shift。保留 Ctrl+K、Ctrl+F、Ctrl+V。");
-        var style=Choice(page,"範本",new[]{"目前設定","PuTTY Workstation","tmux／Vim  ·  功能鍵","AI  ·  功能鍵"},0);
+        var style=Choice(page,"範本",new[]{"目前設定","PuTTY Workstation","Vim  ·  功能鍵"},0);
         var note=Info("下次連線套用。站台自訂優先於全域。");page.Children.Add(note);
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var list=StudioList();root.Children.Add(list);
@@ -107,7 +114,7 @@ namespace Workstation {
         refresh();
         style.SelectionChanged+=delegate{
             map=Chords(style.SelectedIndex==0?(global||String.IsNullOrEmpty(site.KeyMap)?options.KeyMap:site.KeyMap):"");
-            string keys=style.SelectedIndex==2?"PFEGBJ":style.SelectedIndex==3?"APGEJ":"";
+            string keys=style.SelectedIndex==2?"PFEGBJ":"";
             for(int i=0;i<keys.Length;i++)map[keys[i]]=116+i;
             refresh();
         };

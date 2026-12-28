@@ -1,13 +1,13 @@
-"""Local fixtures only. The combined script is identical to the SSH payload."""
+"""Local fixtures only. Run the same script as the SSH payload."""
 from pathlib import Path
 import os, sys, base64, json, subprocess, tempfile, time, uuid
 
 src = Path(__file__).resolve().parents[3]/"ssh"
-code = "\n".join((src/name).read_text() for name in ("ws-agents.py","ws-studio.py"))
+code = (src/"ws-studio.py").read_text()
 
 with tempfile.TemporaryDirectory() as tmp:
     home = Path(tmp)
-    env = dict(PATH="/usr/bin:/bin", HOME=tmp, LANG="C.UTF-8", TMUX_TMPDIR=tmp,
+    env = dict(PATH="/usr/bin:/bin", HOME=tmp, LANG="C.UTF-8",
                GIT_CONFIG_NOSYSTEM="1")
     def run(*args, error=None):
         out = subprocess.run([sys.executable,"-I","-c",code,"studio"],
@@ -20,20 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     def git(where,*args):
         subprocess.run(["git","-C",str(where),*args],check=True,env=env,stdout=subprocess.DEVNULL)
 
-    artifacts=home/"results"
-    artifacts.mkdir()
-    (artifacts/"plot.png").write_bytes(b"demo")
-    (artifacts/"prior.md").write_bytes(b"old")
-    os.utime(artifacts/"prior.md",(10,10))
-    (artifacts/"ignore.png").symlink_to(artifacts/"plot.png")
-    (artifacts/"sub").mkdir()
-    (artifacts/"sub"/"report.rpt").write_text("ok")
-    (artifacts/"sub"/"loop").symlink_to(artifacts)
-    rows=run("artifacts",str(artifacts),"100")["entries"]
-    assert sorted((x["title"],x["tokens"]) for x in rows)==[("plot.png",4),("sub/report.rpt",2)]
-    run("artifacts","/","100",error="invalid")
-    print("PASS bounded artifact scan, timestamps, nested reports and symlinks")
-
+    run("artifacts",".","100",error="invalid")
     root=home/"測試 ' $(false)"
     root.mkdir()
     folder=home/"branch one"
@@ -88,44 +75,9 @@ with tempfile.TemporaryDirectory() as tmp:
     run("open",str(link),error="unavailable")
     run("baseline",path,error="dirty")
     print("PASS UTF-8 diff, conflict refusal, mode, save, symlink and dirty baseline")
-    result=run("probe","1b5b313b3244")
-    assert result["detail"]==result["text"]=="1b5b313b3244",result
-    run("probe","1b5b313b32440a",error="invalid")
-    print("PASS isolated tmux Shift+Left and invalid key refusal")
-    key=str(uuid.uuid4())
-    logs=home/".claude"/"projects"/"fixture"
-    logs.mkdir(parents=True)
-    common=dict(sessionId=key,gitBranch="main",cwd=path)
-    rows=[dict(common,type="user",message=dict(content="Check UI")),
-          dict(common,type="assistant",message=dict(content=[dict(type="tool_use",
-                name="Bash",id="run",input=dict(command="make test"))])),
-          dict(common,type="user",message=dict(content=[dict(type="tool_result",tool_use_id="run",content="12 passed")])),
-          dict(common,type="assistant",message=dict(usage=dict(input_tokens=10,output_tokens=3),
-              content=[dict(type="thinking",thinking="private marker"),dict(type="text",text="Tests OK")]))]
-    (logs/(key+".jsonl")).write_text("\n".join(json.dumps(r) for r in rows))
-    items=run("history")["entries"]
-    assert len(items)==1 and items[0]["key"]==key and items[0]["branch"]=="main"
-    report=run("report","claude",key)
-    assert report["text"]=="Tests OK" and report["tokens"]==13 and "12 passed" in report["detail"]
-    assert "private marker" not in str(report)
-    print("PASS synthetic Claude history, report, tool results and usage")
-    from status_test import PROXY
-    stub=home/"codex"
-    stub.write_text("#!"+sys.executable+"\n"+PROXY.replace('    elif m=="thread/start":', '''
-    elif m=="thread/list":
-        assert p["sortKey"]=="updated_at"
-        ans=dict(data=[dict(id="'''+key+'''",cwd="/tmp",updatedAt=123,gitInfo=dict(branch="test"))])
-    elif m=="thread/turns/list" and p.get("itemsView")=="full":
-        ans=dict(data=[dict(items=[dict(type="commandExecution",command="pytest",exitCode=0,aggregatedOutput="ok"),
-                                  dict(type="agentMessage",text="done")])])
-    elif m=="thread/start":'''))
-    stub.chmod(0o700)
-    env["PATH"]=tmp+":/usr/bin:/bin"
-    items=run("history")["entries"]
-    assert len(items)==2 and items[1]["branch"]=="test"
-    reply=run("report","codex",key)
-    assert "pytest" in reply["detail"] and reply["text"]=="done"
-    print("PASS Codex proxy history and final message, command and result")
+    for op in ("history","resume","report","probe"):
+        run(op,error="invalid")
+    print("PASS retired operations are unavailable")
 
     p=home/"audit"
     p.mkdir()

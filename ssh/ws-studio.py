@@ -1,15 +1,25 @@
 # ws-studio-v1
-"""Loaded after ws-agents.py. Receive one bounded JSON array via SSH stdin."""
+"""Receive one bounded JSON array via SSH stdin."""
+import base64
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+from contextlib import contextmanager
 import difflib
 import fcntl
 import re
-import select
-import shutil
 import stat
-import tempfile
-import time
 import uuid
-from pathlib import Path
+
+LIMIT = 4 * 1024 * 1024
+
+
+def fail(*unused):
+    raise TimeoutError()
+
 
 MAX_TEXT = 112 * 1024
 
@@ -216,234 +226,8 @@ def workspace(op, path, *args):
         raise Refused("invalid")
     return dict(text="ok")
 
-def uuid_key(value):
-    try:
-        return str(uuid.UUID(str(value)))
-    except ValueError:
-        return ""
-
-
 def clip(value, size=180):
     return re.sub(r"[\x00-\x1f\x7f]+", " ", value[:size]) if isinstance(value, str) else ""
-
-
-def journal(path, count):
-    if path.is_symlink() or not path.is_file():
-        return
-    with path.open("rb") as src:
-        at = max(0, os.fstat(src.fileno()).st_size-count)
-        src.seek(at)
-        if at:
-            src.readline(count)
-        for line in src.read(count).splitlines():
-            try:
-                row = json.loads(line)
-                if isinstance(row, dict):
-                    yield row
-            except (ValueError, UnicodeError):
-                pass
-
-
-def claude_files():
-    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()/".claude")/"projects"
-    found = []
-    if root.is_dir():
-        for directory in root.iterdir():
-            if directory.is_symlink() or not directory.is_dir():
-                continue
-            for path in directory.glob("*.jsonl"):
-                if uuid_key(path.stem) and not path.is_symlink() and path.is_file():
-                    found.append((int(path.stat().st_mtime), path))
-                    if len(found) >= 5000:
-                        break
-            if len(found) >= 5000:
-                break
-    return sorted(found, reverse=True)
-
-
-def claude_index():
-    for stamp, path in claude_files()[:80]:
-        info = dict(tool="claude", key=path.stem, stamp=stamp, title="", path="", branch="")
-        for entry in journal(path, 128*1024):
-            if entry.get("sessionId", path.stem) != path.stem or entry.get("isSidechain"):
-                continue
-            if entry.get("cwd"):
-                info["path"] = entry["cwd"]
-            if entry.get("gitBranch"):
-                info["branch"] = clip(entry["gitBranch"])
-            if entry.get("customTitle") or entry.get("summary"):
-                info["title"] = clip(entry.get("customTitle") or entry.get("summary"))
-            if not info["title"] and entry.get("type") == "user":
-                info["title"] = clip((entry.get("message") or {}).get("content"))
-        if isinstance(info["path"], str) and info["path"].startswith("/"):
-            yield info
-
-
-@contextmanager
-def proxy():
-    with child(["codex", "app-server", "proxy"]) as proc:
-        ch = Channel(proc)
-        initialize(ch)
-        yield ch
-
-
-def codex_index():
-    with proxy() as ch:
-        rows = ch.call("thread/list", dict(sortKey="updated_at", limit=80))["data"]
-        seen = {x.get("id") for x in rows}
-        try:
-            active = ch.call("thread/loaded/list", {"limit": 32})["data"]
-            for key in active[:32]:
-                if key in seen or not uuid_key(key):
-                    continue
-                try:
-                    item = ch.call("thread/read", {"threadId": key})["thread"]
-                    if item.get("id") == key:
-                        rows.append(item)
-                        seen.add(key)
-                except (ValueError, KeyError):
-                    pass
-        except (ValueError, KeyError):
-            pass
-        rows.sort(key=lambda item: item.get("updatedAt") or item.get("createdAt") or 0, reverse=True)
-        for t in rows[:80]:
-            key = uuid_key(t.get("id"))
-            if key and t.get("cwd", "").startswith("/"):
-                yield dict(tool="codex", key=key, path=t["cwd"], stamp=t.get("updatedAt") or t.get("createdAt") or 0,
-                           title=clip(t.get("name") or t.get("preview")),
-                           branch=clip((t.get("gitInfo") or {}).get("branch")))
-
-
-def history():
-    items, missing = [], []
-    for tool, index in (("codex", codex_index), ("claude", claude_index)):
-        signal.alarm(8)
-        try:
-            items.extend(index())
-        except Exception:
-            missing.append(tool)
-        finally:
-            signal.alarm(0)
-    found = sorted(items, key=lambda row: row["stamp"], reverse=True)
-    return dict(entries=[x for x in found if len(x["path"].encode()) <= 1024][:100],
-                text=", ".join(missing), limited=len(found)>100)
-
-
-def safe_count(x):
-    return x if isinstance(x, int) and 0 <= x < 10**12 else 0
-
-
-def outcome(tool, key):
-    check(uuid_key(key) == key and tool in ("codex", "claude"))
-    commands, last, tokens, remaining = [], "", 0, -1
-    prompt = ""
-    if tool == "codex":
-        with proxy() as ch:
-            thread = ch.call("thread/read", dict(threadId=key))["thread"]
-            check(thread.get("id") == key)
-            prompt = thread.get("preview") or ""
-            turns = ch.call("thread/turns/list", dict(threadId=key, itemsView="full",
-                                                       limit=1, sortDirection="desc"))["data"]
-            for item in (turns[0].get("items") or []) if turns else []:
-                if item.get("type") == "agentMessage":
-                    last = item.get("text") or last
-                if item.get("type") == "commandExecution":
-                    commands.append("[%s / exit %s] %s" % (clip(item.get("status")), item.get("exitCode"),
-                                                           clip(item.get("command"), 600)))
-                    if item.get("aggregatedOutput"):
-                        commands.append(str(item["aggregatedOutput"])[-700:])
-            home = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")/"sessions"
-            path = Path(thread.get("path") or ".")
-            if (path.is_absolute() and home.resolve() in path.resolve().parents
-                    and path.name.endswith(key+".jsonl")):
-                for row in journal(path, 2*1024*1024):
-                    event = row.get("payload") or {}
-                    if row.get("type") != "event_msg" or event.get("type") != "token_count":
-                        continue
-                    usage = event.get("info") or {}
-                    tokens = safe_count((usage.get("total_token_usage") or {}).get("total_tokens")) or tokens
-                    cap = safe_count(usage.get("model_context_window"))
-                    used = safe_count((usage.get("last_token_usage") or {}).get("total_tokens"))
-                    if cap and used:
-                        remaining = max(0, cap-used)
-    else:
-        paths = [p for _, p in claude_files() if p.stem == key]
-        check(len(paths) == 1, "missing")
-        ids = set()
-        for entry in journal(paths[0], 2*1024*1024):
-            if entry.get("sessionId") != key or entry.get("isSidechain"):
-                continue
-            msg = entry.get("message") or {}
-            usage = msg.get("usage") or {}
-            if usage:
-                tokens = sum(safe_count(usage.get(k)) for k in
-                             ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-            parts = msg.get("content")
-            if entry.get("type") == "user" and isinstance(parts, str) and not prompt:
-                prompt = parts
-            if not isinstance(parts, list):
-                continue
-            for part in parts:
-                if not isinstance(part, dict):
-                    continue
-                if entry.get("type") == "user" and part.get("type") == "text" and not prompt:
-                    prompt = part.get("text") or ""
-                if entry.get("type") == "assistant" and part.get("type") == "text":
-                    last = part.get("text") or last
-                if part.get("type") == "tool_use" and part.get("name") == "Bash":
-                    ids.add(part.get("id"))
-                    commands.append(clip((part.get("input") or {}).get("command"), 600))
-                if part.get("type") == "tool_result" and part.get("tool_use_id") in ids:
-                    commands.append(("[error] " if part.get("is_error") else "[result] ")+str(part.get("content"))[-700:])
-    return dict(title=clip(prompt, 3000), text=last[-12000:], detail="\n".join(commands[-16:]), tokens=tokens, remaining=remaining)
-
-
-def probe(seq):
-    import pty
-    import termios
-    check(re.fullmatch(r"(?:1b){1,2}(?:5b(?:313b3[2-8])?|4f)?4[1-4]", seq))
-    payload = bytes.fromhex(seq)
-    result = dict(text=payload.hex(), detail="")
-    if not shutil.which("tmux"):
-        return result
-    with tempfile.TemporaryDirectory(prefix="pw-check-") as base:
-        sock = base+"/socket"
-        # No user shell, configuration, existing session or captured passwords.
-        env = dict(TERM="xterm-256color", SHELL="/bin/sh", HOME=base, PATH=os.environ["PATH"])
-        args = ["tmux", "-S", sock, "-f", "/dev/null"]
-        code = ("import os,tty,time,select;tty.setraw(0);os.write(1,b'PWREADY');"
-                "data=os.read(0,128);time.sleep(.12);"
-                "data+=os.read(0,128) if select.select([0],[],[],0)[0] else b'';"
-                "os.write(1,b'PWRESULT'+data.hex().encode()+b'!');time.sleep(3)")
-        pid, fd = pty.fork()
-        if not pid:
-            try:
-                fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH",24,92,0,0))
-                os.execvpe("tmux", args+["new-session","-s","check",sys.executable,"-I","-c",code], env)
-            finally:
-                os._exit(1)
-        buf = b""
-        sent = False
-        try:
-            until = time.monotonic()+5
-            while time.monotonic() < until:
-                if select.select([fd], [], [], .1)[0]:
-                    buf += os.read(fd, 4096)
-                    if not sent and b"PWREADY" in buf:
-                        os.write(fd, payload)
-                        sent = True
-                    match = re.search(b"PWRESULT([0-9a-f]+)!", buf)
-                    if match:
-                        result["detail"] = match[1].decode()
-                        break
-        except OSError:
-            pass
-        finally:
-            os.close(fd)
-            if os.path.exists(sock):
-                subprocess.run(args+["kill-server"], env=env, timeout=2, stderr=subprocess.DEVNULL)
-            os.waitpid(pid, 0)
-    return result
 
 
 def review(op, path, base, *args):
@@ -507,7 +291,8 @@ def review(op, path, base, *args):
 def inspect_token(op, path, value):
     if op == "process":
         check(re.fullmatch("[1-9][0-9]{0,8}", value))
-        text = output(["ps", "-p", value, "-o", "pid,ppid,user,etime,pcpu,pmem,stat,comm"])
+        text = subprocess.check_output(["ps", "-p", value, "-o", "pid,ppid,user,etime,pcpu,pmem,stat,comm"],
+                                       stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return dict(text=text.decode() if isinstance(text, bytes) else text)
     root = root_at(path)
     git_safe(root)
@@ -587,42 +372,8 @@ def transfer(op, dest, part="", token="", length=""):
             return dict(path=dest, key=h.hexdigest(), detail=identity, stamp=st.st_size)
 
 
-def artifacts(path, since):
-    """Bound both the walk and the returned metadata. Never follow links."""
-    root = absolute(path)
-    check(root == os.path.realpath(root) and root != "/" and since.isdecimal())
-    stamp = int(since)
-    stack, entries, budget = [root], [], 5000
-    types = {".png", ".jpeg", ".jpg", ".svg", ".bmp", ".pdf", ".html", ".md",
-             ".csv", ".txt", ".log", ".json", ".rpt", ".vcd", ".xml", ".zip"}
-    while stack and budget and len(entries) < 300:
-        base = stack.pop()
-        try:
-            with os.scandir(base) as files:
-                for f in files:
-                    budget -= 1
-                    if not budget or len(entries) >= 300:
-                        break
-                    if f.name.startswith(".") or re.search(r"[\x00-\x1f\\]", f.name):
-                        continue
-                    if f.is_dir(follow_symlinks=False):
-                        if f.name not in ("node_modules", "venv", "__pycache__"):
-                            stack.append(f.path)
-                    elif os.path.splitext(f.name)[1].lower() in types:
-                        info = f.stat(follow_symlinks=False)
-                        if stat.S_ISREG(info.st_mode) and info.st_mtime >= stamp:
-                            entries.append(dict(path=f.path, title=os.path.relpath(f.path, root),
-                                                stamp=int(info.st_mtime), tokens=info.st_size))
-        except OSError:
-            continue
-    return dict(entries=sorted(entries, key=lambda x: -x["stamp"]),
-                limited=not budget or len(entries) >= 300)
-
-
 def studio(request):
     op, *args = request
-    if op == "artifacts":
-        return artifacts(*args)
     if op in ("review", "compare-file", "undo-preview", "undo", "patch"):
         return review(op, *args)
     if op in ("process", "commit", "search", "search-git"):
@@ -633,16 +384,6 @@ def studio(request):
         return workspace(op, *args)
     if op in ("open", "preview", "write"):
         return edit(op, *args)
-    if op == "history":
-        return history()
-    if op == "resume":
-        tool, path, key = args
-        check(uuid_key(key) == key and os.path.isabs(path))
-        return launch(tool, path, key)
-    if op == "report":
-        return outcome(*args)
-    if op == "probe":
-        return probe(*args)
     raise Refused("invalid")
 
 

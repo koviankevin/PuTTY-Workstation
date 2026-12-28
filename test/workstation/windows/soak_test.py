@@ -3,8 +3,6 @@ from arrow_test import *
 
 def soak(seconds=360):
     os.environ["PW_RETRY"]="1"
-    os.environ.pop("PW_TMUX",None)
-    os.environ.pop("PW_RECOVER",None)
     os.environ.pop("PW_LEGACY_ARROWS",None)
     f=Fixture()
     started=time.monotonic()
@@ -21,7 +19,7 @@ def soak(seconds=360):
                 return next(ch for ch in f.t._channels.values() if ch.active)
             stream=login()
             hwnd=app.window("PuTTY")
-            assert len(f.commands)==1 and f.commands[0].startswith(b"codex;")
+            assert not f.commands
             count=0
             for cycle in range(5):
                 if cycle:
@@ -49,7 +47,7 @@ def soak(seconds=360):
                     count+=1
                     time.sleep(.87)
                 print("PASS cycle",cycle+1,"auth",f.auth,"frames",count,"elapsed",round(time.monotonic()-started),flush=True)
-            assert f.auth==5 and len(f.commands)==1 and not f.requests
+            assert f.auth==5 and not f.commands and not f.requests
             print("PASS 4 verified reconnects without replay, lines",count*250)
     finally:
         f.close()

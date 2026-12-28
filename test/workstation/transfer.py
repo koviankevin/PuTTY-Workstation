@@ -128,7 +128,7 @@ try:
         time.sleep(0.3)
         cmd('xdotool', 'windowfocus', prompt[-1], 'key', 'n' if mode == 'decline' else 'y')
     else:
-        assert len(commands) == 1 and commands[0].startswith(b'tmux new-session -A -s herdr herdr;')
+        assert not commands
     if mode == 'decline':
         time.sleep(0.6)
         assert not main and (not requests)

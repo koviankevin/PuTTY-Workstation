@@ -8,7 +8,8 @@ def sites():
     except FileNotFoundError:return set()
 def settings(n):
     with reg.OpenKey(reg.HKEY_CURRENT_USER,base+'\\'+n) as k:
-        return [reg.QueryValueEx(k,v)[0] for v in ('HostName','PortNumber','WorkstationPaste','WorkstationLaunch')]
+        assert 'WorkstationLaunch' not in {reg.EnumValue(k,i)[0] for i in range(reg.QueryInfoKey(k)[1])}
+        return [reg.QueryValueEx(k,v)[0] for v in ('HostName','PortNumber','WorkstationPaste')]
 def check(exe):
     before=sites()
     print('pre-existing site count',len(before))
@@ -19,8 +20,8 @@ def check(exe):
             h=a.window('PuTTYConfigBox')
             wait(lambda:len(enum(h))>=28,what='fields created')
             time.sleep(.45)
-            host,port,name,search=[x for x in enum(h) if cls(x)=='Edit']
-            box=next(x for x in enum(h) if cls(x)=='ListBox')
+            host,port,name,search=[x for x in enum(h) if cls(x)=='Edit' and api(U,'GetDlgCtrlID',I,H)(x)!=31001]
+            box=next(x for x in enum(h) if cls(x)=='ListBox' and api(U,'GetDlgCtrlID',I,H)(x)!=31002)
             def rows():
                 out=[]
                 for i in range(msg(box,0x18b)):
@@ -35,7 +36,7 @@ def check(exe):
                 assert txt(name)==n
                 click(button(h,'Save'))
                 wait(lambda:n in sites(),4,'save')
-                assert settings(n)==['127.0.0.'+str(i+1),25001+i,1,0],settings(n)
+                assert settings(n)==['127.0.0.'+str(i+1),25001+i,1],settings(n)
             print('PASS site create / defaults')
             put(search,'none-'+nonce)
             assert not rows()
@@ -56,8 +57,8 @@ def check(exe):
             click(button(h,'Cancel'));wait(a.done,5,'close')
         with App(exe) as a:
             h=a.window('PuTTYConfigBox');wait(lambda:len(enum(h))>=28);time.sleep(.45)
-            host,port,name,search=[x for x in enum(h) if cls(x)=='Edit']
-            box=next(x for x in enum(h) if cls(x)=='ListBox')
+            host,port,name,search=[x for x in enum(h) if cls(x)=='Edit' and api(U,'GetDlgCtrlID',I,H)(x)!=31001]
+            box=next(x for x in enum(h) if cls(x)=='ListBox' and api(U,'GetDlgCtrlID',I,H)(x)!=31002)
             for n in names[::-1]:
                 put(search,n);assert rows()==[n]
                 assert msg(box,0x186,0)==0

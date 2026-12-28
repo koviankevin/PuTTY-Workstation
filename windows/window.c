@@ -309,20 +309,15 @@ static void start_backend(WinGuiSeat *wgs)
     vt = backend_vt_from_conf(wgs->conf);
 
     seat_set_trust_status(&wgs->seat, true);
-    Conf *launch = wgs->conf;
 #ifdef PUTTY_WORKSTATION
     wgs->image_trusted = wgs->image_busy = wgs->image_complete = false;
-    launch = workstation_launch_conf(wgs->conf);
 #endif
-    error = backend_init(vt, &wgs->seat, &wgs->backend, wgs->logctx, launch,
+    error = backend_init(vt, &wgs->seat, &wgs->backend, wgs->logctx, wgs->conf,
                          conf_get_str(wgs->conf, CONF_host),
                          conf_get_int(wgs->conf, CONF_port),
                          &realhost,
                          conf_get_bool(wgs->conf, CONF_tcp_nodelay),
                          conf_get_bool(wgs->conf, CONF_tcp_keepalives));
-#ifdef PUTTY_WORKSTATION
-    conf_free(launch);
-#endif
     if (error) {
 #ifdef PUTTY_WORKSTATION
         if (workstation_tab && wgs->ws_retries && wgs->ws_retries < 6 &&
@@ -1172,7 +1167,7 @@ static void update_mouse_pointer(WinGuiSeat *wgs)
     static bool forced_visible = false;
     switch (wgs->busy_status) {
       case BUSY_NOT:
-        if (wgs->pointer_indicates_raw_mouse)
+        if (wgs->pointer_indicates_raw_mouse && !(wgs->term && wgs->term->ws_local_mouse))
             curstype = IDC_ARROW;
         else
             curstype = IDC_IBEAM;
@@ -1244,7 +1239,6 @@ static void win_seat_connection_fatal(Seat *seat, const char *msg)
             wgs->ws_previous = wgs->ws_history;
             wgs->ws_history = NULL;
         }
-        SetEnvironmentVariableA("PW_RECOVER", "1");
         /* Never reuse an implicit startup command on an automatic retry. */
         conf_set_str(wgs->conf, CONF_remote_cmd, "");
         conf_set_str(wgs->conf, CONF_remote_cmd2, "");
@@ -1548,6 +1542,10 @@ static void init_fonts(WinGuiSeat *wgs, int pick_width, int pick_height)
         wgs->font_height = pick_height;
     else {
         wgs->font_height = font->height;
+#ifdef PUTTY_WORKSTATION
+        if (workstation_tab && font->height > 0)
+            wgs->font_height = max(8, min(40, font->height + wgs->ws_zoom));
+#endif
         if (wgs->font_height > 0) {
             wgs->font_height = -MulDiv(
                 wgs->font_height, wgs->dpi_info.cur_dpi.y, 72);
@@ -1701,6 +1699,17 @@ static void init_fonts(WinGuiSeat *wgs, int pick_width, int pick_height)
     wgs->fontflag[1] = true;
     wgs->fontflag[2] = true;
 
+    wgs->ws_line_pad = 0;
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab && !pick_height) {
+        char gap[3];
+        if (GetEnvironmentVariableA("PW_GAP", gap, lenof(gap)) == 1 &&
+            gap[0] >= '1' && gap[0] <= '6') {
+            wgs->ws_line_pad = MulDiv(gap[0]-'0', wgs->dpi_info.cur_dpi.y, 96);
+            wgs->font_height += wgs->ws_line_pad;
+        }
+    }
+#endif
     init_ucs(wgs->conf, &wgs->ucsdata);
 }
 
@@ -1750,7 +1759,7 @@ static void another_font(WinGuiSeat *wgs, int fontno)
     quality = conf_get_int(wgs->conf, CONF_font_quality);
 
     wgs->fonts[fontno] =
-        CreateFont(wgs->font_height * (1 + !!(fontno & FONT_HIGH)), x, 0, 0, w,
+        CreateFont((wgs->font_height - wgs->ws_line_pad) * (1 + !!(fontno & FONT_HIGH)), x, 0, 0, w,
                    false, u, false, c, OUT_DEFAULT_PRECIS,
                    CLIP_DEFAULT_PRECIS, FONT_QUALITY(quality),
                    DEFAULT_PITCH | FF_DONTCARE, s);
@@ -1851,6 +1860,16 @@ static void recompute_window_offset(WinGuiSeat *wgs)
 
     int new_offset_width = (win_width-wgs->font_width*wgs->term->cols)/2;
     int new_offset_height = (win_height-wgs->font_height*wgs->term->rows)/2;
+
+#ifdef PUTTY_WORKSTATION
+    /* A docked terminal has a fixed origin. Put partial cells at the
+     * right and bottom when the file browser or splitter changes width. */
+    if (workstation_tab && (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+        int border = conf_get_int(wgs->conf, CONF_window_border);
+        new_offset_width = min(border, new_offset_width);
+        new_offset_height = min(border, new_offset_height);
+    }
+#endif
 
     if (wgs->offset_width != new_offset_width ||
         wgs->offset_height != new_offset_height) {
@@ -2105,7 +2124,7 @@ static void click(WinGuiSeat *wgs, Mouse_Button b, int x, int y,
 {
     int thistime = GetMessageTime();
 
-    if (wgs->send_raw_mouse &&
+    if (wgs->send_raw_mouse && !wgs->term->ws_local_mouse &&
         !(shift && conf_get_bool(wgs->conf, CONF_mouse_override))) {
         wgs->lastbtn = MBT_NOTHING;
         term_mouse(wgs->term, b, translate_button(wgs, b), MA_CLICK,
@@ -2138,6 +2157,8 @@ static Mouse_Button translate_button(WinGuiSeat *wgs, Mouse_Button button)
     if (button == MBT_MIDDLE)
         return conf_get_int(wgs->conf, CONF_mouse_is_xterm) == MOUSE_XTERM ?
             MBT_PASTE : MBT_EXTEND;
+    if (button == MBT_RIGHT && wgs->term->ws_local_mouse)
+        return MBT_PASTE;
     if (button == MBT_RIGHT)
         return conf_get_int(wgs->conf, CONF_mouse_is_xterm) == MOUSE_XTERM ?
             MBT_EXTEND : MBT_PASTE;
@@ -2277,6 +2298,34 @@ static void wm_size_resize_term(WinGuiSeat *wgs, LPARAM lParam)
 }
 
 #ifdef PUTTY_WORKSTATION
+/* Embedded terminals follow their WPF host. Never reposition the child
+ * using a top-level suggested rectangle during a DPI or font change. */
+static void ws_refit(WinGuiSeat *wgs)
+{
+    RECT client;
+    init_dpi_info(wgs);
+    deinit_fonts(wgs);
+    init_fonts(wgs, 0, 0);
+    if (GetClientRect(wgs->term_hwnd, &client) && client.right > 1 && client.bottom > 1) {
+        wm_size_resize_term(wgs, MAKELPARAM(client.right, client.bottom));
+        recompute_window_offset(wgs);
+        InvalidateRect(wgs->term_hwnd, NULL, true);
+        sys_cursor_update(wgs);
+    }
+}
+
+static void ws_zoom(WinGuiSeat *wgs, int step)
+{
+    int base = conf_get_fontspec(wgs->conf, CONF_font)->height;
+    if (base <= 0) return;
+    int pts = base + wgs->ws_zoom + step;
+    int zoom = step ? max(8, min(40, pts)) - base : 0;
+    if (zoom != wgs->ws_zoom) {
+        wgs->ws_zoom = zoom;
+        ws_refit(wgs);
+    }
+}
+
 static void work_pick(WinGuiSeat *wgs, unsigned kind, strbuf *data)
 {
     if (wgs->ws_pick)
@@ -2397,6 +2446,36 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             return 0;
         }
         break;
+      case WM_TAB_CONTROL:
+        if (!workstation_tab || !wgs || !wgs->term ||
+            !(GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) return 0;
+        switch (wParam) {
+          case 1:
+            wgs->ws_remote_keys = lParam != 0;
+            wgs->ws_next_key = false;
+            wgs->ws_zoom_delta = 0;
+            break;
+          case 2:
+            wgs->term->ws_local_mouse = lParam != 0;
+            wgs->lastbtn = MBT_NOTHING;
+            wgs->wheel_accumulator = 0;
+            update_mouse_pointer(wgs);
+            break;
+          case 3:
+            if (lParam >= -1 && lParam <= 1)
+                ws_zoom(wgs, (int)lParam);
+            break;
+          case 4:
+            /* Only nudge an opted-in live connection or pending retry. */
+            if (!GetEnvironmentVariableA("PW_RETRY", NULL, 0)) return 0;
+            if (wgs->backend && wgs->ws_started && !wgs->session_closed)
+                backend_special(wgs->backend, SS_PING, 0);
+            else if (wgs->ws_retries && wgs->session_closed && !wgs->backend)
+                SetTimer(hwnd, 0x5451, 1500, NULL);
+            break;
+          default: return 0;
+        }
+        return 1;
       case WM_TAB_FOCUS:
         if (workstation_tab && IsWindowVisible(hwnd) && IsWindowEnabled(hwnd))
             SetFocus(hwnd);
@@ -2818,7 +2897,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_RBUTTONUP:
         if (message == WM_RBUTTONDOWN &&
             ((wParam & MK_CONTROL) ||
-             (conf_get_int(wgs->conf, CONF_mouse_is_xterm) == MOUSE_WINDOWS))) {
+             (!wgs->term->ws_local_mouse &&
+              conf_get_int(wgs->conf, CONF_mouse_is_xterm) == MOUSE_WINDOWS))) {
             POINT cursorpos;
 
             /* Just in case this happened in mid-select */
@@ -3062,6 +3142,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         wgs->ignore_clip = false;
         return 0;
 #ifdef WORKSTATION_SCREEN_TEST
+      case WM_APP + 47:
+        if (wgs && wgs->term && workstation_tab)
+            return MAKELRESULT(wgs->offset_width, wgs->offset_height);
+        return 0;
       case WM_APP + 46:
         if (wgs && wgs->term && workstation_tab) {
             wchar_t sample[] = L"fixture-line-one\r\nfixture-line-two";
@@ -3459,13 +3543,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_DPICHANGED_AFTERPARENT:
         if (workstation_tab && wgs && wgs->term) {
             wgs->dpi_info.cur_dpi.x = wgs->dpi_info.cur_dpi.y = 0;
-            reset_window(wgs, 3);
+            ws_refit(wgs);
         }
         return 0;
 #endif
       case WM_DPICHANGED:
         wgs->dpi_info.cur_dpi.x = LOWORD(wParam);
         wgs->dpi_info.cur_dpi.y = HIWORD(wParam);
+#ifdef PUTTY_WORKSTATION
+        if (workstation_tab && wgs->term && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
+            ws_refit(wgs);
+            return 0;
+        }
+#endif
         wgs->dpi_info.new_wnd_rect = *(RECT*)(lParam);
         reset_window(wgs, 3);
         return 0;
@@ -3759,6 +3849,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 }
             }
 
+#ifdef PUTTY_WORKSTATION
+            if (workstation_tab && message == WM_MOUSEWHEEL && control_pressed &&
+                !shift_pressed && !wgs->ws_remote_keys && !is_alt_pressed() &&
+                (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
+                int delta = (short)HIWORD(wParam);
+                wgs->wheel_accumulator -= delta;
+                wgs->ws_zoom_delta += delta;
+                int step = wgs->ws_zoom_delta / WHEEL_DELTA;
+                wgs->ws_zoom_delta %= WHEEL_DELTA;
+                if (step) ws_zoom(wgs, step);
+                return 0;
+            }
+#endif
             /* process events when the threshold is reached */
             while (abs(wgs->wheel_accumulator) >= WHEEL_DELTA) {
                 int b;
@@ -3773,7 +3876,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 } else
                     break;
 
-                if (wgs->send_raw_mouse &&
+                if (wgs->send_raw_mouse && !wgs->term->ws_local_mouse &&
                     !(conf_get_bool(wgs->conf, CONF_mouse_override) &&
                       shift_pressed)) {
                     /* Mouse wheel position is in screen coordinates for
@@ -4771,6 +4874,14 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
 #ifdef PUTTY_WORKSTATION
         bool bypass = false, mapped = false;
         if (workstation_tab && (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+            if (shift_state == 3 && wParam == VK_F12 && !left_alt && !is_alt_pressed() &&
+                !GetEnvironmentVariableA("PW_CUSTOM_F12", NULL, 0)) {
+                if (!(HIWORD(lParam) & KF_REPEAT))
+                    PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT),
+                                WM_TAB_ACTION, 127, (LPARAM)wgs->term_hwnd);
+                return 0;
+            }
+            bypass = wgs->ws_remote_keys;
             if (wgs->ws_next_key && wParam != VK_CONTROL && wParam != VK_SHIFT &&
                 wParam != VK_MENU && !(wParam >= VK_LSHIFT && wParam <= VK_RMENU)) {
                 bypass = true;
@@ -4808,7 +4919,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
                           (wParam == 'T' || wParam == 'N' || wParam == 'W' ||
                            wParam == 'D' || wParam == 'B' || wParam == 'F' ||
                            wParam == 'P' || wParam == 'J' ||
-                           ((wParam == 'A' || wParam == 'G' || wParam == 'E') &&
+                           ((wParam == 'G' || wParam == 'E') &&
                             !GetEnvironmentVariableA("PW_PASS_STUDIO", NULL, 0)) ||
                            (wParam == VK_SPACE &&
                             !GetEnvironmentVariableA("PW_PASS_SPACE", NULL, 0)) ||
@@ -4826,7 +4937,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             workstation_paste(wgs, (HIWORD(lParam) & KF_REPEAT) != 0))
             return 0;
 #endif
-        if (wParam == 'C' && shift_state == 3) {
+        if (!wgs->ws_remote_keys && wParam == 'C' && shift_state == 3) {
             switch (conf_get_int(wgs->conf, CONF_ctrlshiftcv)) {
               case CLIPUI_IMPLICIT:
                 break;          /* no need to re-copy to CLIP_LOCAL */
@@ -4839,7 +4950,7 @@ static int TranslateKey(WinGuiSeat *wgs, UINT message, WPARAM wParam,
             }
             return 0;
         }
-        if (wParam == 'V' && shift_state == 3) {
+        if (!wgs->ws_remote_keys && wParam == 'V' && shift_state == 3) {
             switch (conf_get_int(wgs->conf, CONF_ctrlshiftcv)) {
               case CLIPUI_IMPLICIT:
                 term_request_paste(wgs->term, CLIP_LOCAL);

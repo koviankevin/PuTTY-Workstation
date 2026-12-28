@@ -20,7 +20,8 @@ namespace Workstation {
         internal string Source,Dest,Part=".pw-"+Guid.NewGuid().ToString("N")+".part",Digest;
         internal volatile bool Pause;
         internal volatile string Progress="等待中";
-        internal bool Running,Done,Failed;
+        internal bool Running,Done,Failed,NewFolder;
+        internal FileTask Parent;
         internal int FromEpoch,ToEpoch;
         internal Session[] Hosts{get{return new[]{From,To}.Where(x=>x!=null).Distinct().ToArray();}}
         internal string Route(bool full){
@@ -38,9 +39,20 @@ namespace Workstation {
             return response;
         }
         static string Hex(byte[] hash){return BitConverter.ToString(hash).Replace("-","").ToLowerInvariant();}
-        static string Hash(Stream s){using(var h=SHA256.Create()){s.Position=0;return Hex(h.ComputeHash(s));}}
+        internal static string Hash(Stream s){using(var h=SHA256.Create()){s.Position=0;return Hex(h.ComputeHash(s));}}
         internal void Copy(){
             Check();
+            if(Parent!=null&&!Parent.Done)throw new IOException("上層資料夾尚未建立。");
+            if(From==null)CheckLocalPath(Source);
+            if(To==null)CheckLocalPath(Dest);
+            if(NewFolder){
+                if(To!=null)Sftp.Operation(To.Engine,Sftp.Mkdir,Dest);
+                else{
+                    if(Directory.Exists(Dest)||File.Exists(Dest))throw new IOException("資料夾已存在。");
+                    Directory.CreateDirectory(Dest);CheckLocalPath(Dest);
+                }
+                return;
+            }
             Progress="核對來源 SHA-256";
             using(var local=From==null?new FileStream(Source,FileMode.Open,FileAccess.Read,FileShare.Read):null){
                 var info=From==null?new StudioRow{stamp=local.Length,key=Hash(local)}:Inspect(From,"stage",Source);
@@ -119,12 +131,12 @@ namespace Workstation {
             return;
         }
         if(locked||queue.Count==0)return;
-        var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&q.Hosts.All(t=>!t.Files.Busy&&Live(t,t.Epoch)));
+        var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&(q.Parent==null||q.Parent.Done)&&q.Hosts.All(t=>!t.Files.Busy&&Live(t,t.Epoch)));
         if(task==null)return;
         pumping=task.Running=true;
         foreach(var t in task.Hosts){t.Files.Busy=t.Files.Transferring=true;t.Files.Note="背景傳輸　";t.Files.Cancel=false;}
         try{
-            await Task.Run(()=>task.Copy());task.Done=true;task.Progress="完成    SHA-256 "+task.Digest;
+            await Task.Run(()=>task.Copy());task.Done=true;task.Progress=task.NewFolder?"已建立資料夾":"完成    SHA-256 "+task.Digest;
         }catch(OperationCanceledException){task.Pause=true;task.Progress="已暫停";}
         catch(Exception ex){task.Progress="已停止    "+ex.Message;task.Failed=true;}
         finally{
@@ -197,6 +209,11 @@ namespace Workstation {
                 }catch(Exception ex){note.Text=ex.Message;}
             }
         }));
+        bar.Children.Add(PeekAction("同步資料夾…",delegate{
+            if(t.Files.Busy){note.Text="連線忙碌，請稍後再試。";return;}
+            SyncFolder(d,t,epoch);render();
+        }));
+        bar.Children.Add(PeekAction("清除已完成",delegate{queue.RemoveAll(q=>q.Done&&!q.Running);render();}));
         bar.Children.Add(PeekAction("比對本機資料夾",async delegate{
             using(var dir=new System.Windows.Forms.FolderBrowserDialog()){
                 if(dir.ShowDialog()!=System.Windows.Forms.DialogResult.OK||!Live(t,epoch)||t.Files.Busy)return;
@@ -221,32 +238,42 @@ namespace Workstation {
         foot.Children.Add(PeekAction("移除",delegate{
             var q=pick();if(q==null||q.Running)return;
             if(q.Done||Confirm(d,"移除傳輸","不會刪除暫存檔，請視需要手動清理。\n"+q.Part)){
-                queue.Remove(q);render();
+                if(q.NewFolder&&!q.Done){
+                    var pending=new HashSet<FileTask>{q};
+                    foreach(var child in queue)if(child.Parent!=null&&pending.Contains(child.Parent))pending.Add(child);
+                    if(pending.Count>1&&!Confirm(d,"移除子項目","同時移除尚未執行的 "+(pending.Count-1)+" 個子項目？"))return;
+                    queue.RemoveAll(pending.Contains);
+                }else queue.Remove(q);
+                render();
             }
         }));
         foot.Children.Add(Link("背景執行",()=>d.Close(),true));render();d.ShowDialog();
     }
-    static FileTask dragFile;
+    static FileTask[] dragFiles;
     static string dragToken;
     const string RelayFormat="PuTTY.Workstation.LocalRelay";
-    void RelayDrag(Session t,RemoteEntry file){
+    void RelayDrag(Session t,RemoteEntry[] files){
         try{
-            dragFile=new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,file.Name),FromEpoch=t.Epoch};
+            if(files.Length>100||files.Any(f=>f.Folder||f.Special))throw new IOException("跨主機拖曳請選取最多 100 個一般檔案。");
+            dragFiles=files.Select(f=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,f.Name),FromEpoch=t.Epoch}).ToArray();
             dragToken=Guid.NewGuid().ToString("N");
             DragDrop.DoDragDrop(Entries,new DataObject(RelayFormat,dragToken),DragDropEffects.Copy);
         }catch(Exception e){Warn(e.Message);}
-        finally{dragFile=null;dragToken=null;}
+        finally{dragFiles=null;dragToken=null;}
     }
     bool HandleRelay(DragEventArgs e,bool drop){
-        if(dragFile==null||!e.Data.GetDataPresent(RelayFormat,false)||(string)e.Data.GetData(RelayFormat,false)!=dragToken)return false;
-        var job=dragFile;var target=active;
+        if(dragFiles==null||!e.Data.GetDataPresent(RelayFormat,false)||(string)e.Data.GetData(RelayFormat,false)!=dragToken)return false;
+        var batch=dragFiles;var job=batch[0];var target=active;
         bool ok=target!=null&&target!=job.From&&Live(job.From,job.FromEpoch)&&target.Files.Open&&target.Files.Loaded&&Live(target,target.Epoch);
         e.Handled=true;e.Effects=ok?DragDropEffects.Copy:DragDropEffects.None;Highlight(ok&&!drop);
         if(ok&&drop)try{
             var epoch=target.Epoch;
-            job.To=target;job.Dest=Sftp.Join(target.Files.Directory,job.Source.Substring(job.Source.LastIndexOf('/')+1));
-            if(Ask("透過本機記憶體中繼檔案？\n"+job.Caption+"\n"+job.From.Target.Endpoint+" → "+target.Target.Endpoint)&&
-                Live(target,epoch)&&Live(job.From,job.FromEpoch))EnqueueFile(job);
+            foreach(var file in batch){
+                file.To=target;file.Dest=Sftp.Join(target.Files.Directory,file.Source.Substring(file.Source.LastIndexOf('/')+1));
+            }
+            if(Ask("透過本機記憶體中繼 "+batch.Length+" 個檔案？同名檔不覆寫。\n"+
+                String.Join("\n",batch.Take(6).Select(f=>f.Caption))+"\n"+job.From.Target.Endpoint+" → "+target.Target.Endpoint)&&
+                Live(target,epoch)&&Live(job.From,job.FromEpoch))AddBatch(batch);
             else e.Effects=DragDropEffects.None;
         }catch(Exception ex){e.Effects=DragDropEffects.None;Warn(ex.Message);}
         return true;

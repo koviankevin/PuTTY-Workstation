@@ -22,14 +22,6 @@ namespace Workstation {
     // Never interpolate a filename, transcript or remote title into these hooks.
     const string BashHook=@"if [[ -n $BASH_VERSION ]] && ! declare -F __pw_post >/dev/null; then __pw_post(){ local r=$? h s cmd; h=$(HISTTIMEFORMAT='%s ' builtin history 1); read -r _ s cmd <<< ""$h""; [[ $s =~ ^[0-9]+$ ]] || s=$(date +%s); printf '\033]777;PW+D;%s;%s;%s\007' ""$r"" ""$(( $(date +%s)-s ))"" ""$(printf '%s' ""$cmd"" | head -c 1200 | base64 | tr -d '\n')""; printf '\033]7;file://%s\007' ""$(printf '%s' ""$PWD"" | sed 's/%/%25/g;s/#/%23/g;s/?/%3F/g' | tr -d '[:cntrl:]')""; return ""$r""; }; PS0+=$'\033]777;PW+C\007'; PROMPT_COMMAND=(__pw_post ""${PROMPT_COMMAND[@]}""); fi";
     const string ZshHook=@"if [[ -n $ZSH_VERSION ]] && ! typeset -f __pw_post >/dev/null; then autoload -Uz add-zsh-hook; __pw_pre(){ __pw_s=$SECONDS; __pw_cmd=$1; printf '\033]777;PW+C\007'; }; __pw_post(){ local r=$?; printf '\033]777;PW+D;%s;%s;%s\007' ""$r"" ""$(( SECONDS-__pw_s ))"" ""$(printf '%s' ""$__pw_cmd"" | head -c 1200 | base64 | tr -d '\n')""; printf '\033]7;file://%s\007' ""$(printf '%s' ""$PWD"" | sed 's/%/%25/g;s/#/%23/g;s/?/%3F/g' | tr -d '[:cntrl:]')""; return ""$r""; }; add-zsh-hook preexec __pw_pre; add-zsh-hook precmd __pw_post; fi";
-    static string PaneDirectory(Site site,string panes){
-        foreach(var row in panes.Split('\n')){
-            var f=row.TrimEnd('\r').Split(new[]{'|'},12);
-            if(f.Length==12&&f[2]=="A"&&f[0].StartsWith("$")&&FilePick.Absolute(f[11])&&
-               site.AttachedTo(f[0].Substring(1)+"."+f[1],f[10]))return f[11];
-        }
-        return null;
-    }
     static string Segment(BinaryReader input,Encoding encoding){
         var h=input.ReadBytes(4);
         if(h.Length!=4||h[0]!=0||h[1]!=0)throw new InvalidDataException();
@@ -71,8 +63,6 @@ namespace Workstation {
         try{
             string path=CollectContext(t,await Query(t,epoch,35));
             if(t!=active||!t.Target.Follow||!w.IsEnabled)return;
-            if(t.Target.Attach!=null||t.Target.TmuxName!=null)
-                path=PaneDirectory(t.Target,Encoding.UTF8.GetString(await Query(t,epoch,16)));
             if(!w.IsEnabled||active!=t||!Live(t,epoch)||t.Cwd==path)return;
             if(path==null){t.Cwd=null;return;}
             t.Cwd=path;
@@ -99,7 +89,6 @@ namespace Workstation {
                     if(row.Content!=null)return;
                     var part=new StackPanel();var actions=new WrapPanel();part.Children.Add(actions);
                     actions.Children.Add(PeekAction("複製輸出",delegate{try{Clipboard.SetText(item.Output);}catch(Exception ex){note.Text=ex.Message;}}));
-                    actions.Children.Add(PeekAction("交給 AI…",()=>Handoff(d,t,ProjectRoot(t),"shell",item.Command+"\n"+item.Output)));
                     if(item.Command!=""&&Encoding.UTF8.GetByteCount(item.Command)<1200)
                         actions.Children.Add(PeekAction("重新填入…",async delegate{
                             if(!DraftPreview(d,"重新填入",t.Target.Endpoint+"   ·   遠端提供的指令，請核對。不會按 Enter。",item.Command)||!Live(t,epoch)||active!=t)return;

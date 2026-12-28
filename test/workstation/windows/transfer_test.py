@@ -30,8 +30,6 @@ class Fixture(p.ServerInterface):
             shell.send(b'\x1b[1;36mPuTTY Workstation\x1b[0m  /  SSH local test\r\n'
                        b'Connected to 127.0.0.1:'+str(self.port).encode()+b'\r\n'
                        b'\x1b[32mfixture\x1b[0m  ~  $ ')
-            if getattr(self,'agent',False):
-                shell.sendall(b'Claude Code   |   Workspace\r\n> ')
             if getattr(self,'pick',False):
                 shell.sendall(b'\x1b[5;1Hpreview.png   notes.txt\r\nhttp://localhost:8080/log\r\n')
             while t.is_active():
@@ -59,7 +57,7 @@ class Fixture(p.ServerInterface):
             self.queries.append(command)
             def health():
                 time.sleep(.06)
-                c.sendall(b"PW1\npython3|ok|Python 3.12.3\ngit|ok|git version 2.43.0\ntmux|ok|tmux 3.4\ncodex|ok|codex-cli\nclaude|missing|\n")
+                c.sendall(b"PW1\npython3|ok|Python 3.12.3\ngit|ok|git version 2.43.0\n")
                 c.send_exit_status(0);c.shutdown_write();c.close()
             threading.Thread(target=health,daemon=True).start()
             return True
@@ -67,11 +65,11 @@ class Fixture(p.ServerInterface):
             import shlex, json
             parts=shlex.split(command.decode())
             script=parts[3]
-            name='ws-agents.py' if script.startswith('# ws-agents-v1') else 'ws-diff.py'
+            name='ws-studio.py' if script.startswith('# ws-studio-v1') else 'ws-diff.py'
             src=ROOT/'ssh'/name
             if not src.exists():src=ROOT/'source'/'ssh'/name
-            if name=='ws-agents.py' and parts[4:]==['studio']:
-                expected=src.read_text(encoding='utf-8')+"\n"+(src.parent/'ws-studio.py').read_text(encoding='utf-8')
+            if name=='ws-studio.py' and parts[4:]==['studio']:
+                expected=src.read_text(encoding='utf-8')
                 assert script.rstrip()==expected.rstrip()
                 self.queries.append(command)
                 def studio():
@@ -82,7 +80,6 @@ class Fixture(p.ServerInterface):
                         assert part and len(line)<=262144
                         line+=part
                     op,*args=json.loads(line)
-                    key='332ce138-d6bb-458c-88e4-8a8ab1fc8011'
                     data={}
                     if op=='trees':
                         data=dict(path='/work/rtl',branch='main',key='a'*40,entries=[
@@ -91,7 +88,7 @@ class Fixture(p.ServerInterface):
                             dict(path='/work/review',branch='review/core',key='c'*40)])
                     elif op in ('stage','publish'):
                         dest=args[0]
-                        name=('./'+args[1]) if len(args)>1 else dest
+                        name=(dest.rsplit('/',1)[0]+'/'+args[1]) if len(args)>1 else dest
                         if op=='publish':
                             assert name in self.files and dest not in self.files
                             assert int(args[-1])==len(self.files[name].data)
@@ -102,24 +99,10 @@ class Fixture(p.ServerInterface):
                             data=dict(path=dest,stamp=len(raw),key=hashlib.sha256(raw).hexdigest(),detail="f"*64)
                         else:
                             data=dict(path=dest,stamp=0)
-                    elif op=='artifacts':
-                        data=dict(entries=[dict(path=args[0]+'/timing.rpt',title='timing.rpt',tokens=2812),
-                                           dict(path=args[0]+'/figures/plot.png',title='figures/plot.png',tokens=65332)])
                     elif op=='review':
                         data=dict(key='b'*40,entries=[dict(path=args[0]+'/src/core.sv',title='src/core.sv')])
                     elif op in ('search','search-git'):
                         data=dict(entries=[dict(path='/work/rtl/src/core.sv',title='assign enable = 1;',stamp=12,key='f'*40)])
-                    elif op=='history':
-                        data=dict(entries=[
-                            dict(path='/work/timing',stamp=1798268400,branch='feature/timing',tool='codex',key=key,title='Review timing constraints'),
-                            dict(path='/work/review',stamp=1798267300,branch='review/core',tool='claude',key=key,title='Inspect clock domains')])
-                    elif op=='report':
-                        data=dict(text="Timing checks completed. All 12 tests passed.",detail="[completed / exit 0] make test\n12 passed",tokens=4802,remaining=246000)
-                    elif op=='delta':
-                        data=dict(text="M  src/core.sv\nA  test/clock.sv\nD  obsolete.txt")
-                    elif op=='probe':
-                        assert args==['1b5b313b3244']
-                        data=dict(text=args[0],detail=args[0])
                     elif op=='open':
                         data=dict(path="/work/core.sv",text=base64.b64encode(b'module core(input clk);\n  reg valid;\n  always @(posedge clk) begin\n    valid <= 1;\n  end\nendmodule\n').decode(),key="a"*64)
                     elif op=='preview':
@@ -127,9 +110,6 @@ class Fixture(p.ServerInterface):
                         data=dict(text="@@ -1 +1 @@\n-old\n+new")
                     elif op=='write':
                         data=dict(error="conflict")
-                    elif op=='resume':
-                        assert args[-1]==key
-                        data=dict(key=key,pane='7.1700000000.2.2')
                     else:
                         raise AssertionError(op)
                     c.sendall(json.dumps(dict(data,version=1)).encode());c.send_exit_status(0);c.shutdown_write();c.close()
@@ -137,25 +117,7 @@ class Fixture(p.ServerInterface):
                 return True
             assert script.rstrip()==src.read_text(encoding='utf-8').rstrip()
             self.queries.append(command)
-            if name=='ws-agents.py' and len(parts)==6:
-                arg=base64.b64decode(parts[5],validate=True)
-                if parts[4]=='summary':
-                    assert arg==b'2d86ec19'
-                    data=dict(activity='fileChange',count=6,duration=124000)
-                else:
-                    assert parts[4] in ('codex','claude') and arg==b"/work/rtl '$(no)"
-                    data=dict(key='332ce138-d6bb-458c-88e4-8a8ab1fc8011',pane='7.1700000000.2.2')
-            elif name=='ws-agents.py':
-                assert len(parts)==4
-                if getattr(self,'agent',False):
-                    jobs=[dict(tool='claude',key='5af9cdd0',cwd='/work/testbench',state='input'),
-                          dict(tool='codex',key='2d86ec19',cwd='/work/build',state='error')]
-                else:
-                    jobs=[dict(tool='codex',key='2d86ec19',cwd='/work/rtl',state='running'),
-                          dict(tool='claude',key='4e21ef16',cwd='/work/timing',state='approval'),
-                          dict(tool='codex',key='bc6bd57c',cwd='/work/report',state='done')]
-                data=dict(version=1,codex=True,claude=True,jobs=jobs)
-            else:
+            if name=="ws-diff.py":
                 assert len(parts)==5 and base64.b64decode(parts[4],validate=True) in (b"/work/rtl '$(no)", b"/work/rtl")
                 data=dict(root='/work/rtl',branch='feature/timing',head='4b01e29',files=[
                     dict(kind='M',area='work',name='src/core.sv',
@@ -167,39 +129,11 @@ class Fixture(p.ServerInterface):
                 c.sendall(json.dumps(data).encode());c.send_exit_status(0);c.shutdown_write();c.close()
             threading.Thread(target=reply,daemon=True).start()
             return True
-        if command.startswith((b'export LC_ALL=C;',b'tmux list-sessions ',b'tmux display-message ',b'tmux list-panes ',b'[ "$(tmux display-message ')):
+        if command.startswith(b'export LC_ALL=C;'):
             self.queries.append(command)
             def answer():
                 time.sleep(.08)
-                if command.startswith(b'tmux list-panes ') and b'#{pane_dead}' in command:
-                    self.scans=getattr(self,'scans',0)
-                    if getattr(self,'agent',False):
-                        answer=b'$7|1700000000|@2|%1|1|1|0|1|codex|simulation|tests|worker\n'
-                    else:
-                        answer=(b'$7|1700000000|@2|%1|1|1|0|1|codex|codex|rtl|agent\n'
-                                b'$7|1700000000|@2|%2|1|0|0|1|claude|codex|rtl|agent\n'
-                                b'$8|1700000001|@4|%3|0|1|0|0|node|timing|report|build\n'
-                                b'$9|1700000001|@5|%4|0|1|0|1|bash|dev|shell|shell\n')
-                elif command.startswith(b'[ "$(tmux display-message '):
-                    if b"tmux select-pane" in command:
-                        answer=b'OK\n' if b"$7:@2.%2" in command else b''
-                    elif b"$7:@2.%1" in command:
-                        if getattr(self,'agent',False):answer=b'$7|1700000000|%1|codex|/home/lab/regression\nError: connection lost\n'
-                        else:answer=b'$7|1700000000|%1|codex|/work/rtl\nOpenAI Codex\nWorking (esc to interrupt)\n'
-                    elif b"$7:@2.%2" in command:
-                        answer=('$7|1700000000|%2|claude|/work/demo\nClaude Code\n\n❯ Review the timing report and update the simulation.\n\n● Read(core.sv)\n● Read(stats.csv)\n\n  The setup checks passed on both paths.\n  I can update the testbench and rerun the checks.\n\n  Do you want to proceed?\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm · Esc to cancel\n').encode()
-                    elif b"$8:@4.%3" in command:
-                        self.scans+=1
-                        answer=b'$8|1700000001|%3|node|/work/timing\nOpenAI Codex\n'+(b'Working (esc to interrupt)\n' if self.scans==1 else 'Report ready\n› '.encode())
-                    else:answer=b''
-                elif command.startswith(b'tmux list-sessions '):
-                    answer=b'$7|3|1700000000|'+getattr(self,'label',b'builds')+b'\n'
-                elif command.startswith(b'tmux display-message '):
-                    answer=b'$7|1700000000|%1|claude|/work/demo\n$ ls\npreview.png   notes.txt\n$ claude\nReady\n'
-                elif command.startswith(b'tmux list-panes '):
-                    w,h=self.sizes[-1]
-                    answer=f'$7|1700000000|A|%1|0|0|{w}|{h-1}|{w}|{h-1}|codex|/work/demo\n'.encode()
-                else:answer=b'cpu 120 50\nram 30 60\ndisk 20 100\ngpu 41\ncpu 220 90\n'
+                answer=b'cpu 120 50\nram 30 60\ndisk 20 100\ngpu 41\ncpu 220 90\n'
                 c.sendall(answer)
                 c.send_exit_status(0);c.shutdown_write();c.close()
             threading.Thread(target=answer,daemon=True).start()
@@ -243,7 +177,7 @@ class Store(p.SFTPServerInterface):
         del self.owner.files[path];return p.SFTP_OK
     def list_folder(self,path):
         self.owner.listed.append(path)
-        if path=="/work/demo":path="."
+        if path=="/work/with space":path="."
         if path not in ('.','./reports') and path not in self.owner.folders:return p.SFTP_PERMISSION_DENIED
         values=[]
         def entry(name,mode,size):
@@ -269,7 +203,7 @@ class Store(p.SFTPServerInterface):
             if n.rsplit('/',1)[0]==path:entry(n.rsplit('/',1)[-1],0o100600,len(f.data))
         return values
     def open(self,path,flags,attr):
-        if path=="/work/demo/preview.png":path="./preview.png"
+        if path=="/work/with space/preview.png":path="./preview.png"
         if path.startswith('./reports/') and hasattr(self.owner,'reports'):
             assert not flags&os.O_WRONLY
             assert path!='./reports/link.py'

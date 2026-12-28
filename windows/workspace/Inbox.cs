@@ -9,7 +9,7 @@ using System.Windows.Threading;
 namespace Workstation {
  internal partial class Workspace {
     sealed class Notice {
-        internal string Title,Text,Key;
+        internal string Title,Text;
         internal DateTime When;
         internal WeakReference Target;
         internal int Epoch;
@@ -30,10 +30,11 @@ namespace Workstation {
         string prefix=Unread==0?"":"● "+Unread+"    ";
         var s=active==null?null:active.Target;
         w.Title=prefix+(s==null?"PuTTY Workstation   —   "+number:
-            (active.Retrying?"[重連中]  ":"")+Tag(s)+(tabs.Count>1?"  ["+(tabs.IndexOf(active)+1)+"/"+tabs.Count+"]":"")+"  —  PuTTY");
+            (active.Retrying?"[重連中]  ":"")+(active.RemotePriority?"[遠端按鍵]  ":"")+
+            (active.LocalMouse?"[本機滑鼠]  ":"")+Tag(s)+(tabs.Count>1?"  ["+(tabs.IndexOf(active)+1)+"/"+tabs.Count+"]":"")+"  —  PuTTY");
     }
-    static void RecordNotice(string title,string text,Session t,string key){
-        inbox.Insert(0,new Notice{Title=title,Text=text,Key=key,When=DateTime.Now,
+    static void RecordNotice(string title,string text,Session t){
+        inbox.Insert(0,new Notice{Title=title,Text=text,When=DateTime.Now,
             Target=t==null?null:new WeakReference(t),Epoch=t==null?0:t.Epoch});
         if(inbox.Count>100)inbox.RemoveAt(100);
         MarkNotices();
@@ -72,10 +73,7 @@ namespace Workstation {
             var n=selected();if(n==null||locked)return;
             n.Read=true;MarkNotices();
             var t=n.Tab;if(t==null){note.Text="來源已關閉或重新連線。";return;}
-            if(n.Key==null){d.Close();JumpTab(t);return;}
-            if(MessageBox.Show(d,"更新 "+t.Target.Endpoint+" 的 AI 狀態並開啟這項工作？","通知中心",
-                MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes||n.Tab!=t)return;
-            d.Close();ShowAi(new[]{t},true,false,n.Key);
+            d.Close();JumpTab(t);
         };
         go.Click+=delegate{open();};
         list.MouseDoubleClick+=delegate(object o,MouseButtonEventArgs e){

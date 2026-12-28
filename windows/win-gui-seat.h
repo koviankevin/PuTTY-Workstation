@@ -62,7 +62,8 @@ struct WinGuiSeat {
     HWND term_hwnd;
     bool image_busy, image_trusted, image_complete;
     strbuf *ws_preview, *ws_history, *ws_pick;
-    bool ws_picking, ws_next_key;
+    bool ws_picking, ws_next_key, ws_remote_keys;
+    int ws_zoom, ws_line_pad, ws_zoom_delta;
     unsigned ws_pick_kind;
     bool ws_started;
     unsigned ws_retries;
@@ -181,10 +182,10 @@ static inline void wgs_unlink(WinGuiSeat *wgs)
 #define WM_TAB_ACTION (WM_APP + 20)
 #define WM_TAB_ACTIVE (WM_APP + 21)
 #define WM_TAB_EVENT (WM_APP + 22)
+#define WM_TAB_CONTROL (WM_APP + 23)
 #define WS_HISTORY_CLIP 412
 void workstation_files_init(WinGuiSeat *);
 extern bool workstation_tab;
 bool workstation_paste(WinGuiSeat *, bool repeat);
 void workstation_paste_result(WinGuiSeat *);
-Conf *workstation_launch_conf(Conf *);
 #endif
