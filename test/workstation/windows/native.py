@@ -112,4 +112,4 @@ class App:
             api(K,'TerminateProcess',I,H,D)(self.p.proc,0)
             api(K,'WaitForSingleObject',D,H,D)(self.p.proc,3000)
         api(K,'CloseHandle',I,H)(self.p.proc)
-CORE=ROOT/'qa/build/putty.exe'
+CORE=ROOT/'qa/build/release/PuTTY-Workstation.exe'

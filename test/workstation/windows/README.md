@@ -1,11 +1,11 @@
 # Windows 工作台建置與驗證
 
-在 Visual Studio 2022 x64 Developer PowerShell 的原始碼根目錄操作。本機使用 MSVC 19.44、Windows SDK 10.0.26100.0、CMake 3.31.6、Ninja 1.13.2 和 .NET Framework 4.8。C# 工作台會把當次核心的 SHA-256 編入程式，核心變更後須重建工作台。
+在 Visual Studio 2022 x64 Developer PowerShell 的原始碼根目錄操作。本機使用 MSVC 19.44、Windows SDK 10.0.26100.0、CMake 3.31.6、Ninja 1.13.2 和 .NET Framework 4.8。請安裝 PowerShell 7、MSVC C++/CLI 支援、.NET Framework 4.8 SDK 與目標套件。MSVC 把原生終端與 C++/CLI 入口連結成一個 EXE。WPF 組件是建置中間檔，會嵌入同一個 EXE，執行時直接從記憶體載入。
 
 ```powershell
 cmake -S . -B qa/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release
-cmake --build qa/build --target putty
-& ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./stable/PuTTY-Workstation
+cmake --build qa/build --target workstation
+$exe = './qa/build/release/PuTTY-Workstation.exe'
 ```
 
 1.2.0 的 PDF 預覽在建置時參考 Windows SDK 的 `UnionMetadata\10.*\Windows.winmd` 與 .NET Framework 的 Windows Runtime 組件。建置腳本選用已安裝的最新一份 Windows 10 或 11 SDK 中繼資料。執行時由 Windows 內建的 Windows.Data.Pdf 顯示內容。
@@ -16,12 +16,11 @@ cmake --build qa/build --target putty
 
 ```powershell
 python -m pip install --target qa/deps paramiko==4.0.0 Pillow
-cmake --build qa/build --target workstation_fixture
-& ./windows/workspace/Build.ps1 -Core ./qa/build/putty.exe -Output ./qa/ui -TestBuild
-& ./windows/workspace/Build.ps1 -Core ./qa/build/QA-test.exe -Output ./qa/ui-fixture -TestBuild
+cmake --build qa/build --target workstation_test workstation_test_images
 python test/workstation/windows/settings_check.py
 python test/workstation/windows/site_test.py
 python test/workstation/windows/arrow_test.py
+python test/workstation/windows/isolation_test.py
 python test/workstation/windows/transfer_test.py
 python test/workstation/windows/workspace_test.py
 python test/workstation/windows/workspace_test.py --images
@@ -29,11 +28,11 @@ python test/workstation/windows/workspace_test.py --images
 
 `settings_check.py` 在一般顯示模式巡覽設定頁面，檢查欄位邊界、搜尋、鍵盤與滑鼠設定、取消和 GDI / USER 物件數。使用 `python test/workstation/windows/settings_check.py home search 3 7` 另存內建示範站台的設定畫面到 `qa/prefs-*.bmp`。Windows 高對比模式沿用原生設定視窗。
 
-方向鍵測試核對一般及應用程式游標模式下的按鍵編碼。
+方向鍵測試核對一般及應用程式游標模式下的按鍵編碼。isolation_test.py 只複製正式 EXE 到含空白和中文的臨時目錄，建立兩條本機 SSH，結束其中一個測試程序，確認另一個程序能原地繼續收發資料。
 
 選用的 Ubuntu 圖形測試可在 WSLg 使用一般使用者執行 `python3 test/workstation/windows/wsl_session_test.py x11`。使用暫存的回環 SSH 伺服器，金鑰和信任紀錄只放在測試目錄。
 
-一般分頁測試使用原生正式核心及含測試入口的工作台，並另外開啟、關閉實際套件。圖片測試專用的 `QA-test.exe` 在編譯時以合成圖取代剪貼簿讀取 API，使用原本的按鍵、PNG、WIC、SSH 與 SFTP 程式碼。這個目標不會由正常建置自動產生，也不隨套件配送。測試截圖與測試用 XML 位於 `qa/run-*`。真實桌面擷取、IME、跨螢幕 DPI 和公司環境須另外實測。
+一般分頁測試從 `qa/build/ui` 取單一測試用 EXE，確認各連線使用同一檔案且程序 ID 不同，並另外開啟、關閉正式版。圖片測試專用的 `qa/build/ui-fixture/PuTTY-Workstation.exe` 在編譯時以合成圖取代剪貼簿讀取 API，使用原本的按鍵、PNG、WIC、SSH 與 SFTP 程式碼。這個目標不會由正常建置自動產生，也不隨套件配送。測試截圖與測試用 XML 位於 `qa/run-*`。真實桌面擷取、IME、跨螢幕 DPI 和公司環境須另外實測。
 
 工作區回歸測試使用四個短期的本機 SSH 測試站。前兩個測試站用於切換、調整分割、收合連線欄、傳檔、分頁重排及跨視窗移動。還原測試以新的兩個本機埠代入快照，確認工作區的排列和輸入路由。只有測試核心會在測試目錄產生終端擷取用的 BMP，並由測試工作台與 WPF 畫面一起輸出為 split.png。
 
@@ -54,15 +53,16 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 
 每次交付新版都在本機建置、測試，並將 Windows 套件發布到 [公開 GitHub Releases](https://github.com/koviankevin/PuTTY-Workstation/releases)。執行下列步驟前，請使用有此專案寫入權限的 GitHub CLI 登入帳號。可用 `--gh` 指定 gh.exe 路徑。
 
-1. 更新 `version.h`、工作台組件版本、README 下載連結、CHANGELOG.md 與 WINDOWS-QA.md。版本紀錄使用 `## vX.Y.Z-preview` 或 `## vX.Y.Z` 標題。完成上方建置與回歸測試後提交，推送 main 與對應標籤。
-2. 指定剛建立的版本標籤和 ZIP 路徑。用 `--pack-from` 指向已測試的兩個執行檔所在目錄。腳本只收錄指定的兩個 x64 執行檔、標籤中的授權、使用說明、測試報告、版本紀錄、快速入門和截圖，並計算包內每個檔案的校驗值。若已打包，省略 `--pack-from` 即可單獨檢查既有 ZIP。
+1. 更新 `version.h`、`Desktop.cpp` 和 `Workspace.cs` 的組件版本、README 下載連結、CHANGELOG.md 與 WINDOWS-QA.md。版本紀錄使用 `## vX.Y.Z-preview` 或 `## vX.Y.Z` 標題。完成上方建置與回歸測試後提交，推送 main 與對應標籤。
+2. 指定剛建立的版本標籤和 ZIP 路徑。用 `--pack-from` 指向已測試的單檔版所在目錄。腳本只收錄指定的單一 x64 執行檔、標籤中的授權、使用說明、測試報告、版本紀錄、快速入門和截圖，並計算包內每個檔案的校驗值。若已打包，省略 `--pack-from` 即可單獨檢查既有 ZIP。
 3. 從 1.8 起用 PowerShell 7 執行 `windows/Sign-Release.ps1 -Package $zip -Sign`，指定與程式內公開金鑰相符的當前使用者 CNG 簽章金鑰。金鑰保留在 Windows 帳戶。若遺失則既有安裝無法驗證新金鑰，須手動發布換鑰版本。不要把私鑰放到專案或 Release。可省略 -Sign 只檢查簽章。Python 發行工具使用 cryptography 再依標籤原始碼的公鑰核對。參考 [RSACng](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rsacng.-ctor)。
-4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，附上 Windows ZIP、SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
+4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.9.0'
+$tag = 'v1.10.0'
+New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
-python windows/publish_release.py $tag $zip --pack-from ./stable/PuTTY-Workstation
+python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
 & ./windows/Sign-Release.ps1 -Package $zip -Sign
 python windows/publish_release.py $tag $zip --publish
 ```
@@ -71,24 +71,23 @@ python windows/publish_release.py $tag $zip --publish
 
 ## 選用的更新包簽署
 
-供發行人操作。請以自己的受信任程式碼簽章憑證簽署完成打包的 ZIP。ZIP 內需有 `PuTTY-Workstation/` 子目錄，包含兩個執行檔及 LICENCE。切勿分發簽章私鑰。本機 CMS 與 GitHub 的 .zip.sig 分開驗證。
+供發行人操作。請以自己的受信任程式碼簽章憑證簽署完成打包的 ZIP。ZIP 內需有 `PuTTY-Workstation/` 子目錄，包含單一 PuTTY-Workstation.exe 及 LICENCE。切勿分發簽章私鑰。本機 CMS 與 GitHub 的 .zip.sig 分開驗證。
 
 ```powershell
 & ./test/workstation/windows/Sign-Update.ps1 -Package ./PuTTY-Workstation-update.zip -Thumbprint $certificate.Thumbprint
 ```
 
-腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的兩個執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
+腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的單一執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
 
-## 1.9.0 升級與輸入測試
+## 1.10.0 升級與輸入測試
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-在下節的 DistributionChecks 編譯步驟後，指定先前已驗證的 1.8.0 程式及這次的工作台。MigrationChecks 僅使用暫存的合成資料。--upgrade 在 ZIP 已簽署後以舊版載入驗證並檢查暫存的兩個執行檔及授權。
+將 $previousExe 設為已驗證的 1.9.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，這次必須手動升級。未來從單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。
 
 ```powershell
-& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\MigrationChecks.cs
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
 & ./qa/migration.exe $previousExe $exe
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.9.0.0 ./stable/PuTTY-Workstation
 ```
 
 ## 1.8.0 起的跳板、指令與發行測試
@@ -98,8 +97,8 @@ python windows/publish_release.py $tag $zip --publish
 ```powershell
 python test/workstation/windows/jump18.py
 wsl.exe -d Ubuntu -- python3 -B test/workstation/windows/hooks_test.py
-& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\distribution-checks.exe test\workstation\DistributionChecks.cs
-$exe = './stable/PuTTY-Workstation/PuTTY-Workstation.exe'
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\distribution-checks.exe test\workstation\DesktopImage.cs test\workstation\DistributionChecks.cs
+$exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 & ./qa/distribution-checks.exe $exe --online
@@ -124,4 +123,4 @@ python test/workstation/windows/real_clipboard.py --private-clipboard
 python test/workstation/windows/real_clipboard.py --real-clipboard
 ```
 
-測試程式在獨立桌面啟動 `qa/build/putty.exe`，以本機、單次信任的測試 SSH 連線檢查 Windows PNG 與點陣圖兩種來源。只在記憶體保留能辨識的格式。遇到不支援的格式會在覆寫前停止，遇到外部變更會保留新內容。結果在 `qa/clipboard-result.txt`，需要兩次還原核對和兩次像素比對皆通過且末行為 DONE。此測試以程式送出 Ctrl+V 鍵盤事件，不包含操作剪取工具。
+測試程式在獨立桌面啟動 `qa/build/release/PuTTY-Workstation.exe`，以本機、單次信任的測試 SSH 連線檢查 Windows PNG 與點陣圖兩種來源。只在記憶體保留能辨識的格式。遇到不支援的格式會在覆寫前停止，遇到外部變更會保留新內容。結果在 `qa/clipboard-result.txt`，需要兩次還原核對和兩次像素比對皆通過且末行為 DONE。此測試以程式送出 Ctrl+V 鍵盤事件，不包含操作剪取工具。

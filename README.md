@@ -1,10 +1,14 @@
-# PuTTY Workstation 1.9.0 · Windows x64
+# PuTTY Workstation 1.10.0 · Windows x64
 
-[下載 Windows x64 免安裝包](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.9.0/PuTTY-Workstation-1.9.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.10.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.10.0/PuTTY-Workstation-1.10.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 SSH 登入後直接進入 Shell。分頁、SFTP、Git、預覽和轉送都能按需開啟。1.9 移除 tmux、Herdr 和 Windows AI 工作台整合，可自行在遠端啟動工具。舊站台、工作區的啟動及接回選項不再生效，舊工作綁定檔保留在原處。
 
-把 ZIP 完整解壓縮到新資料夾，開啟 `PuTTY-Workstation.exe`。請保留同一目錄的 `PuTTY-Core.exe`。這是以 PuTTY 0.85 修改的非官方版本，兩個執行檔均未簽章。在 Windows 11 x64 測試，需 .NET Framework 4.8 與 Visual C++ v14 x64 執行階段。
+下載後直接開啟 `PuTTY-Workstation.exe`。工作台與原生 PuTTY 已合併為單一檔案，每條 SSH 連線仍會用同一個 EXE 開獨立程序。工作管理員看到多個同名程序是正常的。程式不需要旁邊的 `PuTTY-Core.exe`，也不會在暫存目錄展開另一份核心。
+
+**從 1.9 或更早版本升級**　請先手動下載這次的 EXE。1.8 和 1.9 的更新器會要求舊版的兩個執行檔。一般模式可在新資料夾開啟新版，沿用同一 Windows 帳戶的 `%LOCALAPPDATA%\PuTTYWorkstation`。可攜模式請先備份，關閉所有連線後再替換原位置的工作台 EXE，保留 `portable.flag` 與 `Data`。確認新版可用後可移走舊核心。
+
+這是以 PuTTY 0.85 修改的非官方版本。在 Windows 11 x64 測試，需 .NET Framework 4.8 與 Visual C++ v14 x64 執行階段。EXE 未經 Authenticode 簽章，Release 列出其 SHA-256，另提供具專案簽章的 ZIP。
 
 [版本紀錄](CHANGELOG.md) · [Windows 測試和安全檢查](WINDOWS-QA.md)
 
@@ -56,7 +60,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 ### 更新與搬移
 
-- 1.7 或更早的版本請手動下載新版。自 1.8 起可手動查詢 [GitHub 最新正式版](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。同意下載後，工作台核對 ZIP 的 SHA-256、以內建公鑰驗證分離式 RSA-SHA256 簽章，再比對工作台版本。只將兩個執行檔及授權解到新的 Updates 子目錄，保留現有版本。仍有連線時不會重啟。專案簽章只涵蓋 ZIP，不會讓 Windows 顯示已驗證的 EXE 發行人。
+- 使用 1.10 及之後的單檔版可手動查詢 [GitHub 最新正式版](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。同意下載後，工作台核對 ZIP 的 SHA-256、以內建公鑰驗證分離式 RSA-SHA256 簽章，再比對工作台版本。只將一個執行檔及授權解到新的 Updates 子目錄，保留現有版本。仍有連線時不會重啟。專案簽章只涵蓋 ZIP，不會讓 Windows 顯示已驗證的 EXE 發行人。
 - 切換可攜模式後，下次啟動改用程式旁的 Data 目錄。原設定留在原處。跨機時先匯出 .pwb2 密碼備份，到新位置再還原。備份含站台、常用指令、PPK 檔案路徑及上次工作區。請另行保管私鑰，重新核對主機指紋。主機信任、Windows Hello、DPAPI 綁定資料、全域偏好與本機帳號的憑證不隨備份搬移。
 - Data 中的站台 XML 仍是明文，請保護可攜磁碟。跨機備份使用 [PBKDF2](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rfc2898derivebytes.-ctor) 搭配 SHA-256、600,000 次迭代及分離的 AES-256 和 HMAC-SHA256 金鑰，還原前先驗證。密碼至少 12 個字元，遺失無法代為復原。
 
@@ -323,7 +327,7 @@ Ctrl + Shift + 左鍵點提交簡碼或 PID，先選擇操作再確認。點 IP:
 
 ## 傳統 PuTTY 視窗操作說明
 
-工作台左下角可找到「完整 PuTTY 設定」。要直接開啟該介面，可執行 `PuTTY-Core.exe`。
+工作台左下角可找到「完整 PuTTY 設定」。要直接開啟該介面，可執行 `PuTTY-Workstation.exe --classic`。
 
 Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼上截圖路徑。介面沿用 PuTTY 的英文選單。保留原版軟體，兩者可以並存。
 
@@ -376,7 +380,7 @@ Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼
 cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchain-mingw.cmake"
 cmake --build build --target putty
-x86_64-w64-mingw32-strip -o PuTTY-Core.exe build/putty.exe
+x86_64-w64-mingw32-strip build/putty.exe
 ```
 
 Windows 剪貼簿處理位於 windows/workstation.c，快捷鍵在 windows/window.c，SFTP 通道在 ssh/image-channel.c，設定和篩選在 config.c 及 conf.h。

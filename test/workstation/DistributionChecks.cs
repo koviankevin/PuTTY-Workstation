@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Reflection;
 
-// Independent driver, compiled separately from both shipping binaries.
+// Independent driver, compiled separately from the shipped executable.
 class DistributionChecks {
     static Type app;
     static object Call(string name,params object[] args) {
@@ -18,7 +18,7 @@ class DistributionChecks {
         }
     }
     static void Run(string[] args){
-        var assembly=Assembly.Load(File.ReadAllBytes(args[0]));
+        var assembly=DesktopImage.Read(args[0]);
         app=assembly.GetType("Workstation.Workspace",true);
         if(args.Length>1&&args[1]=="--upgrade"){
             var zip=File.ReadAllBytes(args[2]);
@@ -29,10 +29,11 @@ class DistributionChecks {
             var target=(string)Call("StagePackage",zip,new Version(args[3]));
             if(!target.StartsWith(work.FullName+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
                 throw new Exception("Expected a new staging directory");
-            foreach(var name in new[]{"PuTTY-Workstation.exe","PuTTY-Core.exe","LICENCE"})
+            if(Directory.GetFiles(target,"*.exe").Length!=1)throw new Exception("Expected just one executable");
+            foreach(var name in new[]{"PuTTY-Workstation.exe","LICENCE"})
                 if(!File.ReadAllBytes(Path.Combine(target,name)).SequenceEqual(File.ReadAllBytes(Path.Combine(args[4],name))))
                     throw new Exception("Unexpected staged bytes "+name);
-            Console.WriteLine("PASS previous release validates ZIP and stages exact binary pair and license");
+            Console.WriteLine("PASS previous release validates ZIP and stages single binary and license");
             return;
         }
         if(args.Length>1&&args[1]=="--online"){

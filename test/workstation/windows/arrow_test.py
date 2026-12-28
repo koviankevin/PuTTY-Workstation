@@ -55,5 +55,5 @@ def run(exe,legacy):
 if __name__=='__main__':
     if '--baseline' in sys.argv:run(ROOT/'compact/PuTTY-Workstation/PuTTY-Core.exe',True)
     else:
-        run(ROOT/'qa/build/putty.exe',False)
-        run(ROOT/'qa/build/putty.exe',True)
+        run(CORE,False)
+        run(CORE,True)

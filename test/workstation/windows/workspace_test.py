@@ -2,13 +2,14 @@ from transfer_test import *
 from pathlib import Path
 import shutil
 pictures='--images' in sys.argv
-out=ROOT/('qa/ui-fixture' if pictures else 'qa/ui')
+out=ROOT/('qa/build/ui-fixture' if pictures else 'qa/build/ui')
 run=ROOT/'qa'/('run-'+nonce)
 run.mkdir()
 if pictures:
     image=clipboard('png')
     image.save(run/'synthetic.png')
-for name in ['PuTTY-Workstation.exe','PuTTY-Core.exe']:shutil.copy2(out/name,run/name)
+shutil.copy2(out/'PuTTY-Workstation.exe',run/'PuTTY-Workstation.exe')
+assert list(run.glob('*.exe'))==[run/'PuTTY-Workstation.exe']
 print('Run',run.name)
 class TunnelFixture(Fixture):
     def check_channel_direct_tcpip_request(self,chanid,origin,destination):
@@ -92,6 +93,16 @@ try:
                 wait(lambda:pidfile.exists() and pidfile.stat().st_size or a.done(),145,'test first tab')
                 assert not a.done()
                 engine=int(pidfile.read_text(encoding='utf-8'))
+                assert engine!=a.p.pid
+                proc=ok(api(K,'OpenProcess',H,D,I,D)(0x1000,0,engine))
+                try:
+                    buf=c.create_unicode_buffer(32768)
+                    size=D(len(buf))
+                    ok(api(K,'QueryFullProcessImageNameW',I,H,D,H,H)(proc,0,buf,c.byref(size)))
+                    assert Path(buf.value).samefile(run/'PuTTY-Workstation.exe')
+                finally:
+                    api(K,'CloseHandle',I,H)(proc)
+                print('PASS independent tab uses the same process image',j)
                 def hostdialog():
                     return next((x for x in enum() if pid(x)==engine and cls(x)=='PuTTYHostKeyDialog'),None)
                 h=wait(hostdialog,9,'test host key dialog')
@@ -154,6 +165,8 @@ try:
                 assert four.ready.wait(5)
                 (run/'connected-again').write_text('ok')
             wait(a.done,22,'workspace checks')
+            assert list(run.glob('*.exe'))==[run/'PuTTY-Workstation.exe'] and not list(run.glob('*.dll'))
+            assert len({(run/('pid'+str(i))).read_text() for i in range(1,5)})==4
             assert one.auth==two.auth==three.auth==1 and four.auth==(1 if pictures else 2)
             if pictures:
                 assert len(three.requests)==1 and three.requests[0].done
@@ -207,7 +220,7 @@ try:
 finally:
     listener.close();one.close();two.close();three.close();four.close()
 if not pictures and (run/'results.txt').read_text(encoding='utf-8').strip().endswith('DONE'):
-    folder=ROOT/'stable/PuTTY-Workstation'
+    folder=ROOT/'qa/build/release'
     with App(folder/'PuTTY-Workstation.exe') as app:
         hwnd=wait(lambda:next((x for x in app.windows() if cls(x).startswith('HwndWrapper') and txt(x).startswith('PuTTY Workstation')),None),10,'actual packaged executable')
         ok(api(U,'PostMessageW',I,H,D,L,L)(hwnd,16,0,0))

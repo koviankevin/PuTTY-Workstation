@@ -1,7 +1,7 @@
 from native import *
 def cid(h):return api(U,'GetDlgCtrlID',I,H)(h)
 def test():
-    exe=ROOT/'qa/build/putty.exe'
+    exe=CORE
     for name in sys.argv[1:]:
         # Only the built-in demo mode captures images. It uses synthetic sessions.
         assert name in ('search','home') or (name.isdecimal() and 0<int(name)<33)
@@ -18,7 +18,7 @@ def test():
             ok(api(U,'PostMessageW',I,H,D,L,L)(h,0x113,1230,0))
             wait(demo.done,6,'demo')
             assert path.stat().st_size>300000
-    with App(exe) as a:
+    with App(exe,*(['--classic'] if exe.name=='PuTTY-Workstation.exe' else [])) as a:
         h=a.window('PuTTYConfigBox',9)
         time.sleep(.4)
         find=next(x for x in enum(h) if cid(x)==31001)

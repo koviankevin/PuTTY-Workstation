@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
-using System.Security.Cryptography;
 using System.Diagnostics;
 using System.IO;
 namespace Workstation {
@@ -93,12 +92,11 @@ namespace Workstation {
         if(Owns(Active))PostMessage(Active.Handle,0x8013,IntPtr.Zero,IntPtr.Zero);
     }
     public static Process Start(Site s) {
-        var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PuTTY-Core.exe");
-        using(var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
-        using(var hash=SHA256.Create()) {
-            if(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","")!=Build.CoreHash)
-                throw new InvalidDataException("PuTTY-Core.exe 驗證失敗，請重新解壓縮完整套件。");
-            var info=new ProcessStartInfo(path,s==null?"":s.Arguments());
+        // Use the actual process image, even when the user renamed or moved
+        // the download before launching it. Never search for a sibling core.
+        using(var current=Process.GetCurrentProcess()){
+            string path=current.MainModule.FileName;
+            var info=new ProcessStartInfo(path,s==null?"--classic":s.Arguments());
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=s!=null;

@@ -120,6 +120,10 @@ target_link_libraries(putty
 set_target_properties(putty PROPERTIES WIN32_EXECUTABLE ON)
 installed_program(putty)
 
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  include(workspace/Single.cmake)
+endif()
+
 # Never installed or included in the normal build. The test driver replaces
 # only the Windows clipboard data provider with synthetic PNG and DIB inputs.
 if(MSVC)

@@ -228,7 +228,7 @@ class Store(p.SFTPServerInterface):
         assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT and flags&os.O_WRONLY
         f=File(path,self.owner);self.owner.requests.append(f);self.owner.files[path]=f
         return p.SFTP_PERMISSION_DENIED if self.owner.mode=='refuse' else f
-fixture=ROOT/'qa/build/QA-test.exe'
+fixture=ROOT/'qa/build/ui-fixture/PuTTY-Workstation.exe'
 def clipboard(fmt):
     global kind
     kind={'png':1,'dib':2,'text':0}[fmt]

@@ -473,13 +473,63 @@ char *terminal_window_class_a(void)
 
 HINSTANCE hinst;
 
+#ifdef WS_SINGLE_EXE
+/* The mixed-mode CRT uses the initial thread's COM apartment. Run the
+ * terminal's message loop on a fresh STA, as required by PuTTY and OLE. */
+struct ws_startup {
+    HINSTANCE inst, prev;
+    LPSTR cmdline;
+    int show;
+};
+static int terminal_main(HINSTANCE, HINSTANCE, LPSTR, int);
+static DWORD WINAPI ws_terminal_thread(void *arg)
+{
+    struct ws_startup *args = (struct ws_startup *)arg;
+    return terminal_main(args->inst, args->prev, args->cmdline, args->show);
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
+{
+    dll_hijacking_protection();
+    /* No arguments opens the workspace. The native path remains the
+     * normal PuTTY command line, including -ws and saved sessions. */
+    if (!*cmdline
+#ifdef WS_DESKTOP_TEST
+        || (*cmdline >= '0' && *cmdline <= '9')
+#endif
+        ) {
+        extern int workstation_desktop(void);
+        int result = workstation_desktop();
+#ifndef WS_DESKTOP_TEST
+        if (result)
+            MessageBoxW(NULL, L"Cannot start the desktop. Please verify the release and .NET Framework 4.8.",
+                        L"PuTTY Workstation", MB_OK | MB_ICONERROR);
+#endif
+        return result;
+    }
+    if (!strcmp(cmdline, "--classic"))
+        cmdline += strlen(cmdline);
+    struct ws_startup args = {inst, prev, cmdline, show};
+    HANDLE thread = CreateThread(NULL, 0, ws_terminal_thread, &args, 0, NULL);
+    if (!thread) return 1;
+    DWORD code = 1;
+    if (WaitForSingleObject(thread, INFINITE) == WAIT_OBJECT_0)
+        GetExitCodeThread(thread, &code);
+    CloseHandle(thread);
+    return (int)code;
+}
+static int terminal_main(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
+#else
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
+#endif
 {
     MSG msg;
     HRESULT hr;
     int guess_width, guess_height;
 
+#ifndef WS_SINGLE_EXE
     dll_hijacking_protection();
+#endif
     enable_dit();
 
     hinst = inst;
@@ -2600,6 +2650,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 } else
                     break;
             } else /* IDM_NEWSESS */ {
+                #ifdef WS_SINGLE_EXE
+                if (!*argprefix)
+                    cl = dupstr("putty --classic");
+                else
+#endif
                 cl = dupprintf("putty%s%s",
                                *argprefix ? " " : "",
                                argprefix);

@@ -181,7 +181,9 @@ namespace Workstation {
     static string StagePackage(byte[] bytes,Version expected){
         var payload=new Dictionary<string,byte[]>();
         using(var zip=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read)){
-            foreach(string file in new[]{"PuTTY-Workstation.exe","PuTTY-Core.exe","LICENCE"}){
+            if(zip.Entries.Count(x=>x.FullName.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))!=1)
+                throw new InvalidDataException("請使用單一執行檔的正式更新包。");
+            foreach(string file in new[]{"PuTTY-Workstation.exe","LICENCE"}){
                 var item=zip.Entries.Single(x=>x.FullName=="PuTTY-Workstation/"+file);
                 if(item.Length<1||item.Length>67108864)throw new InvalidDataException();
                 using(var stream=item.Open())using(var reader=new BinaryReader(stream)){
@@ -191,7 +193,17 @@ namespace Workstation {
                 }
             }
         }
-        var version=System.Reflection.Assembly.ReflectionOnlyLoad(payload["PuTTY-Workstation.exe"]).GetName().Version;
+        var binary=System.Reflection.Assembly.ReflectionOnlyLoad(payload["PuTTY-Workstation.exe"]);
+        var version=binary.GetName().Version;
+        using(var ui=binary.GetManifestResourceStream("Workstation.UI.dll")){
+            if(binary.GetName().Name!="PuTTY-Workstation"||ui==null||ui.Length<1||ui.Length>16*1024*1024)
+                throw new InvalidDataException("缺少內建工作台。");
+            using(var reader=new BinaryReader(ui)){
+                var desktop=System.Reflection.Assembly.ReflectionOnlyLoad(reader.ReadBytes((int)ui.Length)).GetName();
+                if(desktop.Name!="Workstation.UI"||desktop.Version!=version)
+                    throw new InvalidDataException("工作台與核心版本不符。");
+            }
+        }
         if(expected!=null&&version!=expected)throw new InvalidDataException("更新版本不符。");
         if(version<=System.Reflection.Assembly.GetExecutingAssembly().GetName().Version)return "目前已是相同或更新的版本。";
         string target=Path.Combine(HomePath,"Updates",version.ToString()+(expected==null?"":"-"+Guid.NewGuid().ToString("N")));

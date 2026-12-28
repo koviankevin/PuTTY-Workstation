@@ -100,7 +100,7 @@ def temporary(picture,fmt):
         finally:
             for h in list(restore.values())+list(sample.values()):free(h)
 def main():
-    exe=ROOT/'qa/build/putty.exe'
+    exe=CORE
     raw=exe.read_bytes()
     assert 'WS_TEST_FORMAT'.encode('utf-16le') not in raw
     record('Production Windows core SHA256 '+hashlib.sha256(raw).hexdigest())

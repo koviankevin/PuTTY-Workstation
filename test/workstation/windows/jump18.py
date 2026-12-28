@@ -40,7 +40,7 @@ def jumps():
     try:
         for i,h in enumerate((near,far),1):
             os.environ['PW_HOP'+str(i)]='127.0.0.1|%d|fixture|0'%h.port
-        with App(ROOT/'qa/build/putty.exe','-ws','127.0.0.1',str(end.port),'fixture','0','0') as app:
+        with App(CORE,'-ws','127.0.0.1',str(end.port),'fixture','0','0') as app:
             for h in [far,near,end]:
                 dlg=app.window('PuTTYHostKeyDialog',10)
                 time.sleep(.15)

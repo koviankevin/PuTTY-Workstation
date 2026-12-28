@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "koviankevin/PuTTY-Workstation"
 GH_REPO = f"github.com/{REPO}"
 APP = "PuTTY-Workstation"
-CORE = "PuTTY-Core.exe"
 GUI = APP + ".exe"
 MANIFEST = "SHA256SUMS.txt"
 
@@ -32,8 +31,8 @@ def git(*args):
 
 
 def make_package(package, commit, directory):
-    """Use the tested executable pair and only allowlisted files from the tag."""
-    files = {name: (directory / name).read_bytes() for name in (CORE, GUI)}
+    """Use the tested single executable and only allowlisted files from the tag."""
+    files = {GUI: (directory / GUI).read_bytes()}
     for name in ("LICENCE", "README.md", "CHANGELOG.md", "WINDOWS-QA.md"):
         files[name] = git("show", f"{commit}:{name}")
     files["START.txt"] = git("show", f"{commit}:windows/workspace/START.txt")
@@ -67,7 +66,7 @@ def check_package(tag, package, pack_from=None):
     changes = log.decode()[heading.end():].split("\n## ", 1)[0].strip()
     require(changes, "Empty changelog section")
     require(f'Workstation {version} (' in source("version.h").decode(), "Wrong source version")
-    required = {CORE, GUI, "LICENCE", "README.md", "WINDOWS-QA.md", "CHANGELOG.md", MANIFEST}
+    required = {GUI, "LICENCE", "README.md", "WINDOWS-QA.md", "CHANGELOG.md", MANIFEST}
     files = {}
     with zipfile.ZipFile(package) as z:
         for item in z.infolist():
@@ -85,25 +84,24 @@ def check_package(tag, package, pack_from=None):
     for name in files:
         if name in {"CHANGELOG.md", "LICENCE", "WINDOWS-QA.md"} or name.startswith("screenshots/"):
             require(files[name] == source(name), f"ZIP differs from tagged source: {name}")
-    core, gui = files[CORE], files[GUI]
-    require(f"Workstation {version} (".encode() in core and
+    gui = files[GUI]
+    require(f"Workstation {version} (".encode() in gui and
             (version + ".0\0").encode("utf-16le") in gui, "Wrong executable version")
-    require(digest(core).upper().encode("utf-16le") in gui, "Mismatched core and GUI")
-    for binary in (core, gui):
-        offset = int.from_bytes(binary[60:64], "little")
-        require(binary[:2] == b"MZ" and binary[offset:offset+6] == b"PE\0\0\x64\x86",
-                "Expected Windows x64 executables")
-        for marker in ("WS_TEST_FORMAT", "results.txt", "synthetic.png"):
-            require(all(marker.encode(enc) not in binary for enc in ("ascii", "utf-16le")),
-                    "Test binary detected")
-    return commit, changes, "兩個執行檔均未簽章" in files["README.md"].decode("utf-8")
+    require(b"Workstation.UI.dll" in gui and b"Workspace.xaml" in gui, "Missing embedded UI")
+    offset = int.from_bytes(gui[60:64], "little")
+    require(gui[:2] == b"MZ" and gui[offset:offset+6] == b"PE\0\0\x64\x86",
+            "Expected a Windows x64 executable")
+    for marker in ("WS_TEST_FORMAT", "results.txt", "synthetic.png"):
+        require(all(marker.encode(enc) not in gui for enc in ("ascii", "utf-16le")),
+                "Test binary detected")
+    return commit, changes, gui
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
     parser.add_argument("package", type=Path)
-    parser.add_argument("--pack-from", type=Path, help="Create a new ZIP from tested executables")
+    parser.add_argument("--pack-from", type=Path, help="Create a new ZIP from the tested executable")
     parser.add_argument("--visibility", choices=("public", "private"), default="public",
                         help="Require the specified repository visibility. Does not change visibility.")
     parser.add_argument("--gh", default="gh", help="GitHub CLI path")
@@ -112,7 +110,7 @@ def main():
     mode.add_argument("--verify", action="store_true", help="Check an existing release")
     args = parser.parse_args()
     tag, package = args.tag, args.package.resolve()
-    commit, changes, unsigned = check_package(tag, package, args.pack_from)
+    commit, changes, gui = check_package(tag, package, args.pack_from)
     sha = digest(package.read_bytes())
     print(f"Checked {commit}  {package.name}  {sha}", flush=True)
     if not (args.publish or args.verify):
@@ -147,19 +145,22 @@ def main():
 
     check_remote()
     preview = tag.endswith("-preview")
-    signature = "兩個執行檔均未簽章。" if unsigned else ""
+    signature = "執行檔未經 Authenticode 簽章。"
     if signed:
         signature += "免安裝包另附專案 RSA-SHA256 分離簽章 (.zip.sig)。"
     base = f"https://github.com/{REPO}/blob/{tag}/"
     changes = changes.replace("](WINDOWS-QA.md)", f"]({base}WINDOWS-QA.md)")
     notes = (
-        f"請下載 **{package.name}** 並完整解壓縮。開啟 **{GUI}**，請保留同一目錄的 **{CORE}**。\n\n"
+        f"[直接下載 {GUI}](https://github.com/{REPO}/releases/download/{tag}/{GUI}) 即可執行。"
+        f"需要說明文件和專案簽章時，請下載 **{package.name}** 及對應的 **.zip.sig**。\n\n"
         f"這是基於 PuTTY 的非官方 Windows x64 版本。{signature}[使用說明]({base}README.md) · "
         f"[測試範圍及限制]({base}WINDOWS-QA.md)\n\n"
-        f"### 本版更新\n\n{changes}\n\n### ZIP 的 SHA-256\n\n    {sha}\n"
+        f"### 本版更新\n\n{changes}\n\n### EXE 的 SHA-256\n\n    {digest(gui)}\n\n### ZIP 的 SHA-256\n\n    {sha}\n"
     )
     with tempfile.TemporaryDirectory(prefix="putty-release-") as temp:
         out = Path(temp)
+        standalone = out / GUI
+        standalone.write_bytes(gui)
         manifest = out / MANIFEST
         manifest.write_bytes(f"{sha}  {package.name}\n".encode("ascii"))
         repo_args = ["--repo", GH_REPO]
@@ -167,7 +168,7 @@ def main():
             notes_file = out / "release.md"
             notes_file.write_text(notes, encoding="utf-8")
             flags = ["--prerelease", "--latest=false"] if preview else []
-            print(gh("release", "create", tag, str(package), str(manifest),
+            print(gh("release", "create", tag, str(standalone), str(package), str(manifest),
                      *([str(detached)] if signed else []), *repo_args,
                      "--verify-tag", "--title", f"PuTTY Workstation {tag} · Windows x64",
                      "--notes-file", str(notes_file), *flags).strip(), flush=True)
@@ -175,14 +176,14 @@ def main():
                                 "tagName,isDraft,isPrerelease,assets,url"))
         require(release["tagName"] == tag and not release["isDraft"] and
                 release["isPrerelease"] == preview, "Unexpected release state")
-        expected = {package.name: sha, MANIFEST: digest(manifest.read_bytes())}
+        expected = {GUI: digest(gui), package.name: sha, MANIFEST: digest(manifest.read_bytes())}
         if signed:
             expected[detached.name] = digest(detached.read_bytes())
         require(expected.keys() <= {a["name"] for a in release["assets"]}, "Missing assets")
         dest = out / "download"
         dest.mkdir()
         gh("release", "download", tag, *repo_args, "--dir", str(dest),
-           "--pattern", package.name, "--pattern", MANIFEST,
+           "--pattern", GUI, "--pattern", package.name, "--pattern", MANIFEST,
            *(["--pattern", detached.name] if signed else []))
         for name, checksum in expected.items():
             require(digest((dest / name).read_bytes()) == checksum, f"Download differs: {name}")

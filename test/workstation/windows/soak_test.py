@@ -7,7 +7,7 @@ def soak(seconds=360):
     f=Fixture()
     started=time.monotonic()
     try:
-        with App(ROOT/'qa/build/putty.exe','-ws','127.0.0.1',str(f.port),'fixture','0','3') as app:
+        with App(CORE,'-ws','127.0.0.1',str(f.port),'fixture','0','3') as app:
             def login():
                 dlg=app.window('PuTTYHostKeyDialog',22)
                 time.sleep(.2)

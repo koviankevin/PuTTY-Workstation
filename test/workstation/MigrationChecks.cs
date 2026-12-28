@@ -31,10 +31,10 @@ class MigrationChecks {
         const string site="<Site><Name>Lab</Name><User>fixture</User><Host>127.0.0.1</Host><Port>2222</Port><Launch>7</Launch><KeyMap>65=117;80=120</KeyMap><RemoteKeys>AGE</RemoteKeys></Site>";
         File.WriteAllText(list,"<ArrayOfSite>"+site+"</ArrayOfSite>");
         File.WriteAllText(Path.Combine(root,"workspace.xml"),"<ArrayOfWindowLayout><WindowLayout><Tabs>"+site+"</Tabs><Width>960</Width><Height>600</Height><Ratio>0.5</Ratio></WindowLayout></ArrayOfWindowLayout>");
-        var old=Assembly.Load(File.ReadAllBytes(paths[0]));
+        var old=DesktopImage.Read(paths[0]);
         Use(old,root);
         var backup=(byte[])Call("BackupBytes");
-        var latest=Assembly.Load(File.ReadAllBytes(paths[1]));
+        var latest=DesktopImage.Read(paths[1]);
         object db=Use(latest,root);
         var restored=Call("Recover",backup);
         var saved=((IList)Field(restored,"Windows"))[0];
@@ -49,6 +49,6 @@ class MigrationChecks {
         db.GetType().GetMethod("Replace",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(db,new[]{items});
         if(File.ReadAllText(list).Contains("<Launch>")||File.ReadAllText(list).Contains("65=117"))
             throw new Exception("Retired action persisted");
-        Console.WriteLine("PASS 1.8 DPAPI archive, site and workspace to 1.9, read-only load, retired keys removed on save");
+        Console.WriteLine("PASS legacy DPAPI archive, site and workspace to single executable, read-only load, retired keys removed on save");
     }
 }

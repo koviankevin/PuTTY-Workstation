@@ -1,4 +1,4 @@
-PuTTY Workstation 1.9.0 · Windows x64
+PuTTY Workstation 1.10.0 · Windows x64
 
 預設滿版終端機。右鍵點標題列可開工作台選單。
       站台進階設定可選 SSH 跳板、跟隨目錄與 Ctrl 懸停。Ctrl + Shift + 左鍵開完整預覽。
@@ -13,8 +13,10 @@ PuTTY Workstation 1.9.0 · Windows x64
       在 SFTP 開傳輸佇列可暫停與續傳。Shift 拖到另一視窗的 SFTP 可跨主機傳檔。
       自動重連與轉送復原需在站台設定啟用。重連會開啟一般 Shell。
 
-完整解壓縮後，開啟 PuTTY-Workstation.exe。請保留同一資料夾的 PuTTY-Core.exe。
-本程式是以 PuTTY 0.85 修改的非官方版本，兩個執行檔均未簽章。連線前請核對主機指紋。
+直接開啟 PuTTY-Workstation.exe。每條 SSH 連線都會另外啟動同一支程式。
+要開完整設定可執行 PuTTY-Workstation.exe --classic。
+從 1.9 或更早的版本升級，請手動下載。可攜模式請先備份，保留 portable.flag 和 Data。
+本程式是以 PuTTY 0.85 修改的非官方版本，執行檔未經 Authenticode 簽章。連線前請核對主機指紋。
 
 Ctrl + Shift + G    Git 工作台，支援 worktree、比較、快轉合併和清理。
 Ctrl + Shift + E    切換 SFTP。可在進階設定把這組按鍵和 Git 快捷鍵交給遠端。

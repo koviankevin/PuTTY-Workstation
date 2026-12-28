@@ -16,7 +16,7 @@ def check(exe):
     names=['QA'+nonce+'-'+w for w in ['Alpha','Zulu','Beta']]
     assert not before.intersection(names)
     try:
-        with App(exe) as a:
+        with App(exe,*(['--classic'] if exe.name=='PuTTY-Workstation.exe' else [])) as a:
             h=a.window('PuTTYConfigBox')
             wait(lambda:len(enum(h))>=28,what='fields created')
             time.sleep(.45)
@@ -55,7 +55,7 @@ def check(exe):
             put(search,'')
             assert all(n in rows() for n in names)
             click(button(h,'Cancel'));wait(a.done,5,'close')
-        with App(exe) as a:
+        with App(exe,*(['--classic'] if exe.name=='PuTTY-Workstation.exe' else [])) as a:
             h=a.window('PuTTYConfigBox');wait(lambda:len(enum(h))>=28);time.sleep(.45)
             host,port,name,search=[x for x in enum(h) if cls(x)=='Edit' and api(U,'GetDlgCtrlID',I,H)(x)!=31001]
             box=next(x for x in enum(h) if cls(x)=='ListBox' and api(U,'GetDlgCtrlID',I,H)(x)!=31002)
