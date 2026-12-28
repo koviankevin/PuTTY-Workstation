@@ -91,20 +91,29 @@ namespace Workstation {
     public void Refocus() {
         if(Owns(Active))PostMessage(Active.Handle,0x8013,IntPtr.Zero,IntPtr.Zero);
     }
-    public static Process Start(Site s) {
+    public static Process Start(Site s,bool edit=false,string create=null) {
         // Use the actual process image, even when the user renamed or moved
         // the download before launching it. Never search for a sibling core.
         using(var current=Process.GetCurrentProcess()){
             string path=current.MainModule.FileName;
-            var info=new ProcessStartInfo(path,s==null?"--ws-config":s.Arguments());
+            string args=s==null?"--ws-config":s.Linked?(edit?"--ws-config":"--ws-profile"):
+                edit||create!=null?(edit?"--ws-edit ":"--ws-save ")+s.Arguments().Substring(4):s.Arguments();
+            var info=new ProcessStartInfo(path,args);
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=true;
-            foreach(var name in new[]{"AGENT","KEY","SIZE","FONT","THEME","GAP","CUSTOM_F12","RETRY","FIND","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","MAP","HOVER","HIGHLIGHT","MARKS"})
+            foreach(var name in new[]{"PROFILE","ENDPOINT","PASTE_MAX","AGENT","KEY","SIZE","FONT","THEME","GAP","CUSTOM_F12","RETRY","FIND","PREVIEW","LEGACY_ARROWS","PASS_SPACE","PASS_STUDIO","SELECT","KEYS","MAP","HOVER","HIGHLIGHT","MARKS"})
                 info.EnvironmentVariables.Remove("PW_"+name);
             if(s!=null){
                 var env=info.EnvironmentVariables;
+                s.Check();
                 Workspace.PrepareRoute(s,env);
+                if(create!=null)env["PW_PROFILE"]=create;
+                if(s.Linked){
+                    env["PW_PROFILE"]=s.Profile;
+                    env["PW_ENDPOINT"]=s.Host+"|"+s.Port+"|"+s.User;
+                    env["PW_PASTE_MAX"]=s.Paste.ToString();
+                }
                 env["PW_AGENT"]=s.Agent?"1":"0";
                 if(s.Highlight){env["PW_HIGHLIGHT"]="1";env["PW_MARKS"]=s.HighlightWords;}
                 if(s.KeyFile!=""){
@@ -129,6 +138,8 @@ namespace Workstation {
  }
  internal class Session {
     public Site Target;
+    internal Session Replaces;
+    internal bool Replaced;
     internal readonly PaneState Pane=new PaneState();
     public readonly FileState Files=new FileState();
     public readonly System.Collections.Generic.List<Tunnel> Tunnels=new System.Collections.Generic.List<Tunnel>();

@@ -17,12 +17,12 @@ static unsigned ws_pref(const char *name, unsigned fallback, unsigned limit)
 /* The tab host passes only scalar fields. Never reparse one as a PuTTY
  * option or a shell command, or import proxy / command defaults. */
 bool workstation_tab;
-static void configure_tab(Conf *conf)
+static void configure_tab(Conf *conf, const char *operation)
 {
     CmdlineArgList *a = cmdline_arg_list_from_GetCommandLineW();
     size_t n = 0;
     while (a->args[n]) n++;
-    if (n != 6 || strcmp(cmdline_arg_to_str(a->args[0]), "-ws"))
+    if (n != 6 || strcmp(cmdline_arg_to_str(a->args[0]), operation))
         cmdline_error("Invalid workspace request");
     const char *host = cmdline_arg_to_str(a->args[1]);
     const char *port = cmdline_arg_to_str(a->args[2]);
@@ -98,9 +98,49 @@ static void configure_tab(Conf *conf)
                 conf_set_int_int(conf, CONF_colours, i*3+j,
                                  (palettes[theme][i] >> (16-8*j)) & 255);
     cmdline_arg_list_free(a);
+    if (strcmp(operation, "-ws"))
+        return;
     prepare_session(conf);
     if (!ws_route(conf, 1))
         cmdline_error("Invalid SSH jump route");
+    workstation_tab = true;
+}
+
+/* The opaque ID is the same escaped name used by Windows storage.
+ * A deleted session must not silently become Default Settings. */
+static char *load_tab_profile(Conf *conf, const char *id)
+{
+    for (const char *p = id; *p; p++) {
+        if (*p == '%') {
+            if (strspn(p+1, "0123456789ABCDEF") < 2)
+                cleanup_exit(1);
+            p += 2;
+        }
+    }
+    strbuf *name = strbuf_new(), *roundtrip = strbuf_new();
+    unescape_registry_key(id, name);
+    escape_registry_key(name->s, roundtrip);
+    if (!name->len || _stricmp(name->s, "Default Settings") == 0 ||
+        strcmp(roundtrip->s, id))
+        cleanup_exit(1);
+    strbuf_free(roundtrip);
+    if (!conf)
+        return strbuf_to_str(name);
+    settings_r *key = open_settings_r(name->s);
+    if (!key)
+        cleanup_exit(1);
+    load_open_settings(key, conf);
+    close_settings_r(key);
+    if (conf_get_int(conf, CONF_protocol) != PROT_SSH || !conf_launchable(conf))
+        cleanup_exit(1);
+    return strbuf_to_str(name);
+}
+
+static void embed_tab(Conf *conf)
+{
+    prepare_session(conf);
+    conf_set_bool(conf, CONF_no_remote_resize, true);
+    conf_set_bool(conf, CONF_sunken_edge, false);
     workstation_tab = true;
 }
 #endif
@@ -133,9 +173,10 @@ void gui_term_process_cmdline(Conf *conf, char *cmdline)
     conf_set_int(conf, CONF_logtype, LGTYP_NONE);
 
 #ifdef PUTTY_WORKSTATION
-    if (!strcmp(cmdline, "--ws-config")) {
-        /* The workbench owns this exact process. Only display metadata
-         * crosses the pipe. Leave credentials and the full Conf here. */
+    bool save = !strncmp(cmdline, "--ws-save ", 10);
+    bool edit = !strncmp(cmdline, "--ws-edit ", 10);
+    bool replay = !strcmp(cmdline, "--ws-profile");
+    if (save || edit || replay || !strcmp(cmdline, "--ws-config")) {
         HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
         HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
         if (GetFileType(input) != FILE_TYPE_PIPE ||
@@ -143,23 +184,78 @@ void gui_term_process_cmdline(Conf *conf, char *cmdline)
             cleanup_exit(1);
         SetHandleInformation(input, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0);
-        do_defaults(NULL, conf);
-        if (!do_config(conf))
+
+        char id[256], *initial = NULL;
+        DWORD n = GetEnvironmentVariableA("PW_PROFILE", id, sizeof(id));
+        if (n >= sizeof(id) || ((replay || save) && !n))
+            cleanup_exit(1);
+        if (save) {
+            configure_tab(conf, "--ws-save");
+            char *name = load_tab_profile(NULL, id);
+            settings_w *key = create_new_session_settings(name);
+            sfree(name);
+            if (!key)
+                cleanup_exit(1);
+            save_open_settings(key, conf);
+            close_settings_w(key);
             cleanup_exit(0);
-        prepare_session(conf);
-        conf_set_bool(conf, CONF_no_remote_resize, true);
-        conf_set_bool(conf, CONF_sunken_edge, false);
-        workstation_tab = true;
+        }
+        if (n)
+            initial = load_tab_profile(conf, id);
+        else if (edit)
+            configure_tab(conf, "--ws-edit");
+        else
+            do_defaults(NULL, conf);
+
+        if (replay) {
+            sfree(initial);
+            embed_tab(conf);
+            /* Recheck the displayed destination in this process before
+             * starting a backend, including user@host normalization. */
+            char expected[400];
+            n = GetEnvironmentVariableA("PW_ENDPOINT", expected, sizeof(expected));
+            char *actual = dupprintf("%s|%d|%s", conf_get_str(conf, CONF_host),
+                                     conf_get_int(conf, CONF_port),
+                                     conf_get_str_ambi(conf, CONF_username, NULL));
+            if (!n || n >= sizeof(expected) || strcmp(expected, actual))
+                cleanup_exit(1);
+            sfree(actual);
+            int paste = conf_get_int(conf, CONF_workstation_paste);
+            conf_set_int(conf, CONF_workstation_paste,
+                         paste < 0 || paste > 2 ? 1 :
+                         min((unsigned)paste, ws_pref("PW_PASTE_MAX", 1, 2)));
+            return;
+        }
+
+        config_track_session(initial ? initial : "", conf);
+        sfree(initial);
+        bool launch = do_config(conf);
+        char *session = config_finish_session(conf);
+        if (!launch)
+            cleanup_exit(0);
+        embed_tab(conf);
         int proto = conf_get_int(conf, CONF_protocol);
         const char *host = conf_get_str(conf, proto == PROT_SERIAL ?
                                         CONF_serline : CONF_host);
         const char *at = strrchr(host, '@');
         if (at) host = at + 1;
-        unsigned char data[264] = {'P','W','C',1};
+        /* Display data and a reference only. Never export Conf to WPF. */
+        unsigned char data[617] = {'P','W','C',2};
         data[4] = proto == PROT_SSH;
         data[5] = conf_get_int(conf, CONF_workstation_paste);
         PUT_32BIT_MSB_FIRST(data + 6, conf_get_int(conf, CONF_port));
-        memcpy(data + 10, host, min(strlen(host), sizeof(data) - 11));
+        memcpy(data + 10, host, min(strlen(host), 253));
+        if (session && *session && proto == PROT_SSH) {
+            strbuf *escaped = strbuf_new();
+            escape_registry_key(session, escaped);
+            const char *username = conf_get_str_ambi(conf, CONF_username, NULL);
+            if (escaped->len < sizeof(id) && strlen(username) <= 96) {
+                memcpy(data + 264, escaped->s, escaped->len);
+                memcpy(data + 520, username, strlen(username));
+            }
+            strbuf_free(escaped);
+        }
+        sfree(session);
         DWORD sent;
         if (!WriteFile(output, data, sizeof(data), &sent, NULL) ||
             sent != sizeof(data))
@@ -167,7 +263,7 @@ void gui_term_process_cmdline(Conf *conf, char *cmdline)
         return;
     }
     if (!strncmp(cmdline, "-ws ", 4)) {
-        configure_tab(conf);
+        configure_tab(conf, "-ws");
         return;
     }
 #endif

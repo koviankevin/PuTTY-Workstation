@@ -1,12 +1,13 @@
 param(
 [Parameter(Mandatory)][string]$Output,
+[Parameter(Mandatory)][string]$Viewer,
 [switch]$TestBuild
 )
 $ErrorActionPreference='Stop'
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $dest=[System.IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)).FullName
 $exe=Join-Path $dest 'Workstation.UI.dll'
-$options=@('/nologo','/target:library','/platform:x64','/optimize+','/codepage:65001',"/out:$exe","/resource:$PSScriptRoot\Workspace.xaml,Workspace.xaml", "/win32icon:$PSScriptRoot\..\putty.ico")
+$options=@('/nologo','/target:library','/platform:x64','/optimize+','/codepage:65001',"/out:$exe","/resource:$PSScriptRoot\Workspace.xaml,Workspace.xaml","/resource:$Viewer,Netron.zip", "/win32icon:$PSScriptRoot\..\putty.ico")
 foreach($ref in 'WindowsBase','PresentationCore','PresentationFramework'){
     $options+="/reference:$framework\WPF\$ref.dll"
 }
@@ -30,5 +31,5 @@ if($TestBuild){
     $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\FeatureChecks.cs')
     $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\PaneChecks.cs')
 }
-& "$framework\csc.exe" @options "$PSScriptRoot\Configured.cs" "$PSScriptRoot\Pane.cs" "$PSScriptRoot\Connections.cs" "$PSScriptRoot\Switcher.cs" "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs" "$PSScriptRoot\Layout.cs" "$PSScriptRoot\Files.cs" "$PSScriptRoot\FileDrag.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Folders.cs" "$PSScriptRoot\Security.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\SessionTools.cs" "$PSScriptRoot\QuickPeek.cs" "$PSScriptRoot\PdfPreview.cs" "$PSScriptRoot\PreviewData.cs" "$PSScriptRoot\PreviewFormats.cs" "$PSScriptRoot\TextPreview.cs" "$PSScriptRoot\Changes.cs" "$PSScriptRoot\Jump.cs" "$PSScriptRoot\Overview.cs" "$PSScriptRoot\Inbox.cs" "$PSScriptRoot\Smart.cs" "$PSScriptRoot\Studio.cs" "$PSScriptRoot\Review.cs" "$PSScriptRoot\RemoteEdit.cs" "$PSScriptRoot\Projects.cs" "$PSScriptRoot\Diagnostics.cs" "$PSScriptRoot\Continuity.cs" "$PSScriptRoot\Discovery.cs" "$PSScriptRoot\Queue.cs" "$PSScriptRoot\Sync.cs" "$PSScriptRoot\Routing.cs" "$PSScriptRoot\Integration.cs" "$PSScriptRoot\Formats.cs" "$PSScriptRoot\Distribution.cs"
+& "$framework\csc.exe" @options "$PSScriptRoot\Netron.cs" "$PSScriptRoot\Profiles.cs" "$PSScriptRoot\Configured.cs" "$PSScriptRoot\Pane.cs" "$PSScriptRoot\Connections.cs" "$PSScriptRoot\Switcher.cs" "$PSScriptRoot\Terminal.cs" "$PSScriptRoot\Sites.cs" "$PSScriptRoot\Workspace.cs" "$PSScriptRoot\Layout.cs" "$PSScriptRoot\Files.cs" "$PSScriptRoot\FileDrag.cs" "$PSScriptRoot\Controls.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Folders.cs" "$PSScriptRoot\Security.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\SessionTools.cs" "$PSScriptRoot\QuickPeek.cs" "$PSScriptRoot\PdfPreview.cs" "$PSScriptRoot\PreviewData.cs" "$PSScriptRoot\PreviewFormats.cs" "$PSScriptRoot\TextPreview.cs" "$PSScriptRoot\Changes.cs" "$PSScriptRoot\Jump.cs" "$PSScriptRoot\Overview.cs" "$PSScriptRoot\Inbox.cs" "$PSScriptRoot\Smart.cs" "$PSScriptRoot\Studio.cs" "$PSScriptRoot\Review.cs" "$PSScriptRoot\RemoteEdit.cs" "$PSScriptRoot\Projects.cs" "$PSScriptRoot\Diagnostics.cs" "$PSScriptRoot\Continuity.cs" "$PSScriptRoot\Discovery.cs" "$PSScriptRoot\Queue.cs" "$PSScriptRoot\Sync.cs" "$PSScriptRoot\Routing.cs" "$PSScriptRoot\Integration.cs" "$PSScriptRoot\Formats.cs" "$PSScriptRoot\Distribution.cs"
 if($LASTEXITCODE -ne 0){throw 'Workspace compilation failed'}

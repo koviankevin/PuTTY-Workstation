@@ -2,6 +2,11 @@
 # native sources. The desktop DLL is a build intermediate only.
 set(ws_ui_dir "${CMAKE_CURRENT_SOURCE_DIR}/workspace")
 file(GLOB ws_cs CONFIGURE_DEPENDS "${ws_ui_dir}/*.cs")
+set(ws_netron "${CMAKE_BINARY_DIR}/Netron.zip")
+add_custom_command(OUTPUT "${ws_netron}"
+  COMMAND pwsh.exe -NoProfile -NonInteractive -File "${ws_ui_dir}/Netron.ps1" -Output "${ws_netron}"
+  DEPENDS "${ws_ui_dir}/Netron.ps1" "${ws_ui_dir}/Netron-LICENSE.txt"
+  VERBATIM)
 function(workstation_target target folder test images)
   set(out "${CMAKE_BINARY_DIR}/${folder}")
   set(ui "${out}/obj/Workstation.UI.dll")
@@ -21,8 +26,8 @@ function(workstation_target target folder test images)
   endif()
   add_custom_command(OUTPUT "${ui}"
     COMMAND pwsh.exe -NoProfile -NonInteractive -File "${ws_ui_dir}/Build.ps1"
-            -Output "${out}/obj" ${options}
-    DEPENDS ${ws_cs} ${checks} "${ws_ui_dir}/Workspace.xaml" "${ws_ui_dir}/Build.ps1"
+            -Output "${out}/obj" -Viewer "${ws_netron}" ${options}
+    DEPENDS ${ws_cs} ${checks} "${ws_netron}" "${ws_ui_dir}/Workspace.xaml" "${ws_ui_dir}/Build.ps1"
     VERBATIM)
   add_custom_command(OUTPUT "${bridge}"
     COMMAND "${CMAKE_C_COMPILER}" /nologo /c /clr /MD /O2 /Fo${bridge}

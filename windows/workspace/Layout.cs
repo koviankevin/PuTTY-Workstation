@@ -94,8 +94,11 @@ namespace Workstation {
             var other=tabs.FirstOrDefault(x=>x!=active);
             if(other==null){
                 if(active.Target.NativeConfig){OpenConfigured(vertical);return;}
-                if(!Ask("再連線一次到 "+active.Target.Endpoint+" 並分割畫面？"))return;
-                try{other=new Session(active.Target);tabs.Add(other);}
+                try{
+                    var site=Relaunch(active.Target);
+                    if(!Ask("再連線一次到 "+Destination(site)+" 並分割畫面？"+(site.Linked?NativeNotice:"")))return;
+                    other=new Session(site);tabs.Add(other);
+                }
                 catch(Exception e){Warn(e.Message);return;}
             }
             side.Active=other;
@@ -295,7 +298,7 @@ namespace Workstation {
         try {
             var list=windows.Where(x=>!x.closing&&x.tabs.Count!=0).Select(x=>x.Current()).Where(x=>x.Tabs.Count!=0).ToList();
             if(list.Count==0&&windows.Any(x=>x.tabs.Any(t=>t.Target.NativeConfig))){
-                if(!auto)Warn("完整 PuTTY 連線請在原設定視窗保存，工作區不會以簡化設定重連。");
+                if(!auto)Warn("請先在完整 PuTTY 設定中儲存具名 SSH 站台。未儲存的臨時設定無法還原。");
                 return;
             }
             Validate(list);Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -316,7 +319,9 @@ namespace Workstation {
     void Restore(){
         try{
             var items=Saved();
-            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(s=>(s.Production?"正式機   ":"• ")+s.Endpoint));
+            ResolveLayouts(items,false);
+            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(Destination));
+            if(items.SelectMany(x=>x.Tabs).Any(x=>x.Linked))targets+=NativeNotice;
             if(!Ask("還原 "+items.Count+" 個視窗並重新登入下列 SSH 連線？\n自動貼圖將改為首次確認。\n\n"+targets))return;
             ApplyLayouts(items);
         }catch(Exception e){Warn("無法完整還原工作區。\n"+e.Message);}

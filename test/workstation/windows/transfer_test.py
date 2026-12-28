@@ -11,7 +11,7 @@ class Fixture(p.ServerInterface):
         self.mode=mode
         self.pane_queries=0;self.pane_answers=[];self.tree_roots=[];self.preview_answers=[]
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
-        self.ready=threading.Event()
+        self.ready=threading.Event();self.greeting=threading.Event()
         self.sock=socket.socket() if listener is None else listener.dup()
         if listener is None:
             self.sock.bind(('127.0.0.1',0))
@@ -34,6 +34,7 @@ class Fixture(p.ServerInterface):
             shell.send(b'\x1b[1;36mPuTTY Workstation\x1b[0m  /  SSH local test\r\n'
                        b'Connected to 127.0.0.1:'+str(self.port).encode()+b'\r\n'
                        b'\x1b[32mfixture\x1b[0m  ~  $ ')
+            self.greeting.set()
             if getattr(self,'pick',False):
                 shell.sendall(b'\x1b[5;1Hpreview.png   notes.txt\r\nhttp://localhost:8080/log\r\n')
             while t.is_active():

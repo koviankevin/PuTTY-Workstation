@@ -25,7 +25,7 @@ namespace Workstation {
         "D移至新視窗","W關閉分頁","1常用指令 1","2常用指令 2","3常用指令 3",
         "4常用指令 4","5常用指令 5","6常用指令 6"};
     void KeyGuide(Window parent,Site source,bool save){
-        var saved=db.All.FirstOrDefault(x=>x.Name==source.Name&&x.Endpoint==source.Endpoint);
+        var saved=StoredSite(source);
         var site=save&&saved!=null?saved:source;
         var d=Sheet("快捷鍵一覽",746,652);d.Owner=parent;var root=Body(d);var foot=Footer(root);
         var page=Page("快捷鍵",save&&saved==null?"檢視目前設定。請從站台進階設定調整。":

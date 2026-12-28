@@ -185,8 +185,11 @@ namespace Workstation {
         open.Click+=async delegate{
             var item=selected();if(item==null)return;
             bool forward=rules||ports.IsChecked==true;
+            try{if(!rules)ResolveLayouts(item.Windows,true);}
+            catch(Exception ex){note.Text=ex.Message;return;}
+            string profiles=!rules&&item.Windows.SelectMany(x=>x.Tabs).Any(x=>x.Linked)?NativeNotice:"";
             if(!Confirm(d,d.Title,(rules?"套用至 "+only.Target.Endpoint+"？":"重新登入右側列出的 "+item.Plans.Count+" 個 SSH 分頁？自動貼圖改為首次詢問。")+
-                (forward?"\n將啟動清單中的轉送。遠端監聽可能因伺服器設定而對外開放。":"\n不啟動轉送。")))return;
+                (forward?"\n將啟動清單中的轉送。遠端監聽可能因伺服器設定而對外開放。":"\n不啟動工作台轉送。")+profiles))return;
             try{
                 if(rules){
                     root.IsEnabled=false;await RestoreRules(only,epoch,item.Plans[0]);note.Text="已套用，請至轉送面板管理。";

@@ -81,6 +81,7 @@ namespace Workstation {
         var views=GroupMenu(menu,"分頁與視窗");
         Menu(views,"所有分頁"+hint(1),ChooseTab);
         Menu(views,"複製連線到新分頁",()=>DuplicateTab(t));
+        if(!t.Target.NativeConfig)Menu(views,"重新連線…",()=>Reconnect(t));
         if(recentClosed.Count>0)Menu(views,"重開剛關閉的分頁…",Reopen);
         Menu(views,(RailOpen?"收起管理介面":"顯示分頁和連線欄")+hint('B'),ToggleRail);
         Menu(views,Split&&!stacked?"取消左右分割":"左右分割",()=>Divide(false));
@@ -111,14 +112,15 @@ namespace Workstation {
         Menu(prefs,"縮小文字",()=>Terminal.Control(t,3,-1));
         Menu(prefs,"還原字級",()=>Terminal.Control(t,3,0));
         prefs.Items.Add(new Separator());
-        Menu(prefs,"編輯此站台設定…",()=>EditCurrent(t));
+        if(t.Target.Linked)Menu(prefs,"完整 PuTTY 設定…",()=>OpenProfile(t.Target));
+        Menu(prefs,t.Target.Linked?"工作台偏好…":"編輯此站台設定…",()=>EditCurrent(t));
         Menu(prefs,"工作台設定…",Preferences);
         Menu(prefs,"鎖定工作台",()=>LockAll(this));
         ShowPopup(menu,t);
     }
     void EditCurrent(Session t){
         if(t.Target.NativeConfig){OpenConfigured();return;}
-        var site=db.All.FirstOrDefault(s=>s.Name==t.Target.Name&&s.Endpoint==t.Target.Endpoint);
+        var site=StoredSite(t.Target);
         if(site!=null)Edit(site);else{Edit(t.Target.Copy());editing=null;EditorMode();}
         if(active==null)Advanced();
     }

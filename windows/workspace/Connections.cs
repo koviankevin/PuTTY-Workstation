@@ -52,26 +52,6 @@ namespace Workstation {
             s.KeyFile=key.Replace('/','\\');
         try{s.Check();return s;}catch(ArgumentException){return null;}
     }
-    static List<Site> RegistrySites(RegistryKey root,ref int skipped){
-        if(root==null)return new List<Site>();
-        var list=new List<Site>();
-        foreach(string raw in root.GetSubKeyNames().Take(2048)){
-            using(var key=root.OpenSubKey(raw)){
-                if(key==null)continue;
-                Func<string,string,string> read=(name,fallback)=>Convert.ToString(key.GetValue(name,fallback,RegistryValueOptions.DoNotExpandEnvironmentNames));
-                string title=Uri.UnescapeDataString(raw);
-                if(title=="Default Settings")continue;
-                var site=read("Protocol","ssh")=="ssh"&&read("ProxyMethod","0")=="0"&&
-                    read("ProxyType","0")=="0"?
-                    Imported(title,read("HostName",""),read("UserName",""),read("PortNumber","22"),
-                             read("PublicKeyFile",""),"PuTTY"):null;
-                if(site==null){skipped++;continue;}
-                site.Agent=read("TryAgent","1")=="1";
-                list.Add(site);
-            }
-        }
-        return list;
-    }
     sealed class SshBlock {
         internal string[] Hosts;
         internal Dictionary<string,string> Data=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -124,7 +104,7 @@ namespace Workstation {
     static List<Site> NewSites(IEnumerable<Site> choices,List<Site> existing,ref int skipped){
         var names=new HashSet<string>(existing.Select(x=>x.Name),StringComparer.OrdinalIgnoreCase);
         var result=new List<Site>();
-        foreach(var site in choices)if(names.Add(site.Name))result.Add(site);else skipped++;
+        foreach(var site in choices)if((!site.Linked||!existing.Any(x=>SameId.Equals(x.Profile,site.Profile)))&&names.Add(site.Name))result.Add(site);else skipped++;
         // Resolve jumps exclusively against this import. A name collision
         // must not silently send traffic through a different local site.
         foreach(var site in result.ToArray()){
@@ -136,10 +116,10 @@ namespace Workstation {
     void ImportSites(){
         var d=Sheet("匯入 SSH 站台",715,540);
         var root=Body(d);var foot=Footer(root);
-        var page=Page("匯入 SSH 站台","僅加入勾選的新站台。同名略過。保留帳號、主機、埠與相容的本機 PPK 路徑。請另行確認登入方式、跳板和正式機標記。");
+        var page=Page("匯入 SSH 站台","PuTTY 站台已直接顯示在清單。加入後可保留工作台偏好，連線設定仍由原生站台管理。OpenSSH 使用本機副本。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var actions=new StackPanel{Orientation=Orientation.Horizontal};page.Children.Add(actions);
-        var status=Info("不匯入密碼、信任紀錄、啟動指令及轉送規則。");
+        var status=Info("PuTTY 連線會套用原生代理、啟動指令及轉送。請只選擇信任的站台。");
         page.Children.Add(status);
         var lines=new StackPanel();root.Children.Add(Scroll(lines));
         var items=new Dictionary<Site,CheckBox>();
@@ -160,13 +140,13 @@ namespace Workstation {
                 items.Clear();lines.Children.Clear();
                 foreach(var s in add){
                     var box=Flag(lines,s.Name+"    ·    "+s.Endpoint+(s.Via==""?"":"    經 "+s.Via)+(s.KeyFile==""?"":"    PPK"),false);
-                    box.ToolTip=s.Endpoint+"\n"+(s.KeyFile!=""?s.KeyFile:"未指定本機 PPK")+(s.Agent?"    ·    Pageant":"");
+                    box.ToolTip=s.Linked?"沿用完整 PuTTY 設定":s.Endpoint+"\n"+(s.KeyFile!=""?s.KeyFile:"未指定本機 PPK")+(s.Agent?"    ·    Pageant":"");
                     items.Add(s,box);
                 }
                 status.Text="可加入 "+items.Count+" 個    ·    略過 "+skipped+" 個。請同時勾選所需的跳板。";
             }catch(Exception e){items.Clear();lines.Children.Clear();status.Text=e.Message;}
         };
-        actions.Children.Add(Link("從傳統 PuTTY",()=>preview(false)));
+        actions.Children.Add(Link("連結 PuTTY",()=>preview(false)));
         actions.Children.Add(Link("從 OpenSSH 檔案…",()=>preview(true)));
         actions.Children.Add(Link("全選",()=>{foreach(var box in items.Values)box.IsChecked=true;}));
         foot.Children.Add(Link("取消",d.Close));

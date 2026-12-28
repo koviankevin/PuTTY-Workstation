@@ -2263,6 +2263,8 @@ void pinger_free(Pinger *);
 
 #include "misc.h"
 bool conf_launchable(Conf *conf);
+void config_track_session(const char *name, Conf *conf);
+char *config_finish_session(Conf *conf);
 char const *conf_dest(Conf *conf);
 
 /*

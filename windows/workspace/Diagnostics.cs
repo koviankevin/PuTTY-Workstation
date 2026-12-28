@@ -111,7 +111,8 @@ namespace Workstation {
         sample.MouseDown+=delegate(object sender,MouseButtonEventArgs e){sample.Focus();caption.Text="測試區    "+e.ChangedButton+"    "+Keyboard.Modifiers;e.Handled=true;};
         sample.MouseWheel+=delegate(object sender,MouseWheelEventArgs e){caption.Text=e.Delta>0?"滾輪向上":"滾輪向下";e.Handled=true;};
         foot.Children.Add(PeekAction("儲存相容性設定",delegate{
-            var site=db.All.FirstOrDefault(x=>x.Name==t.Target.Name&&x.Endpoint==t.Target.Endpoint);
+            if(t.Target.Linked){info.Text="請在完整 PuTTY 設定的 Terminal → Keyboard 調整方向鍵。";return;}
+            var site=StoredSite(t.Target);
             if(site==null){info.Text="請先儲存此站台。";return;}
             if(!Confirm(d,"儲存相容性設定","更新 "+Tag(site)+" 的方向鍵、Ctrl+F 和工作台快捷鍵偏好？"))return;
             try{

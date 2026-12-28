@@ -31,6 +31,9 @@
  * Any returned error message must be freed after use.
  */
 settings_w *open_settings_w(const char *sessionname, char **errmsg);
+#ifdef _WIN32
+settings_w *create_new_session_settings(const char *sessionname);
+#endif
 void write_setting_s(settings_w *handle, const char *key, const char *value);
 void write_setting_i(settings_w *handle, const char *key, int value);
 void write_setting_filename(settings_w *handle,

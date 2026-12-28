@@ -442,6 +442,105 @@ namespace Workstation {
         var samplePath=LocalIO(Path.Combine(deep,"text.txt"));File.WriteAllText(samplePath,"ok");
         Check(samplePath.Length>260&&File.ReadAllText(samplePath)=="ok","long local file path");
     }
+    static int ProfileChecks(Workspace a,string[] args){
+        string id=File.ReadAllText("profile-id");
+        foreach(var bad in new[]{"Default%20Settings","..\\escape","bad%0Aname","%ZZ","%00","%41","a\\b","%2E%2E\\other"}){
+            bool rejected=false;
+            try{ProfileName(bad);}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"reject non-canonical or unsafe profile ID");
+        }
+        a.Edit(null);
+        a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";a.Field("Port").Text=args[2];
+        shareNewProfiles=true;
+        a.Field("Alias").Text=ProfileName(id)+"-new";a.SaveSite();
+        var created=db.All.Single();
+        Check(created.Profile==id+"-new"&&created.Endpoint=="fixture@127.0.0.1:"+args[2]&&
+              !created.LegacyArrows,"ordinary save creates native PuTTY profile");
+        db.Update(created,null);
+        var collision=new Site{Name=created.Name,Host="127.0.0.2",Port=22,User="different"};
+        bool blocked=false;try{CreateProfile(collision);}catch(IOException){blocked=true;}
+        Check(blocked&&NativeSite(created).Endpoint==created.Endpoint,"same name cannot overwrite native session");
+        a.Edit(null);
+        a.Field("Host").Text="127.0.0.1";a.Field("User").Text="fixture";a.Field("Port").Text=args[2];
+        a.OpenConfigured();
+        Check(a.configuring!=null,"workstation prefills native editor");
+        File.WriteAllText("config",a.configuring.Id.ToString());
+        Until(()=>a.active!=null&&a.active.Docked&&File.Exists("ready0"),"saved native tab connected");
+        var first=a.active;
+        Check(first.Target.Profile==id&&!first.Target.NativeConfig&&first.Target.User=="fixture"&&
+              first.Target.Name==ProfileName(id)&&!first.Target.LegacyArrows,"saved PuTTY SSH profile bound by escaped name");
+        var view=NativeSite(first.Target);
+        nativeSites.Add(view);
+        a.Edit(view);
+        Check(a.Field("Host").IsReadOnly&&a.Field("Port").IsReadOnly&&a.Field("User").IsReadOnly,"native connection values read-only");
+        DialogCheck(a,a.Advanced,"linked-preferences");
+        a.Field("Alias").Text="Workstation alias";a.draft.Favorite=true;
+        a.SaveSite();
+        Check(SiteList().Count()==1&&db.All.Single().Profile==id,"one row for native profile and workspace alias");
+        a.Select(first);a.Remember(false);
+        var saved=Saved();
+        Check(saved.Single().Tabs.Single().Profile==id,"workspace keeps native reference");
+        File.WriteAllText("change","ready");
+        Until(()=>File.Exists("changed"),"native settings changed after first login");
+        a.DuplicateTab(first);
+        var second=a.active;
+        Check(second!=first&&second.Target.Profile==id&&second.Target.LegacyArrows&&second.Target.Favorite&&
+              second.Target.Name=="Workstation alias"&&second.Target.Paste==1,"duplicate reads updated keyboard, preferences and paste cap");
+        File.WriteAllText("pid1",second.Engine.Id.ToString());
+        Until(()=>second.Docked&&File.Exists("ready1"),"duplicate logged in using saved proxy");
+        a.CloseEngine(first);Until(()=>a.tabs.Count==1,"old connection closed");
+        a.Reconnect(second);
+        Check(a.active!=second&&a.tabs.Count==2,"reconnect retains original until verified");
+        var pending=a.active;
+        Until(()=>pending.Docked&&Phase(pending)<7,"replacement still unauthenticated");
+        Until(()=>File.Exists("interrupt"),"replacement reached proxy");
+        pending.Engine.Kill();
+        Until(()=>a.tabs.Count==1&&a.active==second&&Phase(second)==7,"interrupted login preserves source");
+        File.WriteAllText("again","ready");
+        Until(()=>File.Exists("next"),"prepare fresh authentication");
+        a.Reconnect(second);var third=a.active;
+        Check(third!=second&&third.Target.Profile==id&&third.Engine.Id!=second.Engine.Id,"reconnect opens separate native session");
+        File.WriteAllText("pid2",third.Engine.Id.ToString());
+        Until(()=>third.Docked&&File.Exists("ready2")&&a.tabs.Count==1&&a.active==third,"successful reconnect replaces one tab");
+        a.CloseEngine(third);Until(()=>a.tabs.Count==0,"close before restore");
+        a.Restore();var last=a.active;
+        Check(last.Target.Profile==id&&last.Target.LegacyArrows&&last.Target.Paste==1,"restore reloads saved settings by reference");
+        File.WriteAllText("pid3",last.Engine.Id.ToString());
+        Until(()=>last.Docked&&File.Exists("ready3"),"restored connection reached fixture");
+        a.ToggleFiles(true);
+        Until(()=>last.Files.Loaded&&!last.Files.Busy,"SFTP on restored native connection");
+        Check(last.Files.Directory=="."&&last.Files.Entries.Any(x=>x.Name=="readme.txt"),"restored SFTP at home");
+        a.ToggleFiles(false);a.Remember(false);
+        Check(!TfliteHeader(new byte[]{8,0,0,0,84,70,76,51},8),"truncated model keeps hex preview");
+        var modelTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+        modelTimer.Tick+=delegate{
+            var dialog=a.w.OwnedWindows.Cast<Window>().FirstOrDefault(v=>v.IsVisible&&v.Title=="TFLite 模型預覽");
+            if(dialog==null)return;
+            modelTimer.Stop();
+            ChildrenOf<Button>(dialog).Single(x=>Convert.ToString(x.Content)=="用 Netron 預覽")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        modelTimer.Start();
+        var modelTask=a.OpenRemote(a.w,last,last.Epoch,"./reports/demo.tflite");
+        Until(()=>modelTask.IsCompleted,"TFLite preview closed after opening viewer");
+        modelTask.GetAwaiter().GetResult();
+        Check(!last.Files.Busy&&File.Exists("netron-url")&&last.Files.Directory==".","SFTP Netron launch leaves home and channel intact");
+        Until(()=>File.Exists("netron-ok"),"Netron rendered local model in Edge");
+        var xml=File.ReadAllText(db.LayoutPath);
+        Check(!xml.Contains("QA_PRIVATE_MARKER")&&!xml.Contains("<KeyFile")&&!xml.Contains("<LegacyArrows")&&
+              !xml.Contains("<Agent>"),"no proxy secret or native settings copy in workspace");
+        a.OpenProfile(last.Target);
+        File.WriteAllText("edit",a.configuring.Id.ToString());
+        Until(()=>a.configuring==null,"dismiss saved profile editor");
+        Check(a.tabs.Count==1,"cancel editor keeps live connection");
+        File.WriteAllText("remove","ready");
+        Until(()=>File.Exists("removed"),"test profile deleted externally");
+        bool missing=false;try{ResolveLayouts(Saved(),false);}catch(IOException){missing=true;}
+        Check(missing&&a.tabs.Count==1&&Phase(last)==7,"no fallback for missing profile, running connection unaffected");
+        a.CloseEngine(last);Until(()=>a.tabs.Count==0,"close restored session");
+        File.AppendAllText("results.txt","DONE\r\n");
+        return 0;
+    }
     static int RunChecks(Application app) {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){File.WriteAllText("error.txt",e.ExceptionObject.ToString());};
@@ -453,6 +552,7 @@ namespace Workstation {
         File.WriteAllText("results.txt","Windows native UI test\r\n");
         Workspace a=OpenWindow();
         try {
+            if(args.Length==3&&args[1]=="113")return ProfileChecks(a,args);
             Check(!Chords("65=117;80=120").ContainsKey('A')&&Chords("65=117;80=120")['P']==120,"old AI key ignored, other shortcuts retained");
             for(int mode=0;mode<=7;mode++){
                 var xml="<Site><Name>demo</Name><Host>localhost</Host><User>fixture</User><Launch>"+mode+"</Launch></Site>";
@@ -658,10 +758,13 @@ namespace Workstation {
             a.CloseEngine(second);Until(()=>a.tabs.Count==1&&a.active==first,"close one without closing sibling");
             a.CloseEngine(first);Until(()=>a.tabs.Count==0&&a.active==null,"close last tab returns to editor");
             layout=Saved();
-            layout[0].Tabs[0].Port=Int32.Parse(args[3]);layout[0].Tabs[1].Port=Int32.Parse(args[4]);
-            layout[0].Tabs[0].Paste=2;
-            layout[0].Tabs[1].Retry=!pictures;
-            if(pictures){layout[0].Tabs[0].ImageDir="/images";layout[0].Tabs[0].Preview=true;layout[0].Tabs[0].Expire=1;}
+            var updated1=StoredSite(layout[0].Tabs[0]);var updated2=StoredSite(layout[0].Tabs[1]);
+            updated1.Port=Int32.Parse(args[3]);updated2.Port=Int32.Parse(args[4]);
+            updated1.Paste=2;updated2.Retry=!pictures;
+            if(pictures){updated1.ImageDir="/images";updated1.Preview=true;updated1.Expire=1;}
+            ResolveLayouts(layout,false);
+            Check(layout[0].Tabs[0].Port==updated1.Port&&layout[0].Tabs[1].Port==updated2.Port&&layout[0].Tabs[0].Paste==1,
+                  "local restore reads changed sites by stable identity with paste capped");
             var captured=ReadProjects().Single();
             a.ApplyLayouts(layout,new Queue<SessionPlan>(captured.Plans),false);
             Check(a.tabs[0].ProjectBranch=="feature/timing"&&a.tabs[0].Files.Directory=="/work/rtl"&&a.tabs[0].PendingPlan==null,
@@ -695,6 +798,7 @@ namespace Workstation {
             PaneChecks(a,copy,reopened);
             a.CloseEngine(copy);Until(()=>a.tabs.Count==1,"close duplicate");
             a.CloseEngine(reopened);Until(()=>a.tabs.Count==0,"close reopened");
+            a.Edit(null);
             a.Btn("Classic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(a.configuring!=null,"full configuration process started");
             int configPid=a.configuring.Id;

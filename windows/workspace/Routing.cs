@@ -21,6 +21,7 @@ namespace Workstation {
         while(!String.IsNullOrEmpty(target.Via)){
             var next=all.SingleOrDefault(x=>String.Equals(x.Name,target.Via,StringComparison.OrdinalIgnoreCase));
             if(next==null)throw new IOException("找不到跳板站台 "+target.Via+"，請先調整相依站台。");
+            if(next.Linked)throw new IOException("跳板請選擇本機站台。原生 PuTTY 站台請在完整設定中指定代理。");
             if(!seen.Add(next.Name)||result.Count==4)throw new IOException("跳板路徑循環或超過四層。");
             result.Add(next);target=next;
         }

@@ -17,6 +17,9 @@ def paint(enabled):
         try:
             with App(exe,'-ws','127.0.0.1',str(f.port),'fixture','0','0') as app:
                 hwnd=connect(app,f)
+                # The shell request can be acknowledged before the fixture
+                # writes its greeting. Clear only after it is in the stream.
+                assert f.greeting.wait(5)
                 channel=next(ch for ch in f.t._channels.values() if ch.active)
                 def capture(prefix=b''):
                     channel.sendall(prefix+b'\x1b[2J\x1b[H\x1b[?25lERROR\r\nWARNING\r\n127.0.0.1\r\n/src/build.c\r\nTODO\r\n\x1b[32mERROR\x1b[0m\r\nNORMAL')

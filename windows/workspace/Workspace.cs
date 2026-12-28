@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.12.1.0")]
+[assembly:AssemblyVersion("1.13.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -76,7 +76,7 @@ namespace Workstation {
         ActionOn("Rail",ToggleRail);
         ActionOn("Delete",DeleteSite);
         ActionOn("Save",SaveSite);
-        ActionOn("AsNew",delegate{editing=null;Field("Alias").Clear();if(draft.Paste==2)draft.Paste=1;Field("Alias").Focus();EditorMode();ShowSummary();RefreshSites();Note("請輸入新名稱，原站台會保留。",true);});
+        ActionOn("AsNew",delegate{editing=null;draft.SiteId="";Field("Alias").Clear();if(draft.Paste==2)draft.Paste=1;Field("Alias").Focus();EditorMode();ShowSummary();RefreshSites();Note("請輸入新名稱，原站台會保留。",true);});
         foreach(var field in new[]{"Host","Port","User"})Field(field).TextChanged+=delegate{
             if(quiet)return;
             if(draft.Paste==2){
@@ -110,7 +110,12 @@ namespace Workstation {
         };
         w.Closed+=delegate{CancelConfig();FinishSwitch(false);timer.Stop();windows.Remove(this);};
         w.Deactivated+=delegate{FinishSwitch(false);};
-        w.Activated+=delegate{if(!locked&&active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();};
+        w.Activated+=delegate{
+            if(!locked&&active!=null&&!Get<Border>("Browser").IsKeyboardFocusWithin)Slot(active).Refocus();
+            if(!locked&&!closing&&active==null&&configuring==null&&DateTime.UtcNow>nextProfileRefresh){
+                RefreshProfiles();RefreshSites();
+            }
+        };
         timer.Tick+=delegate{Tick();};
         timer.Start();
         Edit(null);
@@ -124,17 +129,32 @@ namespace Workstation {
         bool saved=editing!=null;
         Text("Heading").Text=saved?editing.Name:"新增連線";
         Btn("Save").Content=saved?"更新站台":"儲存站台";
-        Btn("Delete").Visibility=Btn("AsNew").Visibility=Vis(saved);
+        Btn("Delete").Visibility=Vis(saved);
+        Btn("Delete").Content=draft.Linked?"清除偏好":"刪除站台";
+        Btn("AsNew").Visibility=Vis(saved&&!draft.Linked);
+        foreach(string field in new[]{"Host","Port","User"}){
+            Field(field).IsReadOnly=draft.Linked;
+            if(draft.Linked)Field(field).ToolTip="請從「完整 PuTTY 設定」編輯並儲存。";
+            else Field(field).ToolTip=field=="Host"?"可直接輸入 user@host:2222 或 user@[IPv6]:2222，按 Enter 連線":null;
+        }
+        Btn("Save").ToolTip=!draft.Linked&&editing==null&&draft.Via==""&&!File.Exists(PortableFlag)?
+            "同時建立 PuTTY 原生站台，不會覆寫同名設定。":null;
+        if(draft.Linked){
+            Text("Heading").Text="PuTTY   ·   "+ProfileName(draft.Profile);
+            Btn("Save").Content="儲存工作台偏好";
+        }
     }
     void Edit(Site item) {
         if(!Select(null))return;
-        editing=item;
-        var s=item??new Site();draft=s.Copy();
+        editing=item!=null&&db.All.Contains(item)?item:null;
+        var s=item??new Site();string error="";
+        if(s.Linked)try{s=NativeSite(s);}catch(Exception ex){error=ex.Message;}
+        draft=s.Copy();
         quiet=true;
         Field("Alias").Text=s.Name??"";Field("Host").Text=s.Host??"";
         Field("Port").Text=s.Port.ToString();Field("User").Text=s.User??"";
         quiet=false;
-        EditorMode();ShowSummary();Note("");RefreshSites();
+        EditorMode();ShowSummary();Note(error);RefreshSites();
         Field("Host").Focus();
     }
     Site Read(){
@@ -149,15 +169,20 @@ namespace Workstation {
     void SaveSite() {
         try {
             Site value=Read();
+            if(value.Linked)value=NativeSite(value);
+            else if(shareNewProfiles&&editing==null&&value.Via==""&&!File.Exists(PortableFlag)){
+                value=CreateProfile(value);
+                RefreshProfiles();
+            }
             if(editing!=null && editing.Endpoint!=value.Endpoint && !Ask("將「"+editing.Name+"」由 "+editing.Endpoint+" 改為 "+value.Endpoint+"？"))return;
             db.Update(editing,value);
             Field("Search").Clear();Edit(value);
             foreach(var v in windows)v.RefreshSites();
-            Note("已儲存到這台電腦。已開啟的連線不受影響。",true);
+            Note(value.Linked?"已連結 PuTTY 站台。請從「完整 PuTTY 設定」修改連線。":"已儲存到這台電腦。已開啟的連線不受影響。",true);
         }catch(Exception e){Note(e.Message);}
     }
     void DeleteSite(){
-        if(editing==null||!Ask("刪除本機站台「"+editing.Name+"」？已開啟的連線會保留。"))return;
+        if(editing==null||!Ask(editing.Linked?"清除「"+editing.Name+"」的工作台偏好？PuTTY 原生站台會保留。":"刪除本機站台「"+editing.Name+"」？已開啟的連線會保留。"))return;
         try{db.Update(editing,null);Edit(null);foreach(var v in windows)v.RefreshSites();}
         catch(Exception e){Note(e.Message);}
     }
@@ -165,7 +190,7 @@ namespace Workstation {
     void RefreshSites(){
         var panel=Get<StackPanel>("Sites");panel.Children.Clear();
         var q=Field("Search").Text.Trim();
-        var list=db.All.Where(s=>(s.Name+" "+s.Endpoint+" "+s.Group).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
+        var list=SiteList().Where(s=>(s.Name+" "+s.Endpoint+" "+s.Group).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
             .OrderByDescending(s=>s.Favorite).ThenBy(s=>s.Group).ThenBy(s=>s.Name).ToList();
         Text("Count").Text=list.Count.ToString();
         if(list.Count==0) {
@@ -189,7 +214,7 @@ namespace Workstation {
             var line=new DockPanel();
             var glyph=Icon(s.Favorite?"\uE735":"\uE968",Accent(s),16);glyph.Margin=new Thickness(0,0,12,0);line.Children.Add(glyph);
             var labels=new StackPanel();labels.Children.Add(Label(Tag(s),s.Production?"#FF948A":"#DFEAF6",14));
-            var addr=Label(s.Endpoint,"#99AEC7",11.5);addr.Margin=new Thickness(0,3,0,0);labels.Children.Add(addr);line.Children.Add(labels);
+            var addr=Label((s.Linked?"PuTTY  ·  ":"")+s.Endpoint,"#99AEC7",11.5);addr.Margin=new Thickness(0,3,0,0);labels.Children.Add(addr);line.Children.Add(labels);
             item.PreviewMouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){SiteMenu(item,s);e.Handled=true;};
             item.Content=line;item.Click+=delegate{Edit(s);};row.Children.Add(item);
             var go=new Button{Style=(Style)w.FindResource("Glyph"),Content="\uE72A",ToolTip="連線到 "+s.Endpoint,HorizontalAlignment=HorizontalAlignment.Right};
@@ -197,10 +222,20 @@ namespace Workstation {
             panel.Children.Add(row);
         }
     }
-    void Open(Site s) {
-        if(closing||Blocked(active))return;
+    void Open(Site s,bool confirmed=false) {
+        if(locked||closing||Blocked(active))return;
+        if(s.Linked){
+            var fresh=NativeSite(s);
+            fresh.Paste=Math.Min(s.Paste,fresh.Paste);
+            if(!SameDestination(s,fresh)){
+                if(confirmed)throw new IOException("站台已變更，請重新確認。");
+                if(!Ask("PuTTY 站台已從 "+s.Endpoint+" 改為 "+fresh.Endpoint+"。繼續連線？"+NativeNotice))return;
+                fresh.Paste=Math.Min(1,fresh.Paste);
+            }
+            s=fresh;
+        }
         var hops=Route(s,db.All);
-        if((s.Production||hops.Any(x=>x.Production))&&!Ask("此連線會使用正式機，確認路徑後繼續？\n"+
+        if(!confirmed&&(s.Production||hops.Any(x=>x.Production))&&!Ask("此連線會使用正式機，確認路徑後繼續？\n"+
             String.Join(" → ",hops.Reverse().Concat(new[]{s}).Select(x=>x.Endpoint))))return;
         var t=new Session(s);tabs.Add(t);savedClosing=false;Select(t);
     }
@@ -268,6 +303,7 @@ namespace Workstation {
             Menu(menu,Split&&stacked?"取消分割":"上下分割",delegate{if(Select(t))Divide(true);});
             Menu(menu,"SFTP 檔案總管",delegate{if(Select(t))ToggleFiles(true);});
             Menu(menu,"複製連線到新分頁",()=>DuplicateTab(t));
+            if(!t.Target.NativeConfig)Menu(menu,"重新連線…",()=>Reconnect(t));
             if(tabs.IndexOf(t)>0)Menu(menu,"分頁向左移",delegate{Shift(t,-1);});
             if(tabs.IndexOf(t)+1<tabs.Count)Menu(menu,"分頁向右移",delegate{Shift(t,1);});
             Menu(menu,"移至新視窗    Ctrl+Shift+D",delegate{Detach(t);});
@@ -319,6 +355,7 @@ namespace Workstation {
         if(tabs.Count==0){if(closing)w.Close();return;}
         foreach(var t in tabs.ToArray()){
             bool exited=t.Engine.HasExited;
+            if(!exited&&!closing&&t.Replaces!=null&&t.Docked&&Phase(t)==7)CompleteReconnect(t);
             if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);ContextTick(t);PaneTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
             if(exited){
                 SaveClosed(t);Removed(t);t.Engine.Dispose();
@@ -421,7 +458,7 @@ namespace Workstation {
                 };
             }catch(System.Net.NetworkInformation.NetworkInformationException){}
             db=new Catalog(DataRoot());
-            db.Load();LoadOptions();var home=OpenWindow();
+            db.Load();RefreshProfiles();LoadOptions();var home=OpenWindow();
             if(options.Resume&&File.Exists(db.LayoutPath))
                 home.w.Dispatcher.BeginInvoke(new Action(delegate{
                     if(!locked&&!home.closing&&home.tabs.Count==0&&home.w.IsVisible)home.Restore();

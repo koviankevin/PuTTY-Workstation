@@ -32,6 +32,31 @@ struct settings_w {
     HKEY sesskey;
 };
 
+/* A new workbench site must never overwrite a user's saved session,
+ * including when a second process saves the same name concurrently. */
+settings_w *create_new_session_settings(const char *sessionname)
+{
+    strbuf *path = strbuf_new();
+    put_data(path, puttystr, strlen(puttystr));
+    put_byte(path, '\\');
+    escape_registry_key(sessionname, path);
+    HKEY key;
+    DWORD disposition;
+    LONG result = RegCreateKeyExA(HKEY_CURRENT_USER, path->s, 0, NULL,
+                                   REG_OPTION_NON_VOLATILE, KEY_READ | KEY_WRITE,
+                                   NULL, &key, &disposition);
+    strbuf_free(path);
+    if (result != ERROR_SUCCESS)
+        return NULL;
+    if (disposition != REG_CREATED_NEW_KEY) {
+        close_regkey(key);
+        return NULL;
+    }
+    settings_w *handle = snew(settings_w);
+    handle->sesskey = key;
+    return handle;
+}
+
 settings_w *open_settings_w(const char *sessionname, char **errmsg)
 {
     *errmsg = NULL;

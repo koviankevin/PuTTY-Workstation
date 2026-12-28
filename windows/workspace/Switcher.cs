@@ -26,7 +26,7 @@ namespace Workstation {
     void ConnectionInfo(Session t){
         var d=Sheet("連線診斷",590,378);
         var root=Body(d);var foot=Footer(root);
-        var page=Page("連線診斷",t.Target.Endpoint+"    ·    "+(t.Target.Via==""?"直接連線":"經由 "+t.Target.Via));
+        var page=Page("連線診斷",t.Target.Endpoint+"    ·    "+(t.Target.Linked?"PuTTY · "+ProfileName(t.Target.Profile):t.Target.Via==""?"直接連線":"經由 "+t.Target.Via));
         var stage=Label("","#65E1BF",18);page.Children.Add(stage);
         var note=Info("");page.Children.Add(note);
         page.Children.Add(Info("顯示 PuTTY 最近到達的階段，無法單憑此判定原因。不建立額外連線，也不儲存登入內容。"));
@@ -53,7 +53,7 @@ namespace Workstation {
     }
     readonly List<Site> recentClosed=new List<Site>();
     void SaveClosed(Session t){
-        if(closing||locked||t.Target.NativeConfig)return;
+        if(closing||locked||t.Target.NativeConfig||t.Replaced||t.Replaces!=null)return;
         var s=t.Target.Copy();
         s.Paste=Math.Min(1,s.Paste);
         s.RestorePorts=false;
@@ -63,9 +63,10 @@ namespace Workstation {
     void Reopen(){
         if(locked||closing||recentClosed.Count==0)return;
         var s=recentClosed[0];
-        if(!Ask("重新登入 "+s.Endpoint+"？\n僅建立新的 SSH 連線，不會重播指令或還原轉送。"))return;
         try{
-            var before=active;Open(s.Copy());
+            var site=Relaunch(s);
+            if(!Ask("重新登入 "+Destination(site)+"？\n不重播終端輸入或工作台轉送。"+(site.Linked?NativeNotice:"")))return;
+            var before=active;Open(site,true);
             if(active!=before)recentClosed.Remove(s);
         }catch(Exception ex){Warn(ex.Message);}
     }
@@ -73,11 +74,37 @@ namespace Workstation {
         if(locked||closing||!tabs.Contains(from))return;
         if(from.Target.NativeConfig){OpenConfigured();return;}
         try{
-            var s=from.Target.Copy();s.Paste=Math.Min(1,s.Paste);
+            var s=Relaunch(from.Target);
+            if(!SameDestination(from.Target,s)&&!Ask("站台已變更，改連 "+Destination(s)+"？"+(s.Linked?NativeNotice:"")))return;
             var before=active;Open(s);
-            if(active!=before&&active!=null&&from.Target.Follow&&FilePick.Absolute(from.Cwd))
+            if(active!=before&&active!=null&&SameDestination(from.Target,s)&&from.Target.Follow&&FilePick.Absolute(from.Cwd))
                 active.OfferDirectory=from.Cwd;
         }catch(Exception ex){Warn(ex.Message);}
+    }
+    void Reconnect(Session prior){
+        if(closing||locked||!tabs.Contains(prior)||Blocked(prior)||prior.Target.NativeConfig||
+           prior.Replaces!=null||tabs.Any(x=>x.Replaces==prior))return;
+        if(prior.Files.Busy){Warn("請等待分頁的檔案操作完成。");return;}
+        try{
+            var site=Relaunch(prior.Target);
+            if(!Ask("重新連線到 "+Destination(site)+"？\n登入成功後會中斷原連線及其工作台轉送，不會重播輸入。"+
+                (site.Linked?NativeNotice:"")))return;
+            if(!tabs.Contains(prior)||prior.Files.Busy||!Select(prior))return;
+            Open(site,true);
+            if(active!=prior&&active!=null)active.Replaces=prior;
+        }catch(Exception ex){Warn(ex.Message);}
+    }
+    void CompleteReconnect(Session next){
+        var old=next.Replaces;
+        next.Replaces=null;
+        // Keep the original on failed authentication or if the user has
+        // returned to it, moved it, or started a transfer while logging in.
+        if(locked||!tabs.Contains(old)||active!=next||old.Files.Busy||old.Engine.HasExited||
+           old==pane.Active||old==side.Active||Terminal.Blocked(old))return;
+        int at=tabs.IndexOf(old);
+        tabs.Remove(next);tabs.Insert(Math.Min(at,tabs.Count),next);
+        old.Replaced=true;
+        CloseEngine(old);
     }
     async void OfferDirectory(Session t){
         if(t!=active||!w.IsActive||!w.IsEnabled||!t.Docked||t.Retrying||locked||t.Files.Busy||

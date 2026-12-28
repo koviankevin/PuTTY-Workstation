@@ -40,10 +40,10 @@ namespace Workstation {
                     }};
             }
         }
-        foreach(var value in db.All.OrderByDescending(x=>x.Favorite).ThenBy(x=>x.Name)){
+        foreach(var value in SiteList().OrderByDescending(x=>x.Favorite).ThenBy(x=>x.Name)){
             var site=value;
             yield return new JumpResult{Type="站台",Title=Tag(site),Detail=site.Endpoint+"   "+site.Group,
-                Keywords=site.Favorite?"收藏":"",Run=()=>{if(db.All.Contains(site))Open(site.Copy());}};
+                Keywords=site.Favorite?"收藏":"",Run=()=>{if(SiteList().Contains(site))Open(site.Copy());}};
         }
         yield return new JumpResult{Type="站台",Title="匯入 SSH 站台",Detail="PuTTY · OpenSSH config",Run=ImportSites};
         if(recentClosed.Count>0)yield return new JumpResult{Type="分頁",Title="重開剛關閉的分頁",Detail=recentClosed[0].Endpoint,Run=Reopen};
@@ -53,6 +53,7 @@ namespace Workstation {
         var current=active;
         if(current==null)yield break;
         yield return new JumpResult{Type="分頁",Title="複製連線到新分頁",Detail=current.Target.Endpoint,Run=()=>DuplicateTab(current)};
+        if(!current.Target.NativeConfig)yield return new JumpResult{Type="分頁",Title="重新連線",Detail=current.Target.Endpoint,Run=()=>Reconnect(current)};
         yield return new JumpResult{Type="工具",Title="連線診斷",Detail=current.Target.Endpoint,Keywords="TCP DNS SSH 跳板 驗證",Run=()=>ConnectionInfo(current)};
         yield return new JumpResult{Type="工具",Title="Shell 整合",Detail="Bash、Zsh 指令時間軸",Run=()=>Timeline(w,current)};
         yield return new JumpResult{Type="工具",Title="指令區塊",Detail="耗時及輸出",Run=()=>CommandBlocks(current)};

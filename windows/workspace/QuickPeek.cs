@@ -119,7 +119,7 @@ namespace Workstation {
         page.Children.Add(Info(t.Target.Endpoint+"    ·    "+(unknown?
             "無法確認終端目錄，請輸入完整路徑。":"請確認要預覽的路徑。")));
         var path=Input(page,"遠端路徑",unknown?name:name==""&&dir!=null?dir.TrimEnd('/')+"/":RemotePath(dir??t.Files.Directory,name),4096);
-        var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
+        var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、TFLite、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
         var open=Link("預覽",delegate{},true);open.IsDefault=true;
         open.Click+=async delegate{
             if(unknown&&!FilePick.Absolute(path.Text)){note.Text="請輸入以 / 開頭的完整遠端路徑，或從 SFTP 選取檔案。";path.Focus();return;}
@@ -147,7 +147,7 @@ namespace Workstation {
         string name=path.Substring(slash+1);
         bool root=path=="/"||path==".";
         if(!root)path=Sftp.Join(dir,name);
-        string special=null;RemoteEntry file=null;BitmapSource image=null;TextSlice text=null;byte[] pdf=null;
+        string special=null;RemoteEntry file=null;BitmapSource image=null;TextSlice text=null;byte[] pdf=null,model=null;
         List<RemoteEntry> folder=null;
         t.Files.Busy=true;
         try{
@@ -159,7 +159,10 @@ namespace Workstation {
                 else if(Regex.IsMatch(name,@"(?i)\.(zip|tar|tgz|gz)$")){
                     if(file.Size>16UL*1024*1024)throw new IOException("壓縮目錄預覽上限為 16 MiB。仍可下載原檔。");
                     special=ArchiveList(name,PeekBytes(t,path,file.Size,16777216));
-                }else if(Regex.IsMatch(name,@"(?i)\.(bin|dat|o|so|exe|dll|elf|raw|tflite)$"))
+                }else if(name.EndsWith(".tflite",StringComparison.OrdinalIgnoreCase)){
+                    var header=PeekBytes(t,path,file.Size,65536);
+                    if(TfliteHeader(header,file.Size))model=header;else special=HexDump(header);
+                }else if(Regex.IsMatch(name,@"(?i)\.(bin|dat|o|so|exe|dll|elf|raw)$"))
                     special=HexDump(PeekBytes(t,path,file.Size,65536));
                 else try{text=line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);}
                 catch(IOException ex){
@@ -170,10 +173,9 @@ namespace Workstation {
         }finally{t.Files.Busy=false;}
         if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active))return;
         if(folder!=null)ShowFolder(owner,t,epoch,path,folder);
-        else if(special!=null){
-            var pane=Sheet("資料預覽   ·   "+name,940,610);pane.Owner=owner;
-            var box=ReadOnlyText();box.Text=special;pane.Content=box;pane.ShowDialog();
-        }else if(image!=null)ShowBitmap(owner,t,file,image,dir);
+        else if(model!=null)ShowModel(owner,t,epoch,path,file,model);
+        else if(special!=null)ShowHex(owner,name,special);
+        else if(image!=null)ShowBitmap(owner,t,file,image,dir);
         else if(pdf!=null)ShowPdf(owner,t,epoch,path,name,pdf);
         else ShowText(owner,t,epoch,path,dir,name,text);
     }

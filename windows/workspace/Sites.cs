@@ -11,6 +11,8 @@ using System.Xml.Serialization;
 namespace Workstation {
  public class Site {
     public string Name, Host, User;
+    public string Profile="",SiteId="";
+    [XmlIgnore] internal bool Linked {get{return !String.IsNullOrEmpty(Profile);}}
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
     public bool RestorePorts, Highlight;
     public string HighlightWords="";
@@ -27,6 +29,16 @@ namespace Workstation {
     public int Port = 22, Paste = 1;
     public string Endpoint { get { if(OtherProtocol)return Host; return (String.IsNullOrEmpty(User) ? "" : User+"@") +
         (Host.Contains(":") ? "["+Host+"]" : Host) + ":" + Port; } }
+    // Endpoint fields are a display snapshot for confirmation, never a
+    // fallback connection. Do not serialize native settings a second time.
+    public bool ShouldSerializeKeyFile(){return !Linked;}
+    public bool ShouldSerializeVia(){return !Linked;}
+    public bool ShouldSerializeAgent(){return !Linked;}
+    public bool ShouldSerializeLegacyArrows(){return !Linked;}
+    public bool ShouldSerializePaste(){return !Linked;}
+    public bool ShouldSerializeFont(){return !Linked;}
+    public bool ShouldSerializeTextSize(){return !Linked;}
+    public bool ShouldSerializeTheme(){return !Linked;}
     public Site Copy() { return (Site)MemberwiseClone(); }
     public void Check() {
         CheckExtras();
@@ -44,6 +56,11 @@ namespace Workstation {
         if(Paste<0 || Paste>2)throw new ArgumentException("請選擇貼圖設定。");
     }
     public void CheckExtras(){
+        if(Profile==null||SiteId==null||SiteId!=""&&!Regex.IsMatch(SiteId,@"\A[a-f0-9]{32}\z"))throw new InvalidDataException();
+        if(Linked){
+            Workspace.ProfileName(Profile);
+            if(KeyFile!=""||Via!="")throw new InvalidDataException("請在原生 PuTTY 站台設定代理及私鑰。");
+        }
         if(PaneMode<0||PaneMode>3||PaneMode!=0&&Follow)throw new InvalidDataException();
         if(Via==null||Via.Length>64||Regex.IsMatch(Via,@"[\p{Cc}\p{Cf}]"))throw new InvalidDataException();
         if(HighlightWords==null||HighlightWords.Length>395||
@@ -94,6 +111,15 @@ namespace Workstation {
             foreach(var item in list)item.Check();
             if(list.Select(x=>x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=list.Count)
                 throw new InvalidDataException();
+            // Pre-1.13 local entries receive a stable identity on first read.
+            // The original XML stays untouched until the next explicit save.
+            foreach(var s in list)if(!s.Linked&&s.SiteId==""){
+                using(var hash=System.Security.Cryptography.SHA256.Create()){
+                    var bytes=hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s.Name+"\n"+s.Endpoint));
+                    s.SiteId=BitConverter.ToString(bytes,0,16).Replace("-","").ToLowerInvariant();
+                }
+            }
+            CheckReferences(list);
             All=list;original=data;
         }
     }
@@ -110,7 +136,14 @@ namespace Workstation {
         }
         Replace(next);
     }
+    static void CheckReferences(List<Site> list){
+        if(list.Where(s=>s.Linked).GroupBy(s=>s.Profile,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1)||
+           list.Where(s=>s.SiteId!="").GroupBy(s=>s.SiteId).Any(g=>g.Count()>1))
+            throw new InvalidDataException("此站台已存在，請編輯原站台。");
+    }
     internal void Replace(List<Site> next){
+        foreach(var s in next)if(s.SiteId==""&&!s.Linked)s.SiteId=Guid.NewGuid().ToString("N");
+        CheckReferences(next);
         foreach(var s in next){s.Check();Workspace.Route(s,next);}
         if(next.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=next.Count)throw new InvalidDataException();
         Directory.CreateDirectory(Path.GetDirectoryName(path));

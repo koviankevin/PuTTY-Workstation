@@ -780,6 +780,40 @@ static void sshbug_handler_manual_only(dlgcontrol *ctrl, dlgparam *dlg,
     }
 }
 
+/* Only the embedded connection dialog opts in. The edit box can contain
+ * arbitrary text, so track successful Load / Save actions independently.
+ * A subsequent unsaved edit must never be replayed as a different Conf. */
+static char *tracked_session;
+static strbuf *tracked_conf;
+
+void config_track_session(const char *name, Conf *conf)
+{
+    sfree(tracked_session);
+    tracked_session = dupstr(name);
+    if (tracked_conf)
+        strbuf_free(tracked_conf);
+    tracked_conf = strbuf_new_nm();
+    conf_serialise(BinarySink_UPCAST(tracked_conf), conf);
+}
+
+char *config_finish_session(Conf *conf)
+{
+    char *result = NULL;
+    if (tracked_conf) {
+        strbuf *current = strbuf_new_nm();
+        conf_serialise(BinarySink_UPCAST(current), conf);
+        if (current->len == tracked_conf->len &&
+            !memcmp(current->s, tracked_conf->s, current->len))
+            result = dupstr(tracked_session);
+        strbuf_free(current);
+        strbuf_free(tracked_conf);
+        tracked_conf = NULL;
+        sfree(tracked_session);
+        tracked_session = NULL;
+    }
+    return result;
+}
+
 struct sessionsaver_data {
     dlgcontrol *editbox, *listbox, *loadbutton, *savebutton, *delbutton;
     dlgcontrol *okbutton, *cancelbutton;
@@ -841,6 +875,8 @@ static bool load_selected_session(
     load_settings(ssd->sesslist.sessions[i], conf);
     sfree(ssd->savedsession);
     ssd->savedsession = dupstr(isdef ? "" : ssd->sesslist.sessions[i]);
+    if (tracked_session)
+        config_track_session(ssd->savedsession, conf);
     if (maybe_launch)
         *maybe_launch = !isdef;
     dlg_refresh(NULL, dlg);
@@ -929,6 +965,8 @@ static void sessionsaver_handler(dlgcontrol *ctrl, dlgparam *dlg,
             }
             {
                 char *errmsg = save_settings(ssd->savedsession, conf);
+                if (!errmsg && tracked_session)
+                    config_track_session(ssd->savedsession, conf);
                 if (errmsg) {
                     dlg_error_msg(dlg, errmsg);
                     sfree(errmsg);
@@ -1836,7 +1874,7 @@ void setup_config_box(struct controlbox *b, bool midsession,
         ctrl_alloc_with_free(b, sizeof(struct sessionsaver_data),
                              sessionsaver_data_free);
     memset(ssd, 0, sizeof(*ssd));
-    ssd->savedsession = dupstr("");
+    ssd->savedsession = dupstr(tracked_session ? tracked_session : "");
     ssd->midsession = midsession;
 
     /*
