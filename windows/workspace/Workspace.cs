@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.14.1.0")]
+[assembly:AssemblyVersion("1.14.2.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -283,7 +283,7 @@ namespace Workstation {
         var menu=new ContextMenu();
         if(t==null){
             Menu(menu,"快捷鍵一覽…",()=>KeyGuide(w,active==null?draft:active.Target,true));
-            Menu(menu,"通知中心    Ctrl+Shift+J",Notifications);
+            if(active==null&&inbox.Count!=0)Menu(GroupMenu(menu,"工具"),"通知中心",Notifications);
             Menu(menu,"專案工作區…",()=>Projects(w));
             Menu(menu,"新增連線    Ctrl+Shift+T",delegate{Edit(null);});
             Menu(menu,"新增視窗    Ctrl+Shift+N",delegate{OpenWindow();});
@@ -403,9 +403,6 @@ namespace Workstation {
         if(locked)return IntPtr.Zero;
         if(msg==0x112&&(arg.ToInt64()&0xFFF0)==0x6A20&&!closing&&active!=null){
             handled=true;SwitchInput(active,true);return IntPtr.Zero;
-        }
-        if(msg==0x112&&(arg.ToInt64()&0xFFF0)==0x6A10&&!closing){
-            handled=true;w.Dispatcher.BeginInvoke(new Action(Notifications));return IntPtr.Zero;
         }
         if(msg==0x112&&(arg.ToInt64()&0xFFF0)==ManagementCommand&&!closing){
             handled=true;w.Dispatcher.BeginInvoke(new Action(QuickMenu));return IntPtr.Zero;

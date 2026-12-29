@@ -35,7 +35,6 @@ namespace Workstation {
         if(system==IntPtr.Zero)return;
         AppendMenu(system,0x800,UIntPtr.Zero,null);
         AppendMenu(system,0,new UIntPtr(ManagementCommand),"工作台選單");
-        AppendMenu(system,0,new UIntPtr(0x6A10),"通知中心");
         AppendMenu(system,0,new UIntPtr(0x6A20),"切換遠端按鍵優先");
     }
     ContextMenu popup;
@@ -97,7 +96,6 @@ namespace Workstation {
         Menu(tools,"快速搜尋"+hint(32),QuickJump);
         var folders=new MenuItem{Header="工作目錄"};tools.Items.Add(folders);PaneMenu(folders,t);
         Menu(tools,"連線診斷…",()=>ConnectionInfo(t));
-        Menu(tools,"通知中心"+hint('J'),Notifications);
         Menu(tools,"預覽檔案…    Ctrl+Shift+點擊",()=>PromptCurrent(t,""));
         Menu(tools,"遠端環境健康檢查…",()=>Health(t));
         FillTools(tools,t,false);
@@ -139,6 +137,7 @@ namespace Workstation {
         Menu(menu,"指令區塊與 Shell 整合…",()=>CommandBlocks(t));
         Menu(menu,"斷線前畫面…",()=>Previous(t));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
+        Menu(menu,"通知中心"+(t.RemotePriority?"":Hint(t.Target,'J')),Notifications);
         Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
         var lines=t.Target.Snippets.Split('\n');
         for(int i=0;i<lines.Length;i++)if(lines[i].Length!=0){

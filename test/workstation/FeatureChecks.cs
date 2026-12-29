@@ -33,14 +33,18 @@ namespace Workstation {
         Check(FitLayout(layout,new Rect(-1600,0,1600,900),true).Left==-1480,"restore negative-coordinate second screen");
         Check(FitLayout(layout,new Rect(0,0,800,600),false)==new Rect(0,0,800,600),"unplugged monitor clamped to primary work area");
         Check(!LocalUpdateSource(@"\\example.invalid\share",new string('a',64)),"refuse network update path before probing");
-        var site=first.Target.Copy();site.RemoteKeys="AGE";site.KeyMap="65=117;80=120";site.LineGap=6;site.Theme=5;site.Check();
-        Check(site.KeyMap=="80=120"&&site.RemoteKeys=="E","retired bindings removed, other mappings preserved");
+        var site=first.Target.Copy();site.RemoteKeys="AGJE";site.KeyMap="65=117;74=118;80=120";site.LineGap=6;site.Theme=5;site.Check();
+        Check(site.KeyMap=="74=118;80=120"&&site.RemoteKeys=="JE","retired bindings removed, inbox mappings preserved");
         site.LineGap=7;bool rejected=false;
         try{site.Check();}catch(ArgumentException){rejected=true;}
         Check(rejected,"reject out-of-range line spacing");
+        muted=true;first.NotifyOnce=true;
         File.WriteAllText("mouse-start","yes");
         Until(()=>File.Exists("mouse-on"),"SSH enables mouse reporting");Pump(200);
         Stroke(first,123,88,true,true);Pump(100);
+        Check(!first.NotifyOnce&&Unread==1&&inbox[0].Title=="終端響鈴"&&inbox[0].Tab==first,
+              "SSH bell records one notification and consumes one-shot setting");
+        inbox.Clear();muted=false;MarkNotices();
         Check(first.RemotePriority&&a.w.Title.Contains("遠端按鍵"),"remote priority from terminal");
         Stroke(first,'V',47,true);Pump(150);
         Stroke(first,123,88,true,true);Pump(100);
@@ -104,7 +108,7 @@ namespace Workstation {
         PanelCheck(a,"自訂站台快捷鍵",()=>a.Customize(a.w,first.Target,false),d=>{Screen(d,"keymap");return true;});
         PanelCheck(a,"資料預覽   ·   logic.vcd",()=>a.ShowFormat(a.w,"logic.vcd",
             "$var wire 1 ! clk $end\n$var wire 1 & ready $end\n$var wire 1 % valid $end\n#0\n0!\n0&\n0%\n#10\n1!\n1%\n#20\n0!\n1&\n#30\n1!\n#40\n0!\n0%\n#50\n1!\n0&\n#60\n0!\n#70\n1!\n1%\n#80\n0!"),d=>{Screen(d,"vcd");return true;});
-        first.Recording=true;
+        muted=true;first.Target.Notify=true;first.Recording=true;
         Sftp.Operation(first.Engine,37,".","1");
         File.WriteAllText("recording","1");
         Until(()=>File.Exists("recorded"),"native OSC marker stream");
@@ -112,6 +116,9 @@ namespace Workstation {
         var current=CollectContext(first,Sftp.Operation(first.Engine,35));
         Check(current=="/work/with space","OSC 7 directory "+current);
         Check(first.Blocks.Count==1&&first.Blocks[0].Output.Contains("sample")&&first.Blocks[0].Status==2&&first.Blocks[0].Elapsed==31&&first.Blocks[0].Command=="make test","native command transcript and duration");
+        Check(Unread==1&&inbox[0].Title=="長指令完成"&&inbox[0].Text.Contains("31 秒")&&inbox[0].Tab==first,
+              "long command marker from SSH records a notice with the source");
+        inbox.Clear();muted=false;first.Target.Notify=false;first.LastAlert=DateTime.MinValue;MarkNotices();
         Sftp.Operation(first.Engine,37,".","0");first.Recording=false;
         PanelCheck(a,"Shell 整合",()=>a.Timeline(a.w,first),d=>{
             ChildrenOf<Expander>(d).Single().IsExpanded=true;Screen(d,"timeline");return true;
@@ -125,7 +132,10 @@ namespace Workstation {
         var test=first.Target.Copy();test.RemoteKeys="GE#";test.Check();
         Check(Reserved(test,'E')&&Reserved(test,1)&&!Reserved(test,'A')&&!test.RemoteKeys.Contains("G"),"legacy pass-through retains SFTP");
         Check(CurrentMap("71=120;80=121")=="80=121"&&!Chords("").ContainsKey('G'),"drop old shortcut without resetting others");
+        Check(NativeKeys(new Site()).Contains("3:74:74")&&NativeKeys(new Site{KeyMap="74=118"}).Contains("0:118:74")&&
+              !NativeKeys(new Site{RemoteKeys="J"}).Contains("3:74:74"),"default, remapped and passed-through inbox keys");
         PanelCheck(a,"快捷鍵一覽",()=>a.KeyGuide(a.w,test,false),d=>{
+            Check(ChildrenOf<CheckBox>(d).Any(x=>x.Content.ToString().Contains("通知中心")),"shortcut guide retains inbox");
             Screen(d,"shortcuts");var box=ChildrenOf<TextBox>(d).Single();box.Text="SFTP";
             Check(ChildrenOf<CheckBox>(d).Count(x=>x.Visibility==Visibility.Visible)==1,"filter shortcut guide");
             return true;
@@ -260,6 +270,18 @@ namespace Workstation {
         Notify("終端響鈴","Build Server",second);
         Notify("長指令完成","資料分析",first);
         Check(muted&&Unread==2&&a.w.Title.StartsWith("● 2")&&inbox[0].Tab==first,"DND retains source and unread count");
+        Check(!a.Options(null).Items.OfType<MenuItem>().Any(m=>m.Header.ToString().Contains("通知中心"))&&
+              !a.LocalResults(ConnectedTabs()).Any(x=>x.Title=="通知中心"),"no direct inbox entry in More or search");
+        var toolbar=new ContextMenu();a.FillTools(toolbar,first,true);
+        Check(toolbar.Items.OfType<MenuItem>().Count(m=>m.Header.ToString()=="通知中心")==1,"toolbar Tools includes inbox once");
+        a.QuickMenu();
+        var tools=a.popup.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="工具");
+        var notice=tools.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="通知中心");
+        Check(notice.InputGestureText=="Ctrl+Shift+J","Tools inbox displays default shortcut");
+        a.popup.IsOpen=false;
+        PanelCheck(a,"通知中心",()=>notice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)),d=>{
+            Check(Unread==2,"Tools opens inbox without changing read state");return true;
+        });
         PanelCheck(a,"通知中心",()=>Stroke(first,'J',36,true,true),d=>{
             Screen(d,"inbox");Click(d,"全部已讀");Check(Unread==0&&!a.w.Title.StartsWith("●"),"clear unread indicators");
             Click(d,"清除已讀");Click(d,"解除勿擾");return inbox.Count==0&&!muted;

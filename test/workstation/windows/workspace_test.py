@@ -121,7 +121,7 @@ try:
                     (run/'recorded').write_text('yes')
                     wait(lambda:(run/'mouse-start').exists() or a.done(),45,'mouse tests')
                     assert not a.done()
-                    stream.sendall(b'\x1b[?1000h\x1b[?1006h')
+                    stream.sendall(b'\x07\x1b[?1000h\x1b[?1006h')
                     (run/'mouse-on').touch()
                     wait(lambda:(run/'local-done').exists() or a.done(),8,'local override')
                     time.sleep(.1)
@@ -271,7 +271,7 @@ try:
             extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
             assert one.received==mouse_input+b'a\x07/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
-            print('PASS exact input routing across switch, move and resize')
+            print('PASS Ctrl+Shift+J stays local, exact input routing across switch, move and resize')
             print('PTY window sizes',one.sizes,two.sizes)
             assert len(set(two.sizes))>=2,'terminal did not resize'
             assert 'DONE' in (run/'results.txt').read_text(encoding='utf-8')

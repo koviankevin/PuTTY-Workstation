@@ -1,8 +1,8 @@
-# PuTTY Workstation 1.14.1 · Windows x64
+# PuTTY Workstation 1.14.2 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.1/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.1/PuTTY-Workstation-1.14.1-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.2/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.2/PuTTY-Workstation-1.14.2-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
-1.14.1 修正內嵌終端機的中文輸入位置。組字期間即使遠端畫面重繪，也會保留起始格，並向輸入法提供候選視窗的定位資訊。
+通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
 新站台預設進入 SSH Shell，原生站台會套用自己的啟動設定。分頁、SFTP、預覽和轉送都能按需開啟。1.14 起已移除內建 Git 工作台與 tmux 背景目錄追蹤。可直接在遠端執行 git 和 tmux。預覽或拖入檔案時才按需查詢終端目錄。
 
@@ -219,7 +219,16 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 ## 通知和環境檢查
 
-按 Ctrl + Shift + J 可查看響鈴、長指令及轉送通知。從常用操作開啟「遠端環境健康檢查」，按開始檢查後才會查詢遠端的 Python 3 版本。
+按 **Ctrl + Shift + J**，或按 **Ctrl + Shift + P** 選「工具 → 通知中心」。管理介面展開時也可以從工具列的「工具」進入。尚未連線且已有通知時，可從「⋯ → 工具 → 通知中心」查看紀錄。
+
+- **只提醒一次**　在 Linux Shell 輸入 `sleep 5`，先不要按 Enter。選「工具 → 為目前指令加上完成通知」，核對附加的響鈴指令，確認後再按 Enter。提醒會在下一次收到終端響鈴時觸發，其他程式也可能先響鈴。
+- **站台響鈴**　在站台「進階設定 → 指令與快捷鍵」勾選「收到終端響鈴時顯示 Windows 通知」，儲存後重新連線。連續響鈴會在 10 秒內合併。
+- **長指令**　同時啟用站台響鈴與本次 Bash 或 Zsh 的 Shell 整合，收到耗時至少 30 秒的完成標記時會顯示執行時間和結束碼。與響鈴共用提醒間隔。
+- **其他事件**　包括專案轉送套用結果、需要核對的轉送狀態、啟用網址偵測後未開啟的本機服務建議，以及在更新視窗關閉後完成的套件驗證。
+
+通知中心僅保留這次開啟程式期間最近 100 筆。開啟勿擾後仍會保留紀錄和未讀數量。雙擊有來源的通知可回到仍連線的分頁。SFTP 傳輸結果請看「工具 → 傳輸紀錄」。
+
+從常用操作開啟「遠端環境健康檢查」，按開始檢查後才會查詢遠端的 Python 3 版本。
 
 
 ### 從 ls 或工具輸出預覽檔案

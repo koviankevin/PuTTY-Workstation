@@ -64,7 +64,7 @@ namespace Workstation {
                 if(item==before)list.SelectedItem=view;
             }
             if(list.SelectedItem==null&&list.Items.Count>0)list.SelectedIndex=0;
-            if(inbox.Count==0)note.Text="目前沒有通知。開啟工作通知後，事件會顯示在這裡。";
+            if(inbox.Count==0)note.Text="目前沒有通知。執行指令前，可從「工具」選擇「為目前指令加上完成通知」。";
             else note.Text=muted?"勿擾中，仍會保留紀錄和未讀數量。":"雙擊通知可跳轉。本次使用期間最多保留 100 筆。";
             go.IsEnabled=selected()!=null&&selected().Tab!=null;
         };

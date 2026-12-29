@@ -47,7 +47,6 @@ namespace Workstation {
         }
         yield return new JumpResult{Type="站台",Title="匯入 SSH 站台",Detail="PuTTY · OpenSSH config",Run=ImportSites};
         if(recentClosed.Count>0)yield return new JumpResult{Type="分頁",Title="重開剛關閉的分頁",Detail=recentClosed[0].Endpoint,Run=Reopen};
-        yield return new JumpResult{Type="工具",Title="通知中心",Detail="Ctrl + Shift + J",Run=Notifications};
         yield return new JumpResult{Type="工具",Title="專案工作區",Detail="工作區與連線組合",Run=()=>Projects(w)};
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;

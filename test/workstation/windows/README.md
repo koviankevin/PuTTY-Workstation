@@ -22,6 +22,7 @@ cmake --build qa/build --target workstation_test workstation_test_images
 python test/workstation/windows/menu_test.py
 python test/workstation/windows/caption_test.py
 python test/workstation/windows/ime_test.py
+python test/workstation/windows/notification_test.py
 python test/workstation/windows/settings_check.py
 python test/workstation/windows/site_test.py
 python test/workstation/windows/profile_test.py
@@ -35,6 +36,8 @@ python test/workstation/windows/workspace_test.py --images
 ```
 
 profile_test.py 使用兩個隨機名稱的臨時 PuTTY 站台，結束時移除。先確認工作台建立站台不覆寫同名設定，再從完整設定儲存並連線。變更鍵盤、代理和遠端轉送後，從相同 SSH 站台複製、重連、還原及讀取 SFTP，核對中斷重連與刪除設定的行為。Netron 測試以獨立設定目錄的無介面 Microsoft Edge 開啟合成 TFLite，核對 ReLU 圖形及一次性讀取。需安裝 Edge。
+
+notification_test.py 以正式 EXE 連線，在隔離桌面核對標題列保留工作台選單、沒有通知中心直達項目。預設站台收到響鈴不增加未讀，連續兩次以 Ctrl + Shift + J 開啟再關閉通知中心，SSH 不應收到按鍵資料。
 
 ime_test.py 在同樣的隔離桌面連線，從 SSH 要求終端機回報游標行列，並以 GetGUIThreadInfo 核對鍵盤焦點、系統游標所屬視窗和座標。模擬開始組字、開啟候選清單和結束組字，檢查重畫、字體縮放和切換焦點，再用 WM_CHAR 傳送中文。實際選字視窗仍須在互動桌面以輸入法測試。
 
@@ -62,7 +65,7 @@ Windows Hello 使用 [UserConsentVerifier 的桌面介面](https://learn.microso
 
 預覽回歸測試會自動跟著兩輪 workspace_test.py 執行。測試用 SFTP 站提供 5 GiB 的虛擬 log、20,000 行的分段範例、可追加與輪替的 log、UTF-8 跨區段字串、兩頁 PDF、原始碼、Markdown、CSV 和無效資料。測試程式記錄實際讀取位移，檢查 Windows 預覽控制項、翻頁像素與關閉後的連線狀態。測試資料和擷取的畫面僅在本機 QA 目錄產生。
 
-兩輪工作台測試會驗證登入、重連、快捷鍵、檔案預覽及 SFTP。測試主機比對固定查詢和 ssh/ws-pane.py、ssh/ws-studio.py 的內容，使用合成回應。另核對 Ctrl + Shift + G 原樣送至遠端及登入後不會背景追蹤窗格。
+兩輪工作台測試會驗證登入、重連、快捷鍵、檔案預覽及 SFTP。測試主機比對固定查詢和 ssh/ws-pane.py、ssh/ws-studio.py 的內容，使用合成回應。另核對 Ctrl + Shift + G 原樣送至遠端及登入後不會背景追蹤窗格。測試站回傳終端響鈴及 31 秒的 Shell 完成標記，驗證兩種通知的來源。工作台選單和工具列的「工具」都會列出通知中心，Ctrl + Shift + J 仍在本機開啟通知中心。
 
 PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單捲動、拖曳傳輸和單次預覽。profile_test.py 只在新建的隨機測試站台驗證取消和確認刪除。
 
@@ -81,7 +84,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.14.1'
+$tag = 'v1.14.2'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -101,11 +104,11 @@ python windows/publish_release.py $tag $zip --publish
 
 腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的單一執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
 
-## 1.14.1 升級與輸入測試
+## 1.14.2 升級與輸入測試
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.14.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.14.1 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.1 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -124,7 +127,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.1.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.2.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 
