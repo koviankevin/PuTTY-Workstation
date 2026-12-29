@@ -10,6 +10,7 @@ namespace Workstation {
  internal sealed class TextSlice {
     internal long Start,End,Size;
     internal string Text;
+    internal byte[] Head,Foot;
     internal int FirstNumber=1,FocusLine;
     internal static TextSlice Locate(Session t,string path,ulong length,int target){
         long edge=0;int first=1;
@@ -34,20 +35,26 @@ namespace Workstation {
         for(;i>=0;i--)if(bytes[i]=='\n'&&++lines==500)return i+1;
         return -1;
     }
-    internal static TextSlice Read(Session t,string path,ulong length,Slice mode,long boundary){
+    internal static TextSlice Read(Session t,string path,ulong length,Slice mode,long boundary,TextSlice adjacent=null){
         if(length>Int64.MaxValue)throw new IOException("主機未提供可定位的檔案大小。");
         long size=(long)length;
         bool tail=mode==Slice.Tail,back=tail||mode==Slice.Previous;
         if(boundary<0||boundary>size)throw new IOException("檔案長度已變更，請重新整理。");
         long edge=mode==Slice.First?0:tail?size:boundary;
-        int block=Block;
+        // Keep the same snapshot while browsing. Read a short overlap to
+        // reject a changed boundary before joining pages after log rotation.
+        byte[] overlap=adjacent==null?new byte[0]:back?adjacent.Head:adjacent.Foot;
+        int block=adjacent==null?Block:64*1024;
         while(true){
             long offset=back?Math.Max(0,edge-block):edge;
             int count=(int)Math.Min(block,back?edge-offset:size-offset);
-            byte[] bytes=new byte[count];
+            byte[] bytes=new byte[count+overlap.Length];
             if(count>0)using(var input=new Sftp.Reader(t.Engine,path)){
-                input.Seek(offset);
-                if(input.Read(bytes,count)!=count)throw new IOException("檔案讀取不完整，請重新整理。");
+                input.Seek(back?offset:offset-overlap.Length);
+                if(input.Read(bytes,bytes.Length)!=bytes.Length)throw new IOException("檔案讀取不完整，請重新整理。");
+                for(int i=0;i<overlap.Length;i++)
+                    if(bytes[(back?count:0)+i]!=overlap[i])throw new IOException("檔案已變更，請按「檔尾」重新讀取。");
+                if(!back&&overlap.Length>0)Buffer.BlockCopy(bytes,overlap.Length,bytes,0,count);
             }
             int start=0,end=count;bool limited=false;
             if(tail){
@@ -58,12 +65,12 @@ namespace Workstation {
             }
             // Adjacent pages meet at a line boundary or a complete UTF-8 code point.
             if(back&&offset>0&&start==0){
-                int line=Array.IndexOf(bytes,(byte)10);
+                int line=Array.IndexOf(bytes,(byte)10,0,count);
                 if(line>=0&&line<count-1)start=line+1;
                 else while(start<count&&(bytes[start]&192)==128)start++;
             }
             if(!back&&count>0&&offset+count<size){
-                int line=Array.LastIndexOf(bytes,(byte)10);
+                int line=Array.LastIndexOf(bytes,(byte)10,count-1,count);
                 if(line>=0)end=line+1;
                 else {
                     int p=count-1;
@@ -72,14 +79,46 @@ namespace Workstation {
                     if(count-p<need)end=p;
                 }
             }
+            if(adjacent!=null){
+                // Bound the number of rows added in a single scroll step.
+                int lines=0;
+                if(back){
+                    for(int i=end-2;i>=start;i--)if(bytes[i]==10&&++lines==1000){start=i+1;break;}
+                }else{
+                    for(int i=start;i<end;i++)if(bytes[i]==10&&++lines==1000){end=i+1;break;}
+                }
+            }
             if(count!=0&&(start>=end||Array.IndexOf(bytes,(byte)0,start,end-start)>=0))
                 throw new IOException("檔案含二進位資料，無法以文字預覽。");
             string content;
             try{content=new UTF8Encoding(false,true).GetString(bytes,start,end-start);}
             catch(DecoderFallbackException){throw new IOException("無法辨識為 UTF-8 文字。");}
-            return new TextSlice{Start=offset+start,End=offset+end,Size=size,Limited=limited,
+            int sample=Math.Min(64,end-start);
+            var head=new byte[sample];var foot=new byte[sample];
+            Buffer.BlockCopy(bytes,start,head,0,sample);Buffer.BlockCopy(bytes,end-sample,foot,0,sample);
+            return new TextSlice{Start=offset+start,End=offset+end,Size=size,Limited=limited,Head=head,Foot=foot,
                 Text=content.Replace("\r\n","\n").Replace('\r','\n')};
         }
+    }
+ }
+ // A moving window of contiguous UTF-8 slices. Evicted slices are fetched
+ // again on direction changes, so memory use does not depend on file size.
+ internal sealed class TextHistory {
+    readonly List<TextSlice> parts=new List<TextSlice>();
+    internal TextHistory(TextSlice initial){parts.Add(initial);}
+    internal TextSlice Extend(TextSlice slice,bool before,out int shift){
+        shift=0;
+        if(before){
+            parts.Insert(0,slice);
+            shift=slice.Text.Count(c=>c=='\n');
+        }else parts.Add(slice);
+        if(parts.Count>6){
+            if(!before)shift=-parts[0].Text.Count(c=>c=='\n');
+            parts.RemoveAt(before?parts.Count-1:0);
+        }
+        var first=parts.First();var last=parts.Last();
+        return new TextSlice{Start=first.Start,End=last.End,Size=first.Size,
+            Head=first.Head,Foot=last.Foot,Text=String.Concat(parts.Select(x=>x.Text))};
     }
  }
  internal sealed class TableSample {

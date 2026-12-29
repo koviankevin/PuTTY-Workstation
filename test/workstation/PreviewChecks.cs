@@ -68,6 +68,98 @@ namespace Workstation {
         Until(()=>step==2&&!t.Files.Busy,"SFTP Space, folder filter, nested source preview, close both");
         Check(key.Handled&&dir==t.Files.Directory&&a.active==t,"folder preview preserves active browser and terminal");
     }
+    static void ScrollChecks(Workspace a,Session t,string path){
+        int step=0;
+        ExerciseView(a,t,path+"late.log",d=>{
+            if(t.Files.Busy&&step!=2&&step!=3)return false;
+            var list=ChildrenOf<ListBox>(d).Single();
+            var viewer=ChildrenOf<ScrollViewer>(list).Single();
+            switch(step){
+            case 0:Click(d,"即時追蹤");break;
+            case 1:File.WriteAllText("slow.now","1");break;
+            case 2:
+                if(!File.Exists("poll.started"))return false;
+                Check(t.Files.Busy,"test delayed SFTP response during live poll");
+                viewer.ScrollToTop();break;
+            case 3:
+                Check(ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("已暫停")),"pause takes precedence over in-flight poll");
+                File.WriteAllText("poll.finish","1");break;
+            case 4:
+                Check(list.Items.Count==1000&&((CodeRow)list.Items[999]).Value=="line 00999",
+                    "ignore stale poll and service queued history read");
+                viewer.ScrollToBottom();break;
+            case 5:
+                Check(((CodeRow)list.Items[499]).Value=="newest","deferred update visible after resume");
+                return true;
+            }
+            step++;
+            return false;
+        });
+        step=0;
+        DateTime resume=DateTime.MinValue;
+        ExerciseView(a,t,path+"history.log",d=>{
+            if(t.Files.Busy)return false;
+            var list=ChildrenOf<ListBox>(d).Single();
+            var viewer=ChildrenOf<ScrollViewer>(list).Single();
+            var rows=list.Items.Cast<CodeRow>().Select(x=>x.Value).ToArray();
+            Func<string,bool> status=value=>ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains(value));
+            switch(step){
+            case 0:
+                Check(!ActionButton(d,"上一段").IsVisible&&!ActionButton(d,"下一段").IsVisible,"hide paging during continuous preview");
+                Check(rows.Length==500&&viewer.ScrollableHeight>0&&viewer.VerticalOffset==viewer.ScrollableHeight,"open history at end");
+                Click(d,"即時追蹤");break;
+            case 1:
+                Check(status("追蹤中"),"follow starts explicitly");
+                viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,120){RoutedEvent=Mouse.MouseWheelEvent});
+                break;
+            case 2:
+                Check(status("已暫停")&&viewer.VerticalOffset<viewer.ScrollableHeight,"wheel up pauses follow");
+                viewer.ScrollToVerticalOffset(3);break;
+            case 3:
+                Check(rows.Length==1500&&rows[0]=="記錄 18500"&&rows.Last()=="記錄 19999"&&
+                    rows[(int)viewer.VerticalOffset]=="記錄 19503","preserve visible row after UTF-8 CRLF prepend");
+                Check(status("已暫停"),"prepend keeps follow paused");
+                File.WriteAllText("burst.now","1");resume=DateTime.UtcNow.AddMilliseconds(2350);break;
+            case 4:
+                if(DateTime.UtcNow<resume)return false;
+                Check(rows.Last()=="記錄 19999"&&status("已暫停"),"stay in history across a poll interval");
+                File.WriteAllText("resume.now","1");viewer.ScrollToBottom();break;
+            case 5:
+                Check(rows.Last()=="記錄 20799"&&rows.Length==500&&status("追蹤中"),"resume on bottom after 800 new lines");
+                viewer.ScrollToTop();break;
+            case 6:
+                Check(rows.Length==1500&&rows.Select((s,i)=>s=="記錄 "+(19300+i)).All(v=>v),"scroll back through entire burst without gaps or duplicates");
+                Screen(d,"history");
+                Click(d,"停止追蹤");viewer.ScrollToBottom();break;
+            case 7:
+                Check(ActionButton(d,"即時追蹤").IsVisible&&rows.Length==1500,"manual stop survives scroll to bottom");
+                break;
+            default:throw new Exception("unexpected history step");
+            }
+            return ++step==8;
+        });
+        step=0;
+        ExerciseView(a,t,path+"history.log",d=>{
+            if(t.Files.Busy)return false;
+            if(step==0){Click(d,"原文");step++;return false;}
+            var plain=ChildrenOf<TextBox>(d).Single(x=>x.IsReadOnly);
+            var viewer=ChildrenOf<ScrollViewer>(plain).Single();
+            if(step==1){Click(d,"即時追蹤");step++;return false;}
+            if(step==2){viewer.ScrollToTop();step++;return false;}
+            if(step==3){
+                Check(plain.Text.StartsWith("記錄 19300")&&Math.Abs(plain.GetFirstVisibleLineIndex()-1000)<=1,
+                    "raw text history keeps its top line");
+                viewer.ScrollToBottom();step++;return false;
+            }
+            if(step==4){
+                Check(plain.Text.StartsWith("記錄 20300")&&ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("追蹤中")),"raw text resumes");
+                File.WriteAllText("replace.now","1");viewer.ScrollToTop();step++;return false;
+            }
+            Check(ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains("檔案已變更"))&&plain.Text.StartsWith("記錄 20300"),
+                "prevent mixed pages on replacement");
+            return true;
+        });
+    }
     static void AllPreviews(Workspace a,Session t){
         var path="./reports/";
         int gallery=0;
@@ -139,19 +231,40 @@ namespace Workstation {
             return true;
         });
         BrowserPreview(a,t);
+        ExerciseView(a,t,path+"report.html",d=>{
+            var source=ChildrenOf<ListBox>(d).Single().Items.Cast<CodeRow>().Select(x=>x.Value);
+            Check(source.SequenceEqual(new[]{"<h1>測試</h1>","<script>void 0</script>"}),"HTML shown as literal UTF-8 source");
+            return true;
+        });
+        ScrollChecks(a,t,path);
         int step=0;
         ExerciseView(a,t,path+"paging.log",d=>{
             if(t.Files.Busy)return false;
-            var rows=ChildrenOf<ListBox>(d).Single().Items.Cast<CodeRow>().ToList();
+            var list=ChildrenOf<ListBox>(d).Single();
+            var viewer=ChildrenOf<ScrollViewer>(list).Single();
+            var rows=list.Items.Cast<CodeRow>().ToList();
             if(step==0){
                 Check(rows.Count==500&&rows.First().Value.EndsWith("19500")&&rows.Last().Value.EndsWith("19999"),"initial remote tail");
+                step++;viewer.ScrollToTop();return false;
+            }
+            if(step<=7){
+                Check(rows.Count<=6000&&rows.First().Value.EndsWith((19500-step*1000).ToString())&&viewer.VerticalOffset==1000,
+                    "bounded backward scroll "+step);
+                step++;if(step<=7)viewer.ScrollToTop();else viewer.ScrollToBottom();return false;
+            }
+            if(step==8){
+                Check(rows.Count==6000&&rows.First().Value.EndsWith("13500")&&rows.Last().Value.EndsWith("19499"),"restore evicted forward page");
                 step++;Click(d,"開頭");return false;
             }
-            if(step==1){
+            if(step==9){
                 Check(rows.First().Value.EndsWith("00000"),"jump to log start");
-                step++;Click(d,"下一段");return false;
+                step++;viewer.ScrollToBottom();return false;
             }
-            Check(rows.Last().Value.EndsWith("19999"),"next page reaches end of log");
+            if(step==10){
+                Check(rows.Count==17384&&rows.Last().Value.EndsWith("17383"),"auto-load next page from start");
+                step++;Click(d,"檔尾");return false;
+            }
+            Check(rows.Last().Value.EndsWith("19999")&&ActionButton(d,"即時追蹤").IsVisible,"jump to end without enabling polling");
             return true;
         });
         step=0;

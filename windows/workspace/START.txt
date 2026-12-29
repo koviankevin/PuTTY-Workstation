@@ -1,4 +1,4 @@
-PuTTY Workstation 1.14.2 · Windows x64
+PuTTY Workstation 1.14.3 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -51,7 +51,8 @@ Ctrl + Shift + 左鍵  點 ls 輸出的檔名或目錄，預覽遠端檔案和�
 
 支援圖片、PDF、UTF-8 文字、原始碼、CSV、TSV 與 Markdown。
 在文字預覽按 Ctrl + F 搜尋目前區段。「原文」可選字複製。
-大型 log 預設顯示最後 500 行。按「即時追蹤」每兩秒讀取檔尾，關閉視窗後停止。
+大型 log 從最後 500 行開始，往上捲自動補讀舊紀錄。
+按「即時追蹤」每兩秒更新檔尾。往上捲暫停，回到底部或按「檔尾」恢復。手動停止後需重新開啟。
 
 Ctrl + Shift + Space 搜尋各視窗的分頁、站台、指令與目錄書籤。可在站台進階設定保留給遠端。
 Ctrl + Shift + P → 工具 → 遠端環境健康檢查，可查看 Python 3 版本。

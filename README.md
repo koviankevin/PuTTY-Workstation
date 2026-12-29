@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.2 · Windows x64
+# PuTTY Workstation 1.14.3 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.2/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.2/PuTTY-Workstation-1.14.2-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.3/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.3/PuTTY-Workstation-1.14.3-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -245,11 +245,15 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 ![SystemVerilog 原始碼預覽](screenshots/code.png)
 
+追蹤 log 時往上捲，視窗底部會顯示「已暫停」。可繼續翻閱舊紀錄，捲回底部再看最新輸出。[查看暫停追蹤的畫面](screenshots/history.png)
+
 | 內容 | 操作與限制 |
 |---|---|
-| 大檔案 | 移除 64 KiB 的文字預覽限制。一般每次讀取最多 256 KiB 的 UTF-8 文字。可選開頭、上一段、下一段或末 500 行。大於一段的普通文字及程式碼預設從檔尾開啟。 |
+| 大檔案 | UTF-8 文字與原始碼捲到畫面上下緣時，自動讀取相鄰內容。往前讀取後保留原本正在看的位置。每次補讀最多 64 KiB 或 1,000 行，保留附近六段，翻回去時按需重讀。可用「開頭」和「檔尾」快速跳轉。 |
 | Log | `.log`、`.out`、`.err`、`.trace` 預設開啟末 500 行。優先讀取末 256 KiB，必要時擴大到末 2 MiB。特別長的行可能無法顯示滿 500 行。 |
-| 即時追蹤 | 在文字預覽按「即時追蹤」，約每 2 秒透過 SFTP 按路徑重新讀取檔尾。可看見追加、縮短或替換後的內容。連線忙碌時延後，連續 3 次輪詢失敗時停止。關閉預覽、搜尋、切換區段或按「停止追蹤」可停止。這是定期快照，更新間隔內捲過的內容可能略過。 |
+| 即時追蹤 | 按「即時追蹤」後，約每 2 秒透過 SFTP 更新檔尾。往上捲時暫停更新，捲回最底部或按「檔尾」立即恢復。手動停止、搜尋、編輯或關閉後不會自動重啟。連線忙碌時延後，連續 3 次輪詢失敗時停止。 |
+| 快速寫入與輪替 | 兩次更新間新增超過 500 行，可向上捲回讀，只要資料還在同一份遠端檔案裡。預覽不會封存舊檔。補讀時若發現檔案縮短或交界內容改變，請按「檔尾」重新讀取。 |
+| HTML | 在 SFTP 選取 UTF-8 的 .html 或 .htm 後按空白鍵看原始碼。預覽不渲染網頁或執行腳本。 |
 | 原始碼 | 基本語法上色涵蓋常見程式語言、Verilog、SystemVerilog、部分 VHDL 和 Tcl 關鍵字。超長區段改以原文呈現。切換至「原文」可選字複製。 |
 | 搜尋 | 在文字預覽按 Ctrl + F 搜尋已載入區段，Enter 或 F3 到下一筆，搭配 Shift 回上一筆。行號從目前區段的 1 開始。表格和 Markdown 會切到原文搜尋。 |
 | PDF | 上限 32 MiB，由 Windows 內建元件在記憶體解碼。用左右鍵或按鈕翻頁，可輸入頁碼後按 Enter，按「符合寬度」放大。無密碼輸入功能，未提供文字搜尋與可點擊的連結。 |

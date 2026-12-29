@@ -194,6 +194,16 @@ class Store(p.SFTPServerInterface):
             entry('bad/name',0o100600,0)
             entry('invisible\u202efile',0o100600,0)
         if path=='./reports' and hasattr(self.owner,'reports'):
+            if (self.owner.preview_dir/'slow.now').exists() and not (self.owner.preview_dir/'poll.started').exists():
+                (self.owner.preview_dir/'poll.started').touch()
+                wait(lambda:(self.owner.preview_dir/'poll.finish').exists(),5,'resume delayed poll')
+                self.owner.reports['late.log']+=b'newest\n'
+            if (self.owner.preview_dir/'burst.now').exists() and not getattr(self.owner,'burst',False):
+                assert (self.owner.preview_dir/'resume.now').exists(), 'unexpected poll while paused'
+                self.owner.burst=True
+                self.owner.reports['history.log']+=b''.join(f'記錄 {n:05d}\r\n'.encode() for n in range(20000,20800))
+            if (self.owner.preview_dir/'replace.now').exists():
+                self.owner.reports['history.log']=b'new contents\n'*24000
             if (self.owner.preview_dir/'append.now').exists():self.owner.reports['follow.log']=b'INFO started\nPASS appended\n'
             if (self.owner.preview_dir/'rotate.now').exists():self.owner.reports['follow.log']=b'INFO rotated\n'
             for name,data in self.owner.reports.items():entry(name,0o100600,len(data))
