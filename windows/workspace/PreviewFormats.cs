@@ -19,9 +19,10 @@ namespace Workstation {
         @"(?<call>\b[a-zA-Z_]\w*(?=\s*\())|(?<status>\b(?:WARN(?:ING)?|ERROR|FATAL|FAIL(?:ED)?|PASS|INFO|OK)\b)",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(35));
     internal sealed class CodeRow {
-        internal int Number;
+        internal long Number;
+        internal int ActiveMatch=-1;
         internal string Value,Search;
-        internal bool Hash;
+        internal bool Hash,RevealMatch;
     }
     public sealed class CodeLine:TextBlock {
         public CodeLine(){
@@ -34,9 +35,20 @@ namespace Workstation {
             string s=row.Value;
             if(!String.IsNullOrEmpty(row.Search)){
                 int p=0,at,hits=0;
-                while((at=s.IndexOf(row.Search,p,StringComparison.OrdinalIgnoreCase))>=0&&hits++<120){
+                while((at=s.IndexOf(row.Search,p,StringComparison.OrdinalIgnoreCase))>=0){
+                    if(++hits>120){
+                        if(row.ActiveMatch<p)break;
+                        at=row.ActiveMatch;
+                    }
                     if(at>p)Inlines.Add(new Run(s.Substring(p,at-p)));
-                    Inlines.Add(new Run(s.Substring(at,row.Search.Length)){Background=previewGold,Foreground=Brushes.Black});
+                    var match=new Run(s.Substring(at,row.Search.Length)){Background=at==row.ActiveMatch?previewMint:previewGold,Foreground=Brushes.Black};
+                    Inlines.Add(match);
+                    if(at==row.ActiveMatch&&row.RevealMatch){
+                        row.RevealMatch=false;
+                        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(delegate{
+                            if(match.Parent==this&&DataContext==row&&IsVisible)match.BringIntoView();
+                        }));
+                    }
                     p=at+row.Search.Length;
                 }
                 Inlines.Add(new Run(s.Substring(p)));return;

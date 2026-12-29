@@ -160,6 +160,151 @@ namespace Workstation {
             return true;
         });
     }
+    static void PreviewKey(Window d,Key key,bool ctrl=false,bool shift=false){
+        var e=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(d),Environment.TickCount,key);
+        var state=new byte[256];
+        if(ctrl)state[17]=state[162]=128;
+        if(shift)state[16]=state[160]=128;
+        try{
+            if(!SetKeyboardState(state))throw new Exception("test modifiers");
+            e.RoutedEvent=Keyboard.PreviewKeyDownEvent;d.RaiseEvent(e);
+        }finally{SetKeyboardState(new byte[256]);}
+        Check(e.Handled,"preview handles "+key);
+    }
+    static bool HasStatus(Window d,string text){
+        return ChildrenOf<TextBlock>(d).Any(x=>x.Text.Contains(text));
+    }
+    static void FullSearchChecks(Workspace a,Session t,string path){
+        var token=System.Threading.CancellationToken.None;
+        var wide=FindRemote(t,"./reports","wide.log");
+        var scan=new TextSearch("中文BOUNDARY",(long)wide.Size);
+        scan.Scan(t,path+"wide.log",token,delegate{});
+        Check(scan.Count==1&&scan.First.Page.Start>0,"long line spanning a frame and split UTF-8 character");
+        var frequent=new TextSearch("xx",(long)wide.Size);
+        frequent.Scan(t,path+"wide.log",token,delegate{});
+        Check(frequent.Count==131071,"dense matches counted without overlap");
+        int step=0;
+        ExerciseView(a,t,path+"large-search.log",d=>{
+            if(t.Files.Busy)return false;
+            if(step==0){
+                PreviewKey(d,Key.F,true);
+                var box=ChildrenOf<TextBox>(d).First();
+                Check(box.IsVisible,"Ctrl+F opens full search");
+                box.Text="match here";step++;return false;
+            }
+            var list=ChildrenOf<ListBox>(d).Single();
+            if(step==1){
+                if(!HasStatus(d,"1 / 2 筆"))return false;
+                Check(((CodeRow)list.SelectedItem).Number==1,"search starts at byte zero");
+                PreviewKey(d,Key.F3,false,true);step++;return false;
+            }
+            Check(((CodeRow)list.SelectedItem).Number==73730&&HasStatus(d,"2 / 2 筆"),
+                "Shift+F3 reaches match past 9 MiB");
+            return true;
+        });
+        step=0;
+        ExerciseView(a,t,path+"horizontal.txt",d=>{
+            if(step==0){
+                Click(d,"搜尋   Ctrl+F");ChildrenOf<TextBox>(d).First().Text="word";
+                Click(d,"上一筆");step++;return false;
+            }
+            var list=ChildrenOf<ListBox>(d).Single();
+            var line=ChildrenOf<CodeLine>(list).First();
+            Check(HasStatus(d,"300 / 300")&&line.Inlines.OfType<Run>().Any(r=>r.Background==previewMint)&&
+                ChildrenOf<ScrollViewer>(list).Single().HorizontalOffset>0,"highlight and reveal dense match beyond right edge");
+            return true;
+        });
+        step=0;
+        ExerciseView(a,t,path+"search.log",d=>{
+            if(t.Files.Busy)return false;
+            var list=ChildrenOf<ListBox>(d).Single();
+            var row=list.SelectedItem as CodeRow;
+            switch(step){
+            case 0:
+                Check(list.Items.Count==500,"start full search in log tail");
+                Click(d,"搜尋   Ctrl+F");ChildrenOf<TextBox>(d).First().Text="完成ok";break;
+            case 1:
+                if(!HasStatus(d,"1 / 4 筆"))return false;
+                Check(row.Number==8&&row.Value.Contains("00007"),"first result outside preview, case insensitive");
+                PreviewKey(d,Key.F3);break;
+            case 2:
+                Check(HasStatus(d,"2 / 4 筆")&&row.Number==24001,"next across blocks with absolute CRLF line numbers");
+                Screen(d,"full-search");
+                int first=row.ActiveMatch;
+                Click(d,"下一筆");
+                Check(HasStatus(d,"3 / 4 筆")&&row.ActiveMatch>first,"distinct hits on one line");
+                Click(d,"下一筆");break;
+            case 3:
+                Check(HasStatus(d,"4 / 4 筆")&&row.Number==48000,"last line without newline");
+                Click(d,"下一筆");break;
+            case 4:
+                Check(row.Number==8,"wrap to first result");Click(d,"上一筆");break;
+            case 5:
+                Check(row.Number==48000,"wrap backwards to last result");
+                Click(d,"收起");break;
+            }
+            return ++step==6;
+        });
+        step=0;
+        ExerciseView(a,t,path+"search.log",d=>{
+            if(t.Files.Busy)return false;
+            if(step==0){Click(d,"原文");step++;return false;}
+            var query=ChildrenOf<TextBox>(d).First(x=>!x.IsReadOnly);
+            var plain=ChildrenOf<TextBox>(d).First(x=>x.IsReadOnly);
+            switch(step){
+            case 1:Click(d,"搜尋   Ctrl+F");query.Text="完成ok";break;
+            case 2:
+                if(!HasStatus(d,"1 / 4 筆"))return false;
+                Check(plain.SelectedText=="完成OK","raw text selects UTF-8 search result");
+                Click(d,"下一筆");break;
+            case 3:
+                Check(plain.SelectedText=="完成ok"&&HasStatus(d,"24001"),"raw cross-page navigation");
+                query.Text="not-in-the-log";break;
+            case 4:
+                if(!HasStatus(d,"找不到相符文字"))return false;
+                Check(plain.SelectionLength==0&&!ActionButton(d,"下一筆").IsEnabled,"no hit after full scan");
+                query.Text="完成ok";break;
+            case 5:
+                if(!HasStatus(d,"1 / 4 筆"))return false;
+                File.WriteAllText("replace.search","1");Click(d,"下一筆");break;
+            case 6:
+                Check(HasStatus(d,"檔案已變更")&&!ActionButton(d,"上一筆").IsEnabled,"replaced file invalidates result offsets");
+                return true;
+            }
+            step++;return false;
+        });
+        step=0;
+        ExerciseView(a,t,path+"cancel.log",d=>{
+            switch(step){
+            case 0:
+                Click(d,"搜尋   Ctrl+F");ChildrenOf<TextBox>(d).First().Text="line";break;
+            case 1:
+                if(!File.Exists("search1.started"))return false;
+                Check(t.Files.Busy,"search runs off UI thread");PreviewKey(d,Key.Escape);
+                File.WriteAllText("search1.finish","1");break;
+            case 2:
+                if(t.Files.Busy)return false;
+                Check(!ActionButton(d,"收起").IsVisible,"escape cancels search and leaves preview open");
+                Click(d,"搜尋   Ctrl+F");ChildrenOf<TextBox>(d).First().Text="content";break;
+            case 3:
+                if(!File.Exists("search2.started"))return false;
+                ChildrenOf<TextBox>(d).First().Text="last one";
+                File.WriteAllText("search2.finish","1");break;
+            case 4:
+                if(t.Files.Busy||!HasStatus(d,"1 / 1 筆"))return false;
+                var row=(CodeRow)ChildrenOf<ListBox>(d).Single().SelectedItem;
+                Check(row.Number==54001&&row.Value=="last one","new query supersedes a delayed search");
+                return true;
+            }
+            step++;return false;
+        });
+        step=0;
+        ExerciseView(a,t,path+"broken.log",d=>{
+            if(step++==0){Click(d,"搜尋   Ctrl+F");ChildrenOf<TextBox>(d).First().Text="fail";return false;}
+            if(!HasStatus(d,"無法辨識"))return false;
+            Check(!t.Files.Busy,"invalid UTF-8 outside tail reported, SFTP released");return true;
+        });
+    }
     static void AllPreviews(Workspace a,Session t){
         var path="./reports/";
         int gallery=0;
@@ -237,6 +382,7 @@ namespace Workstation {
             return true;
         });
         ScrollChecks(a,t,path);
+        FullSearchChecks(a,t,path);
         int step=0;
         ExerciseView(a,t,path+"paging.log",d=>{
             if(t.Files.Busy)return false;

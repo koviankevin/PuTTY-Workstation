@@ -42,6 +42,14 @@ one.reports={
     'history.log':b''.join(f'記錄 {n:05d}\r\n'.encode() for n in range(20000)),
     'late.log':b''.join(f'line {n:05d}\n'.encode() for n in range(1000)),
     'paging.log':b''.join(f'INFO line {n:05d}\n'.encode() for n in range(20000)),
+    'search.log':b''.join((f'INFO item {n:05d}'+
+        (' 完成OK' if n in (7,47999) else ' 完成ok 完成OK' if n==24000 else '')+
+        ('\r\n' if n!=47999 else '')).encode() for n in range(48000)),
+    'wide.log':b'x'*(262144-2)+'中文boundary'.encode()+b'z'*262144+b'END',
+    'cancel.log':b'line content\n'*54000+b'last one\n',
+    'broken.log':b'\xff\xfe'+b'line\n'*60000,
+    'large-search.log':b'a'*12+b' match here\n'+(b'.'*127+b'\n')*73728+b'last MATCH HERE\n',
+    'horizontal.txt':b'word '*300+b'\n',
     'core.sv':b'// Four-stage pipeline\nmodule core_top (\n    input  logic clk,\n    input  logic reset_n,\n    input  logic [7:0] data_in,\n    output logic [7:0] data_out\n);\n    always_ff @(posedge clk) begin\n        if (!reset_n)\n            data_out <= 0;\n        else\n            data_out <= data_in;\n    end\nendmodule\n',
     'unicode.txt':('漢'*90000).encode(),
     'bad.txt':b'\xff\xfe',
@@ -139,7 +147,7 @@ try:
                     print('PASS raw ^V and exact local/remote SGR mouse routing')
                 if j==2:exercise_tunnels()
                 if j==2 and pictures:
-                    wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),60,'docked image')
+                    wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),90,'docked image')
                     assert len(one.requests)==1 and not two.requests
                     result=Image.open(io.BytesIO(one.requests[0].data))
                     assert result.convert('RGB').tobytes()==image.tobytes()

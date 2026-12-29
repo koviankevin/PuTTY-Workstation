@@ -153,6 +153,13 @@ class File(p.SFTPHandle):
         assert len(self.data)==off
         self.data.extend(block);return p.SFTP_OK
     def read(self,off,size):
+        if self.path=='./reports/cancel.log' and off==0:
+            folder=self.owner.preview_dir
+            for n in (1,2):
+                if not (folder/f'search{n}.started').exists():
+                    (folder/f'search{n}.started').touch()
+                    wait(lambda:(folder/f'search{n}.finish').exists(),5,'release paused search')
+                    break
         if self.path=='./reports/build.log':
             self.owner.sparse_reads.append(off)
             assert off>=5*1024**3-262144
@@ -194,6 +201,9 @@ class Store(p.SFTPServerInterface):
             entry('bad/name',0o100600,0)
             entry('invisible\u202efile',0o100600,0)
         if path=='./reports' and hasattr(self.owner,'reports'):
+            if (self.owner.preview_dir/'replace.search').exists():
+                old=self.owner.reports['search.log']
+                self.owner.reports['search.log']=old.replace(b'INFO item',b'NEXT item')
             if (self.owner.preview_dir/'slow.now').exists() and not (self.owner.preview_dir/'poll.started').exists():
                 (self.owner.preview_dir/'poll.started').touch()
                 wait(lambda:(self.owner.preview_dir/'poll.finish').exists(),5,'resume delayed poll')

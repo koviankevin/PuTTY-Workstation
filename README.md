@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.3 · Windows x64
+# PuTTY Workstation 1.14.4 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.3/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.3/PuTTY-Workstation-1.14.3-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.4/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.4/PuTTY-Workstation-1.14.4-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -247,6 +247,8 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 追蹤 log 時往上捲，視窗底部會顯示「已暫停」。可繼續翻閱舊紀錄，捲回底部再看最新輸出。[查看暫停追蹤的畫面](screenshots/history.png)
 
+搜尋時，綠色標示目前這一筆，黃色標示其他相符文字。[查看全檔搜尋畫面](screenshots/full-search.png)
+
 | 內容 | 操作與限制 |
 |---|---|
 | 大檔案 | UTF-8 文字與原始碼捲到畫面上下緣時，自動讀取相鄰內容。往前讀取後保留原本正在看的位置。每次補讀最多 64 KiB 或 1,000 行，保留附近六段，翻回去時按需重讀。可用「開頭」和「檔尾」快速跳轉。 |
@@ -255,7 +257,8 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 | 快速寫入與輪替 | 兩次更新間新增超過 500 行，可向上捲回讀，只要資料還在同一份遠端檔案裡。預覽不會封存舊檔。補讀時若發現檔案縮短或交界內容改變，請按「檔尾」重新讀取。 |
 | HTML | 在 SFTP 選取 UTF-8 的 .html 或 .htm 後按空白鍵看原始碼。預覽不渲染網頁或執行腳本。 |
 | 原始碼 | 基本語法上色涵蓋常見程式語言、Verilog、SystemVerilog、部分 VHDL 和 Tcl 關鍵字。超長區段改以原文呈現。切換至「原文」可選字複製。 |
-| 搜尋 | 在文字預覽按 Ctrl + F 搜尋已載入區段，Enter 或 F3 到下一筆，搭配 Shift 回上一筆。行號從目前區段的 1 開始。表格和 Markdown 會切到原文搜尋。 |
+| 全檔搜尋 | 在文字預覽按 Ctrl + F，輸入要找的文字。搜尋不分大小寫，從檔頭找起。Enter 或 F3 找下一筆，搭配 Shift 找上一筆，到頭尾時循環。按 Esc 或「收起」取消搜尋並保留預覽。CSV、TSV 和 Markdown 會切到原文搜尋。 |
+| 搜尋大型檔案 | 只開了檔尾也能搜尋整份 UTF-8 檔案。停止輸入後透過同一條 SFTP 連線分段讀取，先顯示首筆，再顯示總筆數和檔案行號。完整搜尋會傳輸整份檔案的內容，不在本機磁碟建立副本。掃描以開始時的長度為準，若檔案持續寫入或已輪替，請重新搜尋。 |
 | PDF | 上限 32 MiB，由 Windows 內建元件在記憶體解碼。用左右鍵或按鈕翻頁，可輸入頁碼後按 Enter，按「符合寬度」放大。無密碼輸入功能，未提供文字搜尋與可點擊的連結。 |
 | CSV、TSV | 顯示前 256 KiB 內的完整紀錄，最多 2,000 列、100 欄。支援引號、跳脫引號、欄內換行。公式當作文字。可切至原文繼續分段瀏覽。 |
 | Markdown | 顯示前 256 KiB 內最多 1,800 行的基本排版，含標題、粗體、斜體、清單、引用、行內程式碼與程式碼區塊。外部連結和圖片僅顯示文字，不連線。 |

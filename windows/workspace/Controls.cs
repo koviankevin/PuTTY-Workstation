@@ -19,7 +19,7 @@ namespace Workstation {
     static readonly string[] accents={"#68E0BF","#85B6FF","#EDAE76","#D2A0FB","#FF9090","#D6DC7B"};
     static string Accent(Site site){return site.Production?"#FF8678":accents[site.Accent];}
     static string Tag(Site s){return (s.Production?"正式機   ":"")+s.Name;}
-    Window Sheet(string title,double width=610,double height=480){
+    Window Sheet(string title,double width=610,double height=480,Func<bool> escape=null){
         var area=w.IsLoaded?MonitorArea(System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(w).Handle)):SystemParameters.WorkArea;
         var d=new Window{Owner=w,Title=title,Width=Math.Min(width,area.Width),
             Height=Math.Min(height,area.Height),WindowStartupLocation=WindowStartupLocation.CenterOwner,
@@ -27,7 +27,11 @@ namespace Workstation {
             ShowInTaskbar=false,MinHeight=270,MinWidth=390,UseLayoutRounding=true};
         d.Resources.MergedDictionaries.Add(w.Resources);
         d.SourceInitialized+=delegate{int mode=1;Terminal.DwmSetWindowAttribute(new WindowInteropHelper(d).Handle,20,ref mode,4);};
-        d.PreviewKeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Escape)d.Close();};
+        d.PreviewKeyDown+=delegate(object o,KeyEventArgs e){
+            if(e.Key!=Key.Escape)return;
+            if(escape!=null&&escape())e.Handled=true;
+            else d.Close();
+        };
         return d;
     }
     static Button Link(string title,Action click,bool primary=false){

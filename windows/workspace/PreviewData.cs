@@ -11,7 +11,9 @@ namespace Workstation {
     internal long Start,End,Size;
     internal string Text;
     internal byte[] Head,Foot;
-    internal int FirstNumber=1,FocusLine;
+    internal long FirstNumber=1;
+    internal int FocusLine;
+    internal bool Numbered;
     internal static TextSlice Locate(Session t,string path,ulong length,int target){
         long edge=0;int first=1;
         while(edge<8*1024*1024){
@@ -19,7 +21,7 @@ namespace Workstation {
             int breaks=page.Text.Count(c=>c=='\n');
             int last=first+breaks-(page.Text.EndsWith("\n",StringComparison.Ordinal)?1:0);
             if(target>=first&&target<=last){
-                page.FirstNumber=first;page.FocusLine=target;return page;
+                page.FirstNumber=first;page.FocusLine=target;page.Numbered=true;return page;
             }
             if(page.End<=edge||page.End>=page.Size)throw new IOException("指定行號超過檔案範圍。");
             first+=breaks;edge=page.End;
@@ -88,7 +90,11 @@ namespace Workstation {
                     for(int i=start;i<end;i++)if(bytes[i]==10&&++lines==1000){end=i+1;break;}
                 }
             }
-            if(count!=0&&(start>=end||Array.IndexOf(bytes,(byte)0,start,end-start)>=0))
+            return Decode(bytes,start,end,offset,size,limited);
+        }
+    }
+    internal static TextSlice Decode(byte[] bytes,int start,int end,long offset,long size,bool limited=false){
+            if(size>0&&(start>=end||Array.IndexOf(bytes,(byte)0,start,end-start)>=0))
                 throw new IOException("檔案含二進位資料，無法以文字預覽。");
             string content;
             try{content=new UTF8Encoding(false,true).GetString(bytes,start,end-start);}
@@ -98,7 +104,6 @@ namespace Workstation {
             Buffer.BlockCopy(bytes,start,head,0,sample);Buffer.BlockCopy(bytes,end-sample,foot,0,sample);
             return new TextSlice{Start=offset+start,End=offset+end,Size=size,Limited=limited,Head=head,Foot=foot,
                 Text=content.Replace("\r\n","\n").Replace('\r','\n')};
-        }
     }
  }
  // A moving window of contiguous UTF-8 slices. Evicted slices are fetched
@@ -156,7 +161,7 @@ namespace Workstation {
     }
  }
  internal partial class Workspace {
-    static string PlainSlice(TextSlice s){
+    internal static string PlainSlice(TextSlice s){
         return CleanText(s.Text).TrimStart('\uFEFF');
     }
     static RemoteEntry FindRemote(Session t,string dir,string name){
