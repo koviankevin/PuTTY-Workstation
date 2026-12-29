@@ -41,6 +41,19 @@ namespace Workstation {
         timer.Start();a.PickedFile(t,new FilePick{Name=model});
         Until(()=>!timer.IsEnabled,"preview window for clicked model");
         Check(seen&&f.Directory=="."&&!f.Loaded,"TFLite binary preview from foreground cwd keeps SFTP home");
+        var shellDrop=DropDirectory(t,epoch);
+        Until(()=>shellDrop.IsCompleted,"resolve drop at shell prompt");
+        Check(shellDrop.Result.Directory=="/work/with space"&&f.Directory=="."&&!f.Loaded,
+              "terminal drop defaults to shell cwd and preserves unopened SFTP");
+        var dropped=new[]{Path.GetFullPath("pane-second.txt")};
+        File.WriteAllText(dropped[0],"drop fixture");
+        var send=a.DropTransfer(t,epoch,dropped,DropTargets(shellDrop.Result.Directory,dropped),false);
+        Until(()=>send.IsCompleted,"terminal upload to the resolved shell directory");
+        send.GetAwaiter().GetResult();
+        var missing=DropDirectory(t,epoch);
+        Until(()=>missing.IsCompleted,"unbound upload lookup");
+        Check(missing.Result.Directory==t.Target.ImageDir&&missing.Result.Label.Contains("備用"),
+              "unbound lookup explicitly labels the fallback");
         foreach(int mode in new[]{1,2}){
             var serializer=new System.Xml.Serialization.XmlSerializer(typeof(Site));
             var saved=(Site)serializer.Deserialize(new StringReader("<Site><PaneMode>"+mode+"</PaneMode></Site>"));
@@ -63,6 +76,19 @@ namespace Workstation {
         a.BrowseTo(t,"/work/with space");
         Until(()=>!f.Busy&&f.Directory=="/work/with space","manual SFTP path");
         Check(f.Entries.Any(x=>x.Name=="readme.txt"),"manual path contains files");
+        var paneDrop=DropDirectory(t,epoch);
+        Until(()=>paneDrop.IsCompleted,"resolve drop in active pane");
+        Check(paneDrop.Result.Directory=="/work/測試"&&f.Directory=="/work/with space",
+              "active pane wins over a previously browsed SFTP directory");
+        var ambiguous=DropDirectory(t,epoch);
+        Until(()=>ambiguous.IsCompleted,"ambiguous upload lookup");
+        Check(ambiguous.Result.Directory==f.Directory&&ambiguous.Result.Label.Contains("無法確認"),
+              "ambiguous lookup labels SFTP fallback");
+        t.Target.PaneMode=3;
+        var pinned=DropDirectory(t,epoch);
+        Check(pinned.IsCompleted&&pinned.Result.Directory==f.Directory&&!f.Busy,
+              "pinned SFTP bypasses terminal lookup");
+        t.Target.PaneMode=0;
         File.WriteAllBytes("pane-upload.txt",Encoding.ASCII.GetBytes("pane test"));
         var paths=new[]{Path.GetFullPath("pane-upload.txt")};
         var upload=a.DropTransfer(t,epoch,paths,DropTargets(f.Directory,paths),false);

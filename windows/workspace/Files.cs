@@ -368,7 +368,14 @@ namespace Workstation {
         int finished=0;
         try{
             if(op==Sftp.List){
+                int epoch=t.Epoch;
                 var entries=await Task.Run(()=>Sftp.Run(t.Engine,op,remote,null));
+                // The initial SSH ready event can arrive during this listing.
+                // A disconnect or reconnect invalidates the reply.
+                if(epoch!=t.Epoch&&!(epoch==0&&t.Epoch==1&&!t.Retrying)){
+                    FinishRequest(t);return;
+                }
+                state.PendingOpen=false;
                 state.Loaded=true;state.Directory=remote;state.Entries=entries;
                 state.Note=entries.Count==0?"目錄是空的":entries.Count+" 個項目";
             }else{

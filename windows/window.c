@@ -214,6 +214,17 @@ static HICON trust_icon = INVALID_HANDLE_VALUE;
 const bool share_can_be_downstream = true;
 const bool share_can_be_upstream = true;
 
+static bool terminal_has_focus(HWND hwnd)
+{
+#ifdef PUTTY_WORKSTATION
+    /* The WPF host is the foreground window even when this child owns
+     * keyboard focus. Other tabs and the host's controls must not match. */
+    if (workstation_tab && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD))
+        return GetFocus() == hwnd;
+#endif
+    return GetForegroundWindow() == hwnd;
+}
+
 static bool is_utf8(WinGuiSeat *wgs)
 {
     return wgs->ucsdata.line_codepage == CP_UTF8;
@@ -926,7 +937,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
         SetForegroundWindow(wgs->term_hwnd);
     }
 
-    term_set_focus(wgs->term, GetForegroundWindow() == wgs->term_hwnd);
+    term_set_focus(wgs->term, terminal_has_focus(wgs->term_hwnd));
     UpdateWindow(wgs->term_hwnd);
 
     gui_terminal_ready(wgs->term_hwnd, &wgs->seat, wgs->backend);
@@ -958,7 +969,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
         } else {
             timeout = INFINITE;
             /* The messages seem unreliable; especially if we're being tricky */
-            term_set_focus(wgs->term, GetForegroundWindow() == wgs->term_hwnd);
+            term_set_focus(wgs->term, terminal_has_focus(wgs->term_hwnd));
         }
 
         HandleWaitList *hwl = get_handle_wait_list();
@@ -3434,6 +3445,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_KILLFOCUS:
         show_mouseptr(wgs, true);
         term_set_focus(wgs->term, false);
+        wgs->ime_composing = false;
+        wgs->ime_candidates = 0;
         DestroyCaret();
         wgs->caret_x = wgs->caret_y = -1; /* ensure caret replaced next time */
         term_update(wgs->term);
@@ -3831,15 +3844,49 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_INPUTLANGCHANGE:
         /* wParam == Font number */
         /* lParam == Locale */
+        wgs->ime_composing = false;
+        wgs->ime_candidates = 0;
         set_input_locale(wgs, (HKL)lParam);
         sys_cursor_update(wgs);
         break;
       case WM_IME_STARTCOMPOSITION: {
         HIMC hImc = ImmGetContext(hwnd);
-        ImmSetCompositionFont(hImc, &wgs->lfont);
-        ImmReleaseContext(hwnd, hImc);
+        if (hImc) {
+            ImmSetCompositionFont(hImc, &wgs->lfont);
+            ImmReleaseContext(hwnd, hImc);
+        }
+#ifdef PUTTY_WORKSTATION
+        if (workstation_tab && wgs->term->has_focus && !wgs->ime_composing) {
+            /* A remote redraw must not drag the preedit across the screen.
+             * Save a cell, not pixels, so zoom and resize still work. */
+            wgs->ime_col = wgs->term->curs.x;
+            wgs->ime_row = wgs->term->curs.y - wgs->term->disptop;
+            wgs->ime_composing = true;
+            wgs->ime_candidates |= 1; /* default list until notified */
+            sys_cursor_update(wgs);
+        }
+#endif
         break;
       }
+#ifdef PUTTY_WORKSTATION
+      case WM_IME_NOTIFY:
+        if (workstation_tab && wgs && wgs->term && wgs->term->has_focus) {
+            if (wParam == IMN_OPENCANDIDATE) {
+                wgs->ime_candidates |= (DWORD)lParam & 0x0f;
+                sys_cursor_update(wgs);
+            } else if (wParam == IMN_CLOSECANDIDATE) {
+                wgs->ime_candidates &= ~(DWORD)lParam;
+            }
+        }
+        break;
+#endif
+      case WM_IME_ENDCOMPOSITION:
+        if (wgs && (wgs->ime_composing || wgs->ime_candidates)) {
+            wgs->ime_composing = false;
+            wgs->ime_candidates = 0;
+            sys_cursor_update(wgs);
+        }
+        break;
       case WM_IME_COMPOSITION: {
         HIMC hIMC;
         int n;
@@ -4030,38 +4077,34 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
  * helper software tracks the system caret, so we should arrange to
  * have one.)
  */
-static void wintw_set_cursor_pos(TermWin *tw, int x, int y)
+static void position_caret(WinGuiSeat *wgs, int x, int y, bool force)
 {
-    WinGuiSeat *wgs = container_of(tw, WinGuiSeat, termwin);
-    int cx, cy;
-
-    if (!wgs->term->has_focus) return;
-
-    /*
-     * Avoid gratuitously re-updating the cursor position and IMM
-     * window if there's no actual change required.
-     */
-    cx = x * wgs->font_width + wgs->offset_width;
-    cy = y * wgs->font_height + wgs->offset_height;
-    if (cx == wgs->caret_x && cy == wgs->caret_y)
-        return;
-    wgs->caret_x = cx;
-    wgs->caret_y = cy;
-
-    sys_cursor_update(wgs);
-}
-
-static void sys_cursor_update(WinGuiSeat *wgs)
-{
-    COMPOSITIONFORM cf;
+    COMPOSITIONFORM cf = {0};
     HIMC hIMC;
 
     if (!wgs->term->has_focus) return;
 
-    if (wgs->caret_x < 0 || wgs->caret_y < 0)
+    if (wgs->ime_composing) {
+        x = wgs->ime_col;
+        y = wgs->ime_row;
+    }
+#ifdef PUTTY_WORKSTATION
+    if (workstation_tab) {
+        x = max(0, min(x, wgs->term->cols - 1));
+        y = max(0, min(y, wgs->term->rows - 1));
+    }
+#endif
+    int cx = x * wgs->font_width + wgs->offset_width;
+    int cy = y * wgs->font_height + wgs->offset_height;
+    /* Avoid resetting the IMM window on every terminal repaint. */
+    if (!force && cx == wgs->caret_x && cy == wgs->caret_y)
+        return;
+    wgs->caret_x = cx;
+    wgs->caret_y = cy;
+    if (cx < 0 || cy < 0)
         return;
 
-    SetCaretPos(wgs->caret_x, wgs->caret_y);
+    SetCaretPos(cx, cy);
 
     /* IMM calls on Win98 and beyond only */
     if (osPlatformId == VER_PLATFORM_WIN32s) return; /* 3.11 */
@@ -4069,14 +4112,42 @@ static void sys_cursor_update(WinGuiSeat *wgs)
     if (osPlatformId == VER_PLATFORM_WIN32_WINDOWS &&
         osMinorVersion == 0) return; /* 95 */
 
-    /* we should have the IMM functions */
     hIMC = ImmGetContext(wgs->term_hwnd);
+    if (!hIMC) return;
     cf.dwStyle = CFS_POINT;
-    cf.ptCurrentPos.x = wgs->caret_x;
-    cf.ptCurrentPos.y = wgs->caret_y;
+    cf.ptCurrentPos.x = cx;
+    cf.ptCurrentPos.y = cy;
     ImmSetCompositionWindow(hIMC, &cf);
 
+    if (wgs->ime_candidates) {
+        /* Ask the IME to keep its candidates clear of the input cell.
+         * Both forms use coordinates relative to the terminal client. */
+        CANDIDATEFORM candidate = {0};
+        candidate.dwStyle = CFS_EXCLUDE;
+        candidate.ptCurrentPos = cf.ptCurrentPos;
+        SetRect(&candidate.rcArea, cx, cy,
+                cx + wgs->font_width, cy + wgs->font_height);
+        for (DWORD i = 0; i < 4; i++) {
+            if (wgs->ime_candidates & (1u << i)) {
+                candidate.dwIndex = i;
+                ImmSetCandidateWindow(hIMC, &candidate);
+            }
+        }
+    }
     ImmReleaseContext(wgs->term_hwnd, hIMC);
+}
+
+static void wintw_set_cursor_pos(TermWin *tw, int x, int y)
+{
+    WinGuiSeat *wgs = container_of(tw, WinGuiSeat, termwin);
+    position_caret(wgs, x, y, false);
+}
+
+static void sys_cursor_update(WinGuiSeat *wgs)
+{
+    if (!wgs || !wgs->term) return;
+    Terminal *term = wgs->term;
+    position_caret(wgs, term->curs.x, term->curs.y - term->disptop, true);
 }
 
 static void draw_horizontal_line_on_text(

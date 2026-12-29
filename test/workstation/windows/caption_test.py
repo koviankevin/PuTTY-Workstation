@@ -47,7 +47,7 @@ def dialog_with(windows,kind,expected):
                 if e.winerror!=1400:raise
     return wait(find,10,kind)
 
-def connected(exe):
+def connected(exe,exercise=None):
     f=Fixture()
     try:
         with TemporaryDirectory(dir=ROOT/'qa') as temp:
@@ -71,6 +71,7 @@ def connected(exe):
                 child=wait(lambda:next((h for h in enum(main) if cls(h)=='PuTTY'),None))
                 try:
                     inspect(main,child,'connected',False)
+                    if exercise:exercise(main,child,f)
                     show(main,3)
                     wait(lambda:api(U,'IsZoomed',I,H)(main))
                     inspect(main,child,'maximized',False)

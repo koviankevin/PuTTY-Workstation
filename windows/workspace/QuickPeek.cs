@@ -84,8 +84,7 @@ namespace Workstation {
         if(t.Target.PaneMode!=0)return ProjectRoot(t);
         if(name.StartsWith("/")||name.StartsWith("~/"))return null;
         if(t.Target.Follow&&FilePick.Absolute(hint))return hint;
-        try{return PaneLocation.PreviewDirectory(await Query(t,epoch,Sftp.Locate));}
-        catch(Exception){return null;}
+        return await TerminalDirectory(t,epoch);
     }
     async void PickedFile(Session t,FilePick hit){
         if(locked||t!=active||!tabs.Contains(t))return;

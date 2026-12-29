@@ -61,15 +61,35 @@ namespace Workstation {
         if(Encoding.UTF8.GetByteCount(text)>8192)throw new IOException("路徑過長，請分批上傳。");
         return text;
     }
+    static void CheckDropSources(string[] paths){
+        if(paths.Length==0||paths.Length>32||paths.Any(p=>!Regex.IsMatch(p,@"\A[A-Za-z]:\\")||Regex.IsMatch(p,@"[\p{Cc}\p{Cf}]")))
+            throw new IOException("請拖入 1 至 32 個本機一般檔案。");
+        if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
+            throw new IOException("終端只接受一般檔案。資料夾請用 SFTP 檔案總管。");
+    }
     static string[] DropTargets(string dir,string[] paths){
         if(!FilePick.Absolute(dir)||dir.Split('/').Any(x=>x==".."||x=="."))
             throw new IOException("請輸入遠端絕對目錄。");
-        if(paths.Length==0||paths.Length>32||paths.Any(p=>!Regex.IsMatch(p,@"\A[A-Za-z]:\\")||Regex.IsMatch(p,@"[\p{Cc}\p{Cf}]")))
-            throw new IOException("請拖入 1 至 32 個本機一般檔案。");
-        var names=Destinations(dir,paths);
-        if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
-            throw new IOException("終端只接受一般檔案。資料夾請用 SFTP 檔案總管。");
-        return names;
+        CheckDropSources(paths);
+        return Destinations(dir,paths);
+    }
+    sealed class DropLocation {
+        internal readonly string Directory,Label;
+        internal DropLocation(string path,string label){Directory=path;Label=label;}
+    }
+    static async Task<DropLocation> DropDirectory(Session t,int epoch){
+        if(t.Target.PaneMode==3){
+            if(FilePick.Absolute(t.Files.Directory))
+                return new DropLocation(t.Files.Directory,"固定的 SFTP 目錄");
+            return new DropLocation("","SFTP 位置是相對路徑，請輸入遠端絕對目錄");
+        }
+        var path=await TerminalDirectory(t,epoch);
+        if(FilePick.Absolute(path))return new DropLocation(path,"目前終端目錄");
+        if(t.Target.Follow&&FilePick.Absolute(t.Cwd))
+            return new DropLocation(t.Cwd,"無法確認目前目錄，請核對 Shell 上次回報的位置");
+        if(FilePick.Absolute(t.Files.Directory))
+            return new DropLocation(t.Files.Directory,"無法確認終端目錄，暫用 SFTP 目錄");
+        return new DropLocation(t.Target.ImageDir,"無法確認終端目錄，請核對備用位置");
     }
     async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert){
         if(!Live(t,epoch)||t!=active||t.Files.Busy)throw new IOException("請先確認目前分頁和連線。");
@@ -93,10 +113,10 @@ namespace Workstation {
             LogTransfer(t,"終端上傳   ·   "+paths.Length+" 個檔案");
         }finally{FinishRequest(t);}
     }
-    void DropPrompt(Session t,int epoch,string[] paths){
+    void DropPrompt(Session t,int epoch,string[] paths,DropLocation location){
         var d=Sheet("拖入終端",625,465);var root=Body(d);var foot=Footer(root);
         var page=Page("上傳到終端",Tag(t.Target)+"    ·    "+t.Target.Endpoint);
-        var where=Input(page,"遠端目錄",FilePick.Absolute(t.Files.Directory)?t.Files.Directory:t.Target.ImageDir,4096);
+        var where=Input(page,location.Label,location.Directory,4096);
         var paste=Flag(page,"傳輸成功後填入此分頁，不按 Enter",true);
         var note=Info("使用 SFTP 建立新檔，不覆寫。請確認上傳目錄，傳輸期間請勿切換遠端程式。");
         page.Children.Add(note);
@@ -154,7 +174,11 @@ namespace Workstation {
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
             if(kind==9){
                 string[] paths=Encoding.Unicode.GetString(bytes).Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries);
-                DropTargets("/tmp",paths);DropPrompt(t,epoch,paths);
+                CheckDropSources(paths);
+                int revision=t.DirectoryRevision;
+                var location=await DropDirectory(t,epoch);
+                if(!Live(t,epoch)||t!=active||!w.IsEnabled||revision!=t.DirectoryRevision)return;
+                DropPrompt(t,epoch,paths,location);
             }else if(kind==10)Floating(t,epoch,Encoding.Unicode.GetString(bytes).TrimEnd('\0'));
             else{
                 var hit=FilePick.Decode(bytes);

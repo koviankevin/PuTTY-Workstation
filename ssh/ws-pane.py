@@ -49,14 +49,13 @@ def attached(worker):
     return matches
 
 
-def shell_path(worker):
-    # Only inspect PTY children of this connection's SSH worker. Do not
-    # read command lines, shell history, environment files or terminal text.
-    with open('/proc/%d/task/%d/children' % (worker, worker), 'rb') as stream:
+def tty_children(parent):
+    # Only inspect direct PTY children within this login. Do not read
+    # command lines, shell history, environment files or terminal text.
+    with open('/proc/%d/task/%d/children' % (parent, parent), 'rb') as stream:
         children = stream.read(4097)
     if len(children) > 4096:
-        return None
-    sessions = []
+        raise ValueError('too many children')
     for child in children.split():
         pid = int(child)
         try:
@@ -65,8 +64,12 @@ def shell_path(worker):
         except FileNotFoundError:
             continue
         fields = fields.split()
-        if int(fields[1]) == worker and int(fields[4]) != 0:
-            sessions.append((pid, name.split(b'(', 1)[1], fields))
+        if int(fields[1]) == parent and int(fields[4]) != 0:
+            yield pid, name.split(b'(', 1)[1], fields
+
+
+def shell_path(worker):
+    sessions = list(tty_children(worker))
     if len(sessions) != 1:
         return None
     pid, name, fields = sessions[0]
@@ -75,6 +78,13 @@ def shell_path(worker):
         return None
     if fields[2] != fields[5] or int(fields[3]) != pid:
         return None  # not the foreground login shell
+    # A login script can start tmux before Bash enables job control.
+    # Its waiting shell still belongs to the foreground process group.
+    # A child sharing that group and PTY means the shell is not a safe
+    # source of cwd. Fall through to the connection-bound client lookup.
+    if any(child[4] == fields[4] and child[2] == fields[5]
+           for _, _, child in tty_children(pid)):
+        return None
     path = os.readlink(b'/proc/%d/cwd' % pid)
     if (not path.startswith(b'/') or len(path) > 4096 or path.endswith(b' (deleted)') or
             any(unicodedata.category(c) in ('Cc', 'Cf') for c in path.decode('utf-8'))):

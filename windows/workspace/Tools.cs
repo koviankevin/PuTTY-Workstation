@@ -173,8 +173,12 @@ namespace Workstation {
             if(kind==2){
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
             }
-            t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;t.Files.PendingOpen=t.Files.Open;
-            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.Files.Loaded=false;t.NotifyOnce=false;
+            t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;
+            // A newly docked tab may have listed its home before the queued
+            // initial ready event. Only reuse a result from this first login.
+            bool listed=kind==1&&t.Epoch==0&&t.Files.Loaded&&!t.Files.Error;
+            t.Files.PendingOpen=t.Files.Open&&!listed;t.Files.Loaded=listed;
+            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.NotifyOnce=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
             if(kind==1){
                 t.NextReady=DateTime.MinValue;

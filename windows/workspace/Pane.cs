@@ -21,7 +21,7 @@ namespace Workstation {
             throw new IOException("無法確認遠端目錄。");
         return path;
     }
-    internal static string PreviewDirectory(byte[] reply){
+    internal static string LookupDirectory(byte[] reply){
         if(reply.Length<=5550){
             var match=Regex.Match(Encoding.ASCII.GetString(reply),@"\APW-CWD-1 ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");
             if(match.Success)return DirectoryName(match.Groups[1].Value);
@@ -41,6 +41,12 @@ namespace Workstation {
     }
  }
  internal partial class Workspace {
+    // A single read-only query on this SSH connection. Do not move SFTP
+    // or type a command into the user's terminal.
+    static async Task<string> TerminalDirectory(Session t,int epoch){
+        try{return PaneLocation.LookupDirectory(await Query(t,epoch,Sftp.Locate));}
+        catch(Exception){return null;}
+    }
     void PaneCaption(Session t){
         string name=t.Target.PaneMode==3?"固定  ·  ":t.Target.Follow?"Shell  ·  ":"";
         var bar=Text("Destination");

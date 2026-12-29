@@ -80,6 +80,9 @@ struct WinGuiSeat {
 
     HBITMAP caretbm;
     int caret_x, caret_y;
+    bool ime_composing;
+    int ime_col, ime_row;
+    DWORD ime_candidates;
 
     int kbd_codepage;
 

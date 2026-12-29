@@ -1,8 +1,10 @@
-# PuTTY Workstation 1.14.0 · Windows x64
+# PuTTY Workstation 1.14.1 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.0/PuTTY-Workstation-1.14.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.1/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.1/PuTTY-Workstation-1.14.1-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
-新站台預設進入 SSH Shell，原生站台會套用自己的啟動設定。分頁、SFTP、預覽和轉送都能按需開啟。1.14 起不再內建 Git 工作台或追蹤 tmux 工作目錄。可直接在遠端執行 git 和 tmux。
+1.14.1 修正內嵌終端機的中文輸入位置。組字期間即使遠端畫面重繪，也會保留起始格，並向輸入法提供候選視窗的定位資訊。
+
+新站台預設進入 SSH Shell，原生站台會套用自己的啟動設定。分頁、SFTP、預覽和轉送都能按需開啟。1.14 起已移除內建 Git 工作台與 tmux 背景目錄追蹤。可直接在遠端執行 git 和 tmux。預覽或拖入檔案時才按需查詢終端目錄。
 
 下載後直接開啟 `PuTTY-Workstation.exe`。工作台與原生 PuTTY 已合併為單一檔案，每條 SSH 連線仍會用同一個 EXE 開獨立程序。工作管理員看到多個同名程序是正常的。程式不需要旁邊的 `PuTTY-Core.exe`，也不會在暫存目錄展開另一份核心。
 
@@ -46,6 +48,10 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 ## SFTP 工作目錄
 
 按 **Ctrl + Shift + E** 開啟檔案總管。路徑欄輸入 `.` 並按 Enter 可回到登入起始目錄，也可以輸入絕對路徑。點上方主機名稱能選擇登入家目錄或固定目前的 SFTP 目錄。舊站台若曾選擇自動跟隨或手動同步 tmux，升級後會使用預設模式。SFTP 不需 Python 或 tmux。
+
+把一般檔案直接拖到**終端機**，確認框會優先帶入當下的終端目錄。這需要 Linux、Python 3、可讀取的 `/proc` 和 SSH 命令通道。只辨識同一條 SSH 連線的前景登入 Shell 或預設 tmux socket 中唯一對應的用戶端，不會在命令列輸入 `pwd`，也不會改變 SFTP 的瀏覽位置。若已選「固定在 SFTP 目錄」，會沿用固定位置，相對路徑須補成絕對路徑。
+
+無法確認時，欄位會註明備用位置。依序使用已開啟跟隨的 Shell 上次回報、SFTP 絕對目錄或站台貼圖目錄（預設 `/tmp`）。確認前可直接修改。要傳到指定資料夾，可把檔案或整個資料夾拖到 **SFTP 清單**。
 
 選取檔案按 **Space** 預覽，按 **F2** 編輯支援的文字檔。上傳可把本機檔案或資料夾拖到右側清單，請核對主機與上傳位置。
 
@@ -201,7 +207,7 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 - **Ctrl + 左鍵** 點同一行的 HTTP 或 HTTPS 網址。核對完整網址後才會開啟預設瀏覽器。遇到 localhost 或 127.0.0.1，確認後會使用同一 SSH 分頁建立或沿用 IPv4 本機轉送。埠已被占用時，會建議替代的本機埠。轉送會持續到手動關閉或斷線。
 - **Ctrl + Shift + 左鍵** 點 `src/core.sv:123:4`、`main.py#L27` 或 Python 的 `File "demo.py", line 8`。可定位 UTF-8 文字行號，最多從檔頭掃描 8 MiB。目錄不確定時會先請你確認路徑。
-- **拖入檔案** 把 1 至 32 個本機一般檔拖至終端，確認主機、分頁與遠端絕對目錄。透過 SFTP 建新檔，不覆寫。全部成功後可填入經 POSIX shell 引號處理的路徑，不送出 Enter。若目標是其他應用程式，可取消勾選填入路徑。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
+- **拖入終端機** 把 1 至 32 個本機一般檔拖入終端機。上傳前會透過目前 SSH 連線查一次前景 Shell 目錄，不需要 tmux。若已在 tmux 中，會嘗試辨識這條連線的作用中窗格。請核對分頁、主機和遠端絕對目錄，再按「確認上傳」。透過 SFTP 建新檔，不覆寫。全部成功後可填入經 POSIX shell 引號處理的路徑，不送出 Enter。若目標是其他應用程式，可取消勾選填入路徑。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
 - **選字浮動選單** 預設關閉。可在「進階設定 → 指令與快捷鍵」勾選，儲存後重新連線。PuTTY 本機完成短文字拖選時，可複製、搜尋或預覽檔案與連結。
 
 ## 快速搜尋

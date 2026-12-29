@@ -179,7 +179,9 @@ try:
                         temp.folders.add('/work/測試')
                         temp.preview_answers=[b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
                             b'PW-PANE-1 '+right,b'PW-PANE-1 ambiguous',
-                            b'PW-CWD-1 '+base64.b64encode('/work/測試'.encode())]
+                            b'PW-CWD-1 '+base64.b64encode('/work/測試'.encode()),
+                            b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
+                            b'PW-PANE-1 unbound',b'PW-PANE-1 '+right,b'PW-PANE-1 ambiguous']
                         temp.folders.add('/large')
                     extra_sessions.append(temp)
                     path=run/('pid'+str(j))
@@ -216,10 +218,11 @@ try:
                 if (run/'error.txt').exists():raise AssertionError((run/'error.txt').read_text(encoding='utf-8')[:500])
                 assert extra_sessions[0].pane_queries==0
                 assert temp.pane_queries==0 and not temp.preview_answers
-                assert configured.listed==['.']
+                assert configured.listed==['.'],configured.listed
                 print('PASS full PuTTY Open returns to a tab, one SSH login, SFTP home')
                 assert '/large' in temp.listed
                 assert temp.files['/work/with space/pane-upload.txt'].data==b'pane test'
+                assert temp.files['/work/with space/pane-second.txt'].data==b'drop fixture'
                 print("PASS no directory tracking, large SFTP listing and upload to selected folder")
                 assert all(s.auth==1 and not s.received and not s.commands for s in extra_sessions)
                 print('PASS reopen and duplicate, independent SSH without replay')

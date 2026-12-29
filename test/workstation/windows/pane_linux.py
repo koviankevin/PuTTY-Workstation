@@ -113,6 +113,34 @@ SetEnv TMUX_TMPDIR={root}
         print('PASS foreground shell directory after three changes, no OSC or tmux')
         assert preview('b')[-1]==base64.b64encode(os.fsencode(dirs[2]))
         print('PASS one-shot file lookup for a real tmux pane')
+        # Start tmux from the already running Bash session. The original
+        # shell is still alive, but its cwd must not override the active pane.
+        tm('new-session','-d','-s','c','-c',str(dirs[0]),'exec sleep 180')
+        shell.stdin.write(b'tmux attach-session -t c\n')
+        shell.stdin.flush()
+        wait(lambda:len(tm('list-clients').splitlines())==3)
+        def foreground(directory):
+            reply=preview('c')
+            assert len(reply)==5 and reply[0]==b'PW-PANE-1',reply[:2]
+            assert base64.b64decode(reply[4],validate=True)==os.fsencode(directory)
+        foreground(dirs[0])
+        tm('split-window','-h','-t','c','-c',str(dirs[1]),'exec sleep 180')
+        foreground(dirs[1])
+        tm('select-pane','-t','c:0.0')
+        foreground(dirs[0])
+        tm('detach-client','-s','c')
+        wait(lambda:len(tm('list-clients').splitlines())==2)
+        wait(lambda:preview('c')==[b'PW-CWD-1',base64.b64encode(os.fsencode(dirs[2]))])
+        print('PASS Bash to tmux, selected pane overrides parent shell, detach restores shell cwd')
+        # Without job control, the waiting shell and the tmux client share
+        # the foreground process group, as can happen from a startup file.
+        shell.stdin.write(b'set +m\ntmux attach-session -t c\n')
+        shell.stdin.flush()
+        wait(lambda:len(tm('list-clients').splitlines())==3)
+        foreground(dirs[0])
+        tm('detach-client','-s','c')
+        wait(lambda:len(tm('list-clients').splitlines())==2)
+        print('PASS tmux shares foreground process group with waiting Bash')
         extra=sp.Popen(ssh('a')+['-tt','127.0.0.1','exec tmux attach-session -t b'],
                        env=env,stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.PIPE)
         clients.append(extra)
