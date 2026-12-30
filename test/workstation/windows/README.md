@@ -75,7 +75,7 @@ FullSearchChecks 從 log 末 500 行按 Ctrl + F，使用 Shift + F3 跳到超�
 
 PickChecks 另用垂直分隔線和兩個不同網址模擬左右窗格，檢查每一行的原生點擊資料、只送數字座標、拒絕已變動的網址、相鄰窗格及空白回應。pane_linux.py 會在同一個 tmux 視窗放入兩條長網址，檢查 `capture-pane -J`、未取得焦點的窗格、上方狀態列、尺寸變動、複製模式和不同連線的隔離。
 
-檔案預覽測試逐行點擊含行號和欄號的三行路徑，核對數字座標、整行摘要、工作目錄和目標檔案。另測文字變動、無回應和帶引號的中文檔名。pane_linux.py 在不同目錄放置同名檔案，透過真實 SSH 與 tmux 確認被點擊窗格的目錄。手動複測時，可在左右、上下分割中各開不同目錄，保留另一邊的焦點，按 Ctrl + Shift + 左鍵點各段，核對預覽內容。
+檔案預覽測試逐行點擊含行號和欄號的三行路徑，核對數字座標、整行摘要、工作目錄和目標檔案。另測文字變動、無回應和帶引號的中文檔名。pane_linux.py 在不同目錄放置同名檔案，透過真實 SSH 與 tmux 確認被點擊窗格的目錄。手動複測時，可在左右、上下分割中各開不同目錄，保留另一邊的焦點，分別用 Ctrl + 左鍵與 Ctrl + Shift + 左鍵點各段，核對預覽內容。
 
 PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單捲動、拖曳傳輸和單次預覽。profile_test.py 只在新建的隨機測試站台驗證取消和確認刪除。
 
@@ -96,7 +96,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.14.11'
+$tag = 'v1.14.12'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -118,9 +118,9 @@ python windows/publish_release.py $tag $zip --publish
 
 ## 從終端拖到 Windows
 
-PickChecks 在一般終端測試 OSC 7，並在三行路徑的每一行按下 Ctrl + Shift + 左鍵，移到相鄰窗格後放開，檢查原始窗格座標與內容。另測按下時不預覽、輕微移動後放開預覽及取消捕捉。StreamingChecks 透過 Windows Shell 的 IDropTarget 測試放開修飾鍵、延遲讀取、取消和帶空格的大檔 SHA-256。
+PickChecks 在一般終端測試 OSC 7，並用 Ctrl + 左鍵及 Ctrl + Shift + 左鍵從三行路徑拖到相鄰窗格，檢查起點的座標與內容。測試點擊網址只在放開時觸發，拖過網址不開連結，點無法辨識的普通文字不開手動路徑框。另測按下時不預覽、輕微移動後放開預覽及取消捕捉。StreamingChecks 透過 Windows Shell 的 IDropTarget 測試放開修飾鍵、延遲讀取、取消和帶空格的大檔 SHA-256。
 
-手動複測時，在兩個不同目錄中放置同名、不同內容的檔案，開啟 tmux 滑鼠模式，各執行一次 `ls`。從未取得焦點的窗格按 Ctrl + Shift + 左鍵拖出，放開 Ctrl + Shift，繼續按住左鍵，跨過另一個窗格，放到檔案總管。核對檔案內容與焦點。重複測試中文檔名、跨行路徑、Esc 取消及按住 Shift 時放開左鍵。後者在檔案總管可能不接受複製。
+手動複測時，在兩個不同目錄中放置同名、不同內容的檔案，開啟 tmux 滑鼠模式，各執行一次 `ls`。從未取得焦點的窗格按 Ctrl + 左鍵拖出，保持按住 Ctrl，跨過另一個窗格後放到檔案總管。再用 Ctrl + Shift + 左鍵拖出，起拖後放開 Ctrl + Shift。核對檔案內容與焦點。重複測試中文檔名、跨行路徑、Esc 取消及按住 Shift 時放開左鍵。後者在檔案總管可能不接受複製。
 
 資料夾測試將面板目錄設在其他位置，使用終端來源列舉兩層遠端目錄，透過 Windows Shell 寫入本機測試資料夾，核對中文檔名、空目錄、雜湊及總進度。測試也涵蓋重複讀取、掃描中止、列舉後按 Esc、資料傳輸中取消。手動複測時，兩個窗格分別執行 `ls -p`，各拖出同名資料夾並驗證內容。加入空檔、隱藏檔和指回父目錄的測試連結，確認略過連結且不影響其他項目。請分別在掃描與傳輸時按「取消」，再下載另一個項目，確認通道仍可用。
 
@@ -128,11 +128,11 @@ PickChecks 在一般終端測試 OSC 7，並在三行路徑的每一行按下 Ct
 
 PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送兩個資料夾及單一檔案。測試站獨立核對子目錄、空目錄、隱藏檔、中文檔名、空檔和同名衝突。另測掃描後取消及連線更換。手動複測時，請用合成檔案拖到不同工作目錄的左右、上下窗格，核對確認框與遠端結果。試著在確認前切換焦點，確認上傳位置保留且不回填。大檔傳輸途中按取消，確認後續項目未建立且同一連線仍能繼續傳輸。
 
-## 1.14.11 升級與輸入測試
+## 1.14.12 升級與輸入測試
 
-工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
+工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + 左鍵的 SGR 按下與放開報告各出現一次、Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.14.10 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.10 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.14.11 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.11 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -151,7 +151,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.11.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.12.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

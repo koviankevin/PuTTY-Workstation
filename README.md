@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.11 · Windows x64
+# PuTTY Workstation 1.14.12 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.11/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.11/PuTTY-Workstation-1.14.11-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.12/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.12/PuTTY-Workstation-1.14.12-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -29,7 +29,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 ### 在本機用 Netron 預覽 TFLite
 
-在 SFTP 選取 `.tflite` 後按「預覽」，或在終端按 Ctrl + Shift + 左鍵點檔名。確認路徑，再按「用 Netron 預覽」。工作台透過這個分頁的 SFTP 讀取完整模型，在預設瀏覽器顯示圖形、節點與張量。請只開啟信任的模型。
+在 SFTP 選取 `.tflite` 後按「預覽」，或在終端按 Ctrl + 左鍵點檔名。核對檔名後按「用 Netron 預覽」。工作台透過這個分頁的 SFTP 讀取完整模型，在預設瀏覽器顯示圖形、節點與張量。請只開啟信任的模型。
 
 - 內嵌 [Netron 9.4.2](https://github.com/lutzroeder/netron/tree/v9.4.2) 的 TFLite 檢視元件，無須另裝 Netron。[MIT 授權文字](https://github.com/lutzroeder/netron/blob/v9.4.2/LICENSE) 包含在執行檔內。
 - 僅在 127.0.0.1 臨時埠提供頁面，兩分鐘後停止。每次使用不同網址，模型只能讀取一次。工作台不寫入模型暫存檔，不上傳到 netron.app。重新整理需要再次預覽。瀏覽器視窗獨立於工作台，鎖定工作台前請自行關閉模型分頁。
@@ -42,8 +42,8 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 - **工作台選單**　Ctrl + Shift + P 開啟深色選單。展開管理介面時，分頁與視窗控制共用一排。收起管理介面時保留 Windows 標題列。
 - **完整 PuTTY 設定**　從工作台左下角開啟，按「連線」後，原程序加入工作台分頁。儲存具名 SSH 站台後，工作台可按名稱重新載入。從命令列傳入 `--classic` 仍可單獨啟動。
 - **SFTP**　新連線預設從伺服器指定的登入起始目錄（一般是家目錄，在面板中以 `.` 表示）開啟。若要取消這次連線的目錄跟隨，點面板頂端 →「SFTP 登入家目錄」。站台指定的跟隨模式與專案保存的起始位置仍有效。
-- **點檔案預覽**　按 Ctrl + Shift + 左鍵點檔名。路徑自動折行時可點任一段。在 tmux 裡，相對路徑以點到的窗格當下的工作目錄為準，不必先切換焦點。SFTP 檔案總管留在原處。TFLite 可選 Netron 或十六進位預覽。
-- **拖出檔案或資料夾**　在 `ls` 列出的名稱上按住 Ctrl + Shift 和滑鼠左鍵。開始拖曳後放開 Ctrl + Shift，繼續按住左鍵，拖到 Windows 桌面或檔案總管再放開。拖曳中按 Esc 可取消。下載資料夾時可以在進度視窗按「取消」。
+- **按住 Ctrl 點一下**　點網址會先請你確認，點檔案或資料夾會開啟預覽。路徑自動折行時可點任一段。在 tmux 裡，相對路徑以點到的窗格當下的工作目錄為準，不必先切換焦點。SFTP 檔案總管留在原處。TFLite 可選 Netron 或十六進位預覽。
+- **拖出檔案或資料夾**　按住 Ctrl，用左鍵把 `ls` 列出的名稱拖到 Windows 桌面或檔案總管，在目標位置放開左鍵。Ctrl 可以全程按住。拖曳中按 Esc 可取消。下載資料夾時可以在進度視窗按「取消」。
 - **下載**　只執行程式可選單檔 EXE。ZIP 另含 START.txt、README、版本紀錄、測試紀錄、授權、截圖與校驗檔，程式執行時不需要這些附檔。
 
 ## SFTP 工作目錄
@@ -81,13 +81,13 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 ![已連線的終端機](screenshots/terminal.png)
 
-**按 Ctrl + Shift + P**，或在視窗標題列按右鍵選「工作台選單」。按 Esc 收起選單。一般點擊、選字、右鍵和滾輪保留原有 PuTTY 行為。工作台另使用 Ctrl + Shift + 左鍵預覽檔案。
+**按 Ctrl + Shift + P**，或在視窗標題列按右鍵選「工作台選單」。按 Esc 收起選單。一般點擊、選字、右鍵和滾輪保留原有 PuTTY 行為。按住 Ctrl 點檔案可預覽，拖出則下載。
 
 ![常用操作選單](screenshots/menu.png)
 
 第一層只顯示「新增連線、分頁與視窗、檔案管理、工具、設定」。在「分頁與視窗」分割兩條連線。按「工具」開轉送、檔案預覽、傳輸佇列或診斷。
 
-- **遠端按鍵優先**　按 Ctrl + Shift + F12 切換目前分頁。停用工作台組合鍵、Ctrl + V 貼圖、Ctrl + 滾輪縮放及 Ctrl + Shift + C / V 剪貼簿操作。按鍵仍依 PuTTY 與遠端程式的編碼能力處理。若已自訂這組 F12 快捷鍵，請從標題列右鍵切換。狀態會顯示在標題列。
+- **遠端按鍵優先**　按 Ctrl + Shift + F12 切換目前分頁。Ctrl + 左鍵交由 PuTTY 處理，Ctrl + Shift + 左鍵仍可用。停用工作台組合鍵、Ctrl + V 貼圖、Ctrl + 滾輪縮放及 Ctrl + Shift + C / V 剪貼簿操作。按鍵仍依 PuTTY 與遠端程式的編碼能力處理。若已自訂這組 F12 快捷鍵，請從標題列右鍵切換。狀態會顯示在標題列。
 - **本機滑鼠優先**　按 Ctrl + Shift + P → 設定 → 本機滑鼠優先。遠端程式開啟滑鼠報告時，拖曳選字、右鍵貼上與垂直滾輪仍由本機處理。再切換一次即可交回遠端。兩種模式互相獨立，關閉分頁後重設。
 - **縮放**　Ctrl + 滾輪只調整目前分頁文字，範圍 8 到 40 pt。選「設定 → 還原字級」回到站台字級。配色、預設字級與行距在站台進階設定內變更，重新連線後套用。
 
@@ -101,7 +101,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 | 功能 | 入口與用法 |
 |---|---|
 | 工作目錄 | 站台 → 進階設定 → 連線與登入 → 工作目錄。預設使用登入家目錄，可選 Shell 的 OSC 7 提示或固定 SFTP 目錄。 |
-| 快速預覽 | 站台可選擇開啟 Ctrl 懸停。Ctrl + Shift + 左鍵開完整預覽，SFTP 可按空白鍵。圖片用滾輪縮放，← / → 切圖。文字檔可按 F2 編輯，Esc 關閉。 |
+| 快速預覽 | 站台可選擇開啟 Ctrl 懸停。Ctrl + 左鍵開完整預覽，SFTP 可按空白鍵。圖片用滾輪縮放，← / → 切圖。文字檔可按 F2 編輯，Esc 關閉。 |
 | Shell 整合 | Ctrl + Shift + Space 搜尋「Shell 整合」，選 Bash 或 Zsh。先核對一次性掛鉤，再於提示符按 Enter。時間軸可摺疊、搜尋、複製或重新填入指令。 |
 | SSH 跳板 | 先儲存跳板站台，再到目的站台的進階設定指定上一站。各跳可分別使用帳號、連接埠及 PPK，最多四層，逐跳核對主機指紋。 |
 | 快捷鍵 | 工作台設定 → 全域快捷鍵，或站台的快捷鍵一覽 → 改鍵。點操作再按新組合鍵。可用功能鍵與 Ctrl 組合、套用範本、還原預設或讓下一鍵交給 PuTTY。下次連線生效。 |
@@ -145,7 +145,8 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 | Ctrl + Tab、Ctrl + Shift + Tab | 下個或上個分頁 |
 | Ctrl + Shift + F、1 到 6 | 終端搜尋、預覽常用指令 |
 | Shift + 拖曳或右鍵 | 遠端接管滑鼠時，暫時使用 PuTTY 的本機操作 |
-| Ctrl + Shift + 左鍵 | 點檔名、錯誤行號、PID 或 IPv4 與埠號 |
+| Ctrl + 左鍵 | 點網址先確認，點檔案或資料夾預覽，拖到 Windows 下載 |
+| Ctrl + Shift + 左鍵 | 保留原有檔案預覽、路徑確認、錯誤行號、PID 或 IPv4 與埠號操作 |
 | Ctrl + Shift + 左鍵拖曳 | 從終端下載一個檔案或整個資料夾。起拖後先放開鍵盤按鍵，最後放開左鍵 |
 
 ### 斷線與重連
@@ -240,10 +241,10 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 ### 從 ls 或工具輸出預覽與下載檔案
 
-按住 **Ctrl + Shift 再用左鍵點檔名**。可預覽圖片、PDF、程式碼、UTF-8 文字、CSV、TSV、Markdown 和資料夾。可辨認帶引號的空格檔名、`Read(src/main.py:42)` 和 `src/main.cpp:123:4` 等檔案參照。自動折行會接起來，真正的換行會分開處理。
+按住 **Ctrl，用左鍵點檔案或資料夾**。放開左鍵才開啟預覽。自動判斷時，找不到檔案或無法確認目錄就不彈出輸入框。要手動核對路徑，仍可用 **Ctrl + Shift + 左鍵**。可預覽圖片、PDF、程式碼、UTF-8 文字、CSV、TSV、Markdown 和資料夾。可辨認帶引號的空格檔名、`Read(src/main.py:42)` 和 `src/main.cpp:123:4` 等檔案參照。自動折行會接起來，真正的換行會分開處理。
 
 - **tmux 分割畫面**　左右或上下窗格都可直接點。即使兩邊都有 `same.txt`，也會依被點擊窗格的目錄開檔。這次預覽優先使用該目錄，不改動固定的 SFTP 位置。絕對路徑直接使用原路徑。一般 Shell 的相對路徑仍依工作目錄模式解析。
-- **拖曳下載**　按住 Ctrl + Shift 和左鍵，從檔名或路徑的任一段開始拖。起拖後放開 Ctrl + Shift，看到複製游標後在目標資料夾放開左鍵。若一直按著 Shift，檔案總管可能拒絕複製。拖過其他窗格仍以按下左鍵的窗格為準。一般 Shell 使用已啟用的 OSC 7 位置或單次查詢的工作目錄。
+- **拖曳下載**　按住 Ctrl，用左鍵從檔名或路徑的任一段開始拖。看到複製游標後，在目標資料夾放開左鍵。也能用原本的 Ctrl + Shift + 左鍵起拖，開始拖曳後請放開 Shift，以免檔案總管拒絕複製。拖過其他窗格仍以按下左鍵的窗格為準。一般 Shell 使用已啟用的 OSC 7 位置或單次查詢的工作目錄。
 - 只有點擊或拖出時才經同一條 SSH 連線傳送數字座標，用 `tmux capture-pane -p -J` 核對可見的完整文字，並查詢該窗格的 `pane_current_path`。不切換窗格、不輪詢，也不修改 tmux.conf。
 - **整個資料夾**　可從 `ls` 的資料夾名稱或 `ls -p` 的 `reports/` 拖出。工作台會先列出子目錄，再透過 SFTP 複製，保留空資料夾、隱藏檔及遠端原檔。資料夾內的符號連結與特殊檔會略過，數量可在「工具 → 傳輸紀錄」查看。無法直接拖出連結。
 - **進度與取消**　掃描及複製超過半秒時會出現小視窗，顯示項目數、目前路徑或傳輸進度。按「取消」或關閉小視窗後，正在等待的遠端請求可能需要一點時間才會結束。本機已建立的項目可能保留。一次最多 10,000 項、50 層子目錄，拖出的相對路徑上限為 259 個字元。
@@ -381,7 +382,7 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 | Ctrl + Shift + E | SFTP 檔案總管 |
 | F2 | 編輯 SFTP 選取的檔案或目前預覽的文字檔 |
 | Ctrl + S | 在遠端編輯器預覽存檔差異 |
-| Ctrl + 左鍵 | 確認後開啟 HTTP 或 HTTPS 網址 |
+| Ctrl + 左鍵 | 點網址確認後開啟，點檔案或資料夾預覽，拖出下載 |
 | Ctrl + Shift + Space | 快速搜尋，可在站台設定保留給遠端 |
 | Ctrl + Shift + B | 展開或收起管理介面 |
 | Ctrl + Shift + T ／ N | 新增連線或視窗 |

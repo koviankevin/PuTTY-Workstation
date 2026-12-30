@@ -47,6 +47,9 @@ namespace Workstation {
         inbox.Clear();muted=false;MarkNotices();
         Check(first.RemotePriority&&a.w.Title.Contains("遠端按鍵"),"remote priority from terminal");
         Stroke(first,'V',47,true);Pump(150);
+        SendMessage(first.Handle,0x201,new IntPtr(9),new IntPtr(0x00300030));
+        SendMessage(first.Handle,0x202,new IntPtr(8),new IntPtr(0x00300030));
+        Pump(100);
         Stroke(first,123,88,true,true);Pump(100);
         Check(!first.RemotePriority,"restore shortcuts with F12 chord");
         a.SwitchInput(first,false);Pump(120);

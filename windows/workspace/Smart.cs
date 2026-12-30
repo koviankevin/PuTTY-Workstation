@@ -329,7 +329,7 @@ namespace Workstation {
         try{tip.IsOpen=true;return drag.Start();}
         finally{tip.IsOpen=false;drag.ShiftReleased=null;}
     }
-    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane){
+    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane,bool automatic){
         int button=System.Windows.Forms.SystemInformation.MouseButtonsSwapped?2:1;
         if(GetAsyncKeyState(button)>=0||GetAsyncKeyState(27)<0)return;
         var state=t.Files;int revision=t.DirectoryRevision;
@@ -349,7 +349,12 @@ namespace Workstation {
                 if(!copied&&!drag.Manifest.IsCompleted)drag.Cancel();
                 RemoteEntry[] entries=null;
                 try{entries=await drag.Manifest;}
-                catch{if(!drag.UserCancelled&&current())throw;}
+                catch{
+                    // Unresolved plain text is a normal miss in automatic mode.
+                    // Errors after resolving a real item still reach the user.
+                    if(automatic&&source.IsFaulted){state.Note="未確認下載來源。";return;}
+                    if(!drag.UserCancelled&&current())throw;
+                }
                 if(interrupted&&current())throw new IOException(failure.Message,failure);
                 if(!current()||drag.UserCancelled){
                     state.Note=drag.Requested?"已停止下載，已複製的項目可能保留。":"已取消拖曳。";
@@ -369,18 +374,29 @@ namespace Workstation {
     async void SmartAction(Session t,int kind){
         int epoch=t.Epoch;
         if(locked||!w.IsEnabled||!Live(t,epoch))return;
+        // 16/17 are Ctrl clicks, 18/19 are Ctrl drags. The explicit
+        // Ctrl+Shift actions retain their manual fallback and token menu.
+        bool automatic=kind>=16;
+        TaskCompletionSource<bool> hover=null;
         try{
             if(kind==9&&t!=active&&!Select(t))return;
             if(active!=t)return;
+            if(kind!=11){
+                t.HoverRevision++;
+                if(t.HoverRead!=null)await t.HoverRead.Task;
+                if(!Live(t,epoch)||t!=active||!w.IsEnabled||locked)return;
+            }
+            if((automatic||kind==8||kind==12||kind==11)&&t.RemotePriority)return;
             if(t.Files.Busy){if(kind==9)Warn("正在傳輸或查詢，請稍後再拖入檔案。");return;}
+            if(kind==11)t.HoverRead=hover=new TaskCompletionSource<bool>();
             t.Files.Busy=true;
             byte[] bytes;
             try{bytes=await Task.Run(()=>Sftp.Operation(t.Engine,15,".",((char)kind).ToString()));}
             finally{t.Files.Busy=false;}
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
-            if(kind==14||kind==15){
-                await DragTerminalFile(t,epoch,bytes,kind==15);
-            }else if(kind==13){
+            if(kind==14||kind==15||kind==18||kind==19){
+                await DragTerminalFile(t,epoch,bytes,kind==15||kind==19,automatic);
+            }else if(kind==13||kind==17){
                 int revision=t.DirectoryRevision;
                 var pane=new PaneFile(bytes);
                 FilePick file=null;
@@ -391,11 +407,12 @@ namespace Workstation {
                 catch(DecoderFallbackException){}
                 if(!Live(t,epoch)||active!=t||!w.IsEnabled||locked||t.DirectoryRevision!=revision)return;
                 if(file==null){
-                    if(pane.Fragment!="")FilePrompt(w,t,pane.Fragment,null,true);
+                    if(!automatic&&pane.Fragment!="")FilePrompt(w,t,pane.Fragment,null,true);
                     return;
                 }
                 var uri=WebAddress(file.Name);
                 if(uri!=null)Visit(t,uri);
+                else if(automatic)PickedFile(t,file,true);
                 else if(file.Name!=""&&!SmartToken(t,file))PickedFile(t,file);
             }else if(kind==12){
                 Uri url=null;
@@ -427,12 +444,14 @@ namespace Workstation {
                 }
                 var uri=WebAddress(hit.Name);
                 if(uri!=null)Visit(t,uri);
+                else if(kind==16)PickedFile(t,hit,true);
                 else if(kind==7){
                     if(t.Target.PaneMode!=0)hit.Hint=ProjectRoot(t);
                     if(!SmartToken(t,hit))PickedFile(t,hit);
                 }
             }
-        }catch(Exception e){if(Live(t,epoch)&&t==active&&kind!=10&&kind!=11)Warn(e.Message);}
+        }catch(Exception e){if(!automatic&&Live(t,epoch)&&t==active&&kind!=10&&kind!=11)Warn(e.Message);}
+        finally{if(hover!=null){t.HoverRead=null;hover.TrySetResult(true);}}
     }
  }
 }

@@ -294,13 +294,38 @@ namespace Workstation {
         PostMessage(t.Handle,514,(IntPtr)12,(IntPtr)((104<<16)|38));
         Until(()=>done,"native Ctrl Shift left click");timer.Stop();
         t.Target.Follow=false;Check(shown,"native ls click uses OSC 7 and displays PNG");
+        t.Target.Follow=true;done=shown=false;timer.Start();
+        var imageCell=(IntPtr)((104<<16)|38);
+        PostMessage(t.Handle,513,(IntPtr)9,imageCell);
+        Pump(200);Check(!done&&!t.Files.Busy,"Ctrl press alone does not start preview");
+        PostMessage(t.Handle,514,(IntPtr)8,imageCell);
+        Until(()=>done,"native Ctrl-only click");timer.Stop();
+        Check(shown,"automatic Ctrl click identifies file without Shift");
+        done=shown=false;timer.Start();
+        var miss=(IntPtr)((104<<16)|175);
+        PostMessage(t.Handle,513,(IntPtr)9,miss);
+        PostMessage(t.Handle,514,(IntPtr)8,miss);
+        Pump(520);timer.Stop();
+        Check(!done&&!t.Files.Busy,"unconfirmed Ctrl click never opens a path prompt");
+        t.Target.Follow=false;
         // Hold the normal UI dispatcher off this one pick to inspect its native
         // payload directly. Do not open a browser or a real local service.
         t.Files.Busy=true;
         try{
             // Aim at the middle of the sixth row, clear of the boundary
             // with the next row now that the terminal has fixed margins.
-            PostMessage(t.Handle,513,(IntPtr)9,(IntPtr)((115<<16)|38));
+            var linkCell=(IntPtr)((115<<16)|38);
+            PostMessage(t.Handle,513,(IntPtr)9,linkCell);
+            Pump(120);
+            bool noUrl=false;
+            try{Sftp.Operation(t.Engine,15,".","\b");}catch(IOException){noUrl=true;}
+            Check(noUrl,"Ctrl URL is deferred until release");
+            PostMessage(t.Handle,512,(IntPtr)9,(IntPtr)((115<<16)|200));
+            PostMessage(t.Handle,514,(IntPtr)8,linkCell);
+            Pump(150);noUrl=false;
+            try{Sftp.Operation(t.Engine,15,".","\b");}catch(IOException){noUrl=true;}
+            Check(noUrl,"dragging a URL never opens it");
+            PostMessage(t.Handle,513,(IntPtr)9,linkCell);
             PostMessage(t.Handle,514,(IntPtr)8,(IntPtr)((115<<16)|38));
             Pump(350);
             var uri=WebAddress(FilePick.Decode(Sftp.Operation(t.Engine,15,".","\b")).Name);
@@ -312,6 +337,12 @@ namespace Workstation {
             Pump(220);
             var png=TerminalFile(t,Sftp.Operation(t.Engine,15,".","\u000e"),false);
             Check(png.Name=="preview.png"&&png.Remote=="/work/with space/preview.png","shell drag uses original cell and OSC 7");
+            PostMessage(t.Handle,513,(IntPtr)9,imageCell);
+            PostMessage(t.Handle,512,(IntPtr)9,(IntPtr)((104<<16)|210));
+            PostMessage(t.Handle,514,(IntPtr)8,(IntPtr)((104<<16)|210));
+            Pump(170);
+            Check(TerminalFile(t,Sftp.Operation(t.Engine,15,".","\u0012"),false).Remote==png.Remote,
+                "Ctrl-only shell drag and explicit drag resolve the same path");
             t.Target.Follow=false;
             File.WriteAllText("wrap.request","1");
             Until(()=>File.Exists("wrap.ready"),"wrapped URL delivered");
@@ -375,6 +406,19 @@ namespace Workstation {
                 var start=new PaneFile(Sftp.Operation(t.Engine,15,".","\u000f"));
                 Check(start.Coordinates==pane.Coordinates&&start.Confirmed(Encoding.ASCII.GetBytes(report)).Name==expected,
                     "drag across split preserves pressed pane and wrapped row "+(i+1));
+                PostMessage(t.Handle,513,(IntPtr)9,point);
+                PostMessage(t.Handle,514,(IntPtr)8,point);
+                Pump(150);
+                var autoClick=new PaneFile(Sftp.Operation(t.Engine,15,".","\u0011"));
+                Check(autoClick.Coordinates==pane.Coordinates&&autoClick.Confirmed(Encoding.ASCII.GetBytes(report)).Name==expected,
+                    "Ctrl-only click recognizes split path row "+(i+1));
+                PostMessage(t.Handle,513,(IntPtr)9,point);
+                PostMessage(t.Handle,512,(IntPtr)9,(IntPtr)((90<<16)|705));
+                PostMessage(t.Handle,514,(IntPtr)8,(IntPtr)((90<<16)|705));
+                Pump(150);
+                var autoDrag=new PaneFile(Sftp.Operation(t.Engine,15,".","\u0013"));
+                Check(autoDrag.Coordinates==pane.Coordinates&&autoDrag.Confirmed(Encoding.ASCII.GetBytes(report)).PaneDirectory==directory,
+                    "Ctrl-only drag keeps original pane row "+(i+1));
             }
             var origin=(IntPtr)((136<<16)|38);
             PostMessage(t.Handle,513,(IntPtr)13,origin);

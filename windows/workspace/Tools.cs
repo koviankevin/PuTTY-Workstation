@@ -96,7 +96,7 @@ namespace Workstation {
         Menu(tools,"快速搜尋"+hint(32),QuickJump);
         var folders=new MenuItem{Header="工作目錄"};tools.Items.Add(folders);PaneMenu(folders,t);
         Menu(tools,"連線診斷…",()=>ConnectionInfo(t));
-        Menu(tools,"預覽檔案…    Ctrl+Shift+點擊",()=>PromptCurrent(t,""));
+        Menu(tools,"預覽檔案…    Ctrl+點擊",()=>PromptCurrent(t,""));
         Menu(tools,"遠端環境健康檢查…",()=>Health(t));
         FillTools(tools,t,false);
         var prefs=GroupMenu(menu,"設定");
@@ -190,7 +190,7 @@ namespace Workstation {
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
         }else if(kind==4&&t==active&&!locked&&w.IsEnabled)Picture(t);
-        else if(kind>=7&&kind<=15&&!locked&&w.IsEnabled)SmartAction(t,kind);
+        else if(kind>=7&&kind<=19&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6){
             LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
             if(kind==5)TrackPicture(t);

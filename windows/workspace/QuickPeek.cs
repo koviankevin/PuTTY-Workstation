@@ -83,30 +83,32 @@ namespace Workstation {
     }
     // An explicit click may resolve a missing OSC 7 hint once. Never change
     // SFTP, write to the PTY or start a polling loop from a preview.
-    static async Task<string> PreviewRoot(Session t,int epoch,string name,string hint){
-        if(t.Target.PaneMode!=0)return ProjectRoot(t);
+    static async Task<string> PreviewRoot(Session t,int epoch,string name,string hint,bool automatic=false){
+        if(!automatic&&t.Target.PaneMode!=0)return ProjectRoot(t);
         if(name.StartsWith("/")||name.StartsWith("~/"))return null;
         if(t.Target.Follow&&FilePick.Absolute(hint))return hint;
         return await TerminalDirectory(t,epoch);
     }
-    async void PickedFile(Session t,FilePick hit){
+    async void PickedFile(Session t,FilePick hit,bool automatic=false){
         if(locked||t!=active||!tabs.Contains(t))return;
         int epoch=t.Epoch;
         try{
             if(hit.Name==""||!Live(t,epoch)||active!=t)return;
             if(!w.IsEnabled)return;
             int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
+            if(automatic&&(hit.Scrolled||clean==""||clean=="~"||clean.Contains("://")||t.RemotePriority))return;
             int revision=t.DirectoryRevision;
-            string dir=hit.Scrolled?null:hit.PaneDirectory??await PreviewRoot(t,epoch,clean,hit.Hint);
+            string dir=hit.Scrolled?null:hit.PaneDirectory??await PreviewRoot(t,epoch,clean,hit.Hint,automatic);
             if(!Live(t,epoch)||active!=t||!w.IsEnabled||t.DirectoryRevision!=revision)return;
-            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(clean.StartsWith("/")||
+            if(automatic&&t.RemotePriority)return;
+            if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(clean.StartsWith("/")||(automatic&&clean.StartsWith("~/"))||
                (FilePick.Absolute(dir)&&!clean.StartsWith("~/")))){
                 var path=RemotePath(dir,clean);
                 try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
             }
-            FilePrompt(w,t,hit.Name,dir);
-        }catch(Exception ex){if(Live(t,epoch)&&active==t)Warn(ex.Message);}
+            if(!automatic)FilePrompt(w,t,hit.Name,dir);
+        }catch(Exception ex){if(!automatic&&Live(t,epoch)&&active==t)Warn(ex.Message);}
     }
     void FilePrompt(Window owner,Session t,string name,string dir,bool unresolvedPane=false){
         int epoch=t.Epoch;

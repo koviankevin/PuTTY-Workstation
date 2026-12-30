@@ -192,9 +192,11 @@ namespace Workstation {
     static extern short GetAsyncKeyState(int key);
     // The focused child belongs to the native terminal's input thread.
     static bool ControlHeld(){
-        return GetAsyncKeyState(17)<0&&GetAsyncKeyState(16)>=0&&GetAsyncKeyState(18)>=0;
+        return GetAsyncKeyState(17)<0&&GetAsyncKeyState(16)>=0&&GetAsyncKeyState(18)>=0&&
+            GetAsyncKeyState(System.Windows.Forms.SystemInformation.MouseButtonsSwapped?2:1)>=0;
     }
     async Task HoverFile(Session t,int epoch,FilePick hit){
+        int revision=t.HoverRevision;
         if(!t.Target.Hover||hit.Scrolled||!ControlHeld())return;
         string name=FilePick.Suggest(hit.Name);
         if(name.StartsWith(".")||!Regex.IsMatch(name,@"^[^/\\:]{1,150}\.[^/\\:]{1,20}$"))return;
@@ -210,10 +212,11 @@ namespace Workstation {
                 else value=CleanText(Encoding.UTF8.GetString(PeekBytes(t,path,entry.Size,900)));
             });
         }finally{t.Files.Busy=false;}
-        if((image==null&&String.IsNullOrEmpty(value))||!Live(t,epoch)||active!=t||!w.IsActive||!w.IsEnabled||
+        if((image==null&&String.IsNullOrEmpty(value))||revision!=t.HoverRevision||t.RemotePriority||
+            !Live(t,epoch)||active!=t||!w.IsActive||!w.IsEnabled||
             !ControlHeld()||mouse!=System.Windows.Forms.Cursor.Position)return;
         var panel=new StackPanel{MaxWidth=370,MaxHeight=255,ClipToBounds=true};
-        panel.Children.Add(Info(name+"   ·   Ctrl+Shift+點擊"));
+        panel.Children.Add(Info(name+"   ·   Ctrl+點擊"));
         if(image!=null)panel.Children.Add(new Image{Source=image,MaxHeight=202});
         else panel.Children.Add(Label(value,"#DDEAF6",13));
         var tip=new System.Windows.Controls.Primitives.Popup{IsHitTestVisible=false,PlacementTarget=w,
@@ -221,7 +224,7 @@ namespace Workstation {
             Child=new Border{Background=ColorOf("#162334"),Padding=new Thickness(12),Child=panel}};
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};int ticks=0;
         timer.Tick+=delegate{
-            if(++ticks>36||locked||active!=t||!w.IsActive||!Live(t,epoch)||!ControlHeld()||
+            if(++ticks>36||revision!=t.HoverRevision||t.RemotePriority||locked||active!=t||!w.IsActive||!Live(t,epoch)||!ControlHeld()||
                 mouse!=System.Windows.Forms.Cursor.Position){tip.IsOpen=false;timer.Stop();}
         };
         tip.IsOpen=true;timer.Start();

@@ -64,7 +64,7 @@ struct WinGuiSeat {
     strbuf *ws_preview, *ws_history, *ws_pick;
     strbuf *ws_file_press;
     POINT ws_file_origin;
-    bool ws_file_pane;
+    unsigned ws_press_kind;
     bool ws_picking, ws_next_key, ws_remote_keys;
     int ws_zoom, ws_line_pad, ws_zoom_delta;
     unsigned ws_pick_kind;

@@ -2440,20 +2440,23 @@ static void work_pick(WinGuiSeat *wgs, unsigned kind, strbuf *data)
 /* Keep the original cell snapshot until the gesture is unambiguous. A
  * preview fires on release. Crossing the system threshold hands capture
  * to the OLE drag loop in the host and must never also open a preview. */
-static void begin_work_pick(WinGuiSeat *wgs, bool file, bool pane, LPARAM pos)
+enum {
+    PICK_FILE = 7, PICK_URL = 8, PICK_PANE_URL = 12, PICK_PANE_FILE = 13,
+    DRAG_FILE = 14, DRAG_PANE_FILE = 15,
+    PICK_AUTO = 16, PICK_PANE_AUTO = 17,
+    DRAG_AUTO = 18, DRAG_PANE_AUTO = 19
+};
+
+static void begin_work_pick(WinGuiSeat *wgs, unsigned kind, LPARAM pos)
 {
-    strbuf *data = wgs->ws_history;
+    KillTimer(wgs->term_hwnd, 0x5454);
+    wgs->ws_file_origin.x = (short)LOWORD(pos);
+    wgs->ws_file_origin.y = (short)HIWORD(pos);
+    wgs->ws_press_kind = kind;
+    wgs->ws_file_press = wgs->ws_history;
     wgs->ws_history = NULL;
     wgs->ws_picking = true;
     SetCapture(wgs->term_hwnd);
-    if (file) {
-        wgs->ws_file_origin.x = (short)LOWORD(pos);
-        wgs->ws_file_origin.y = (short)HIWORD(pos);
-        wgs->ws_file_pane = pane;
-        wgs->ws_file_press = data;
-    } else {
-        work_pick(wgs, pane ? 12 : 8, data);
-    }
 }
 
 static void cancel_file_press(WinGuiSeat *wgs)
@@ -2469,13 +2472,25 @@ static void cancel_file_press(WinGuiSeat *wgs)
 static void finish_work_pick(WinGuiSeat *wgs, bool drag)
 {
     strbuf *data = wgs->ws_file_press;
+    unsigned kind = wgs->ws_press_kind;
     wgs->ws_file_press = NULL; /* ReleaseCapture can re-enter WndProc. */
     wgs->ws_picking = drag; /* swallow a trailing release in the child */
     if (GetCapture() == wgs->term_hwnd)
         ReleaseCapture();
-    if (data)
-        work_pick(wgs, drag ? (wgs->ws_file_pane ? 15 : 14) :
-                  (wgs->ws_file_pane ? 13 : 7), data);
+    if (!data)
+        return;
+    if (drag) {
+        switch (kind) {
+          case PICK_FILE: kind = DRAG_FILE; break;
+          case PICK_PANE_FILE: kind = DRAG_PANE_FILE; break;
+          case PICK_AUTO: kind = DRAG_AUTO; break;
+          case PICK_PANE_AUTO: kind = DRAG_PANE_AUTO; break;
+          default:
+            strbuf_free(data); /* dragging a URL must never visit it */
+            return;
+        }
+    }
+    work_pick(wgs, kind, data);
 }
 
 static bool pane_bar(unsigned c)
@@ -2524,11 +2539,12 @@ static bool pane_pick(WinGuiSeat *wgs, int x, int y, bool file)
     term_release_line(line);
     int width = right - left;
     if (right <= x || width < 1 ||
-        (width == t->cols && !(file && t->alt_which)) ||
+        (width == t->cols && !t->alt_which) ||
         (!file && width < 8))
         return false;
 
     strbuf *buf = wgs->ws_history;
+    strbuf_clear(buf); /* may already contain the logical URL probe */
     term_copy_cells(t, left, x+1, y, y, WS_HISTORY_CLIP);
     size_t click = pick_length(buf);
     int limit = 4096 / width + 2;
@@ -2646,7 +2662,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         if (workstation_tab && wParam == 0x5454) {
             KillTimer(hwnd, 0x5454);
             POINT pt;
-            if (GetFocus() == hwnd && (GetKeyState(VK_CONTROL) & 0x8000) &&
+            if (!wgs->ws_remote_keys && !wgs->ws_file_press &&
+                GetFocus() == hwnd && (GetKeyState(VK_CONTROL) & 0x8000) &&
                 !is_alt_pressed() && !wgs->ws_history && !wgs->ws_pick &&
                 GetCursorPos(&pt) && WindowFromPoint(pt) == hwnd &&
                 ScreenToClient(hwnd, &pt)) {
@@ -2701,6 +2718,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         switch (wParam) {
           case 1:
             wgs->ws_remote_keys = lParam != 0;
+            if (wgs->ws_remote_keys)
+                cancel_file_press(wgs);
             wgs->ws_next_key = false;
             wgs->ws_zoom_delta = 0;
             break;
@@ -3194,6 +3213,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                     cancel_file_press(wgs);
                     wgs->ws_picking = false;
                     if ((wParam & MK_CONTROL) &&
+                        (!wgs->ws_remote_keys || (wParam & MK_SHIFT)) &&
                         !is_alt_pressed() && !wgs->ws_history) {
                         Terminal *term = wgs->term;
                         int x = TO_CHR_X(X_POS(lParam)), y = TO_CHR_Y(Y_POS(lParam));
@@ -3202,7 +3222,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         wgs->ws_history = strbuf_new_nm();
                         bool file = (wParam & MK_SHIFT) != 0;
                         if (pane_pick(wgs, x, y, file)) {
-                            begin_work_pick(wgs, file, true, lParam);
+                            begin_work_pick(wgs, file ? PICK_PANE_FILE :
+                                            PICK_PANE_URL, lParam);
                             return 0;
                         }
                         strbuf_clear(wgs->ws_history);
@@ -3210,10 +3231,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         size_t n = pick_length(wgs->ws_history);
                         strbuf_clear(wgs->ws_history);
                         term_copy_logical_line(term, y, term->cols, true, WS_HISTORY_CLIP);
+                        unsigned kind = file ? PICK_FILE : PICK_URL;
                         if (!file && !work_url_at(wgs, n)) {
-                            strbuf_free(wgs->ws_history);
-                            wgs->ws_history = NULL;
-                            goto plain_left;
+                            if (pane_pick(wgs, x, y, true)) {
+                                begin_work_pick(wgs, PICK_PANE_AUTO, lParam);
+                                return 0;
+                            }
+                            kind = PICK_AUTO;
                         }
                         strbuf *line = wgs->ws_history;
                         wgs->ws_history = strbuf_new_nm();
@@ -3226,11 +3250,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         put_stringz(wgs->ws_history, term->workstation_cwd);
                         put_datapl(wgs->ws_history, ptrlen_from_strbuf(line));
                         strbuf_free(line);
-                        begin_work_pick(wgs, file, false, lParam);
+                        begin_work_pick(wgs, kind, lParam);
                         return 0;
                     }
                 }
-              plain_left:
 #endif
                 button = MBT_LEFT;
                 wParam |= MK_LBUTTON;
@@ -3346,7 +3369,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         return 0;
       case WM_MOUSEMOVE:
 #ifdef PUTTY_WORKSTATION
-        if (workstation_tab && wParam == MK_CONTROL &&
+        if (workstation_tab && !wgs->ws_remote_keys && !wgs->ws_file_press &&
+            wParam == MK_CONTROL &&
             GetEnvironmentVariableA("PW_HOVER", NULL, 0))
             SetTimer(hwnd, 0x5454, 460, NULL);
         else if (workstation_tab)

@@ -45,7 +45,7 @@ namespace Workstation {
         var hints=new[]{CustomF12(site)?"遠端優先    標題列右鍵切換（F12 組合鍵已自訂）":"Ctrl + Shift + F12    切換遠端優先，標題列右鍵也能切回",
             "Ctrl + 滾輪    縮放目前分頁，工具選單可還原","Ctrl + F    "+(site.CtrlFind?"工作台搜尋，可能與 Vim 向下翻頁衝突":"留給遠端"),
             "Shift + ←    "+(site.LegacyArrows?"傳統模式會失去 Shift，建議選 xterm":"保留 Shift，可在診斷檢查按鍵編碼"),
-            "Shift + 拖曳／右鍵    暫時交給 PuTTY 選字或貼上","Ctrl + 左鍵    網址",
+            "Shift + 拖曳／右鍵    暫時交給 PuTTY 選字或貼上","Ctrl + 左鍵    開網址、預覽檔案或資料夾，拖出下載",
             "Ctrl + Shift + 左鍵    檔案、行號、IP 與埠、PID",
             "Ctrl + V    圖片上傳（依站台設定）","SFTP    空白鍵預覽、F2 編輯、Shift + 拖曳到另一視窗的 SFTP",
             "Esc    關閉工具視窗"};
