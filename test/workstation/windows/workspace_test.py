@@ -161,6 +161,13 @@ try:
                         row=link[i*width:(i+1)*width].ljust(width)+'│'+'https://other.org/'
                         stream.sendall(f'\x1b[{6+i};1H{row}\x1b[K'.encode())
                     (run/'pane.ready').write_text(link)
+                    wait(lambda:(run/'file.request').exists() or a.done(),10,'split file test')
+                    assert not a.done()
+                    ref='src/'.ljust(2*width,'x')+'/main.cpp:123:4'
+                    for i in range(3):
+                        row=ref[i*width:(i+1)*width].ljust(width)+'│'+'other.cpp:42'
+                        stream.sendall(f'\x1b[{6+i};1H{row}\x1b[K'.encode())
+                    (run/'file.ready').write_text(ref)
                 if j==2 and pictures:
                     wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),90,'docked image')
                     assert len(one.requests)==1 and not two.requests

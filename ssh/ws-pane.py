@@ -1,6 +1,7 @@
 # ws-pane-v1
 """One read-only lookup for the SSH transport running this exec channel."""
 import base64
+import hashlib
 import os
 import re
 import subprocess
@@ -61,7 +62,7 @@ def clicked_pane(worker, cols, rows, left, width, first, clicked):
     bars = {b'on': 1, b'off': 0}.get(status)
     if bars is None and re.fullmatch(rb'[0-5]', status):
         bars = int(status)
-    if (bars is None or position not in (b'top', b'bottom') or zoom != b'0' or
+    if (bars is None or position not in (b'top', b'bottom') or zoom not in (b'0', b'1') or
             not re.fullmatch(rb'@\d+', window) or
             (int(cw), int(ch), int(ww), int(wh)) != (cols, rows, cols, rows-bars)):
         raise ValueError()
@@ -75,22 +76,30 @@ def clicked_pane(worker, cols, rows, left, width, first, clicked):
         pid, win, pane, x, y, w, h, mode = entry.split()
         top = int(y) + offset
         if (pid == server and win == window and re.fullmatch(rb'%\d+', pane)
+                and (zoom == b'0' or pane == active)
                 and mode == b'0' and (int(x), int(w)) == (left, width)
                 and top <= first <= clicked < top+int(h)):
             matches.append((pane.decode('ascii'), top, int(h)))
     if len(matches) != 1:
         raise ValueError()
-    return clients, matches[0]
+    return clients[0], matches[0]
 
 
-def url_lookup():
+def pick_coordinates():
     args = sys.stdin.buffer.readline(80)
     if not re.fullmatch(rb'(?:[0-9]{1,5} ){6}[0-9]{1,5}\n', args):
         raise ValueError()
-    cols, rows, left, width, first, clicked, skip = map(int, args.split())
+    cols, rows, left, width, first, clicked, extra = map(int, args.split())
     worker = login(os.getpid())
-    if (not worker or not os.environ.get('SSH_CONNECTION') or not 8 <= width < cols <= 4096
-            or left+width > cols or not first <= clicked < rows <= 4096 or skip > width*4):
+    if (not worker or not os.environ.get('SSH_CONNECTION') or not 1 <= width <= cols <= 4096
+            or left+width > cols or not first <= clicked < rows <= 4096):
+        raise ValueError()
+    return worker, cols, rows, left, width, first, clicked, extra
+
+
+def url_lookup():
+    worker, cols, rows, left, width, first, clicked, skip = pick_coordinates()
+    if not 8 <= width < cols or skip > width*4:
         raise ValueError()
     coords = (worker, cols, rows, left, width, first, clicked)
     before = clicked_pane(*coords)
@@ -106,6 +115,54 @@ def url_lookup():
     if not link or len(link[0]) > 4096 or clicked_pane(*coords) != before:
         raise ValueError()
     return base64.b64encode(link[0].encode('utf-8')).decode('ascii')
+
+
+def pane_path(server, pane):
+    result = tm('display-message', '-p', '-t', pane.decode('ascii'),
+                '#{pid} #{pane_id} #{pane_current_path}')
+    prefix = server + b' ' + pane + b' '
+    if not result.startswith(prefix) or not result.endswith(b'\n'):
+        raise ValueError()
+    path = result[len(prefix):-1]
+    if (not path.startswith(b'/') or len(path) > 4096 or
+            any(unicodedata.category(c) in ('Cc', 'Cf') for c in path.decode('utf-8'))):
+        raise ValueError()
+    return path
+
+
+def file_lookup():
+    worker, cols, rows, left, width, first, clicked, last = pick_coordinates()
+    limit = 4096//width+2
+    if not clicked <= last < rows or max(clicked-first, last-clicked) > limit:
+        raise ValueError()
+    # The snapshot can extend beyond the top or bottom of a stacked pane.
+    coords = (worker, cols, rows, left, width, clicked, clicked)
+    before = clicked_pane(*coords)
+    pane, top, height = before[1]
+    target = before[0][0], pane.encode('ascii')
+    directory = pane_path(*target)
+    start, end = max(0, first-top), min(height-1, last-top)
+
+    def capture(row):
+        return tm('capture-pane', '-p', '-J', '-t', pane, '-S', str(row), '-E', str(end))
+
+    # Count real newlines back from the same end row. This locates the
+    # clicked logical line even when identical filenames repeat on screen.
+    screen = capture(start)
+    tail = screen if start == clicked-top else capture(clicked-top)
+    if not tail or not screen.endswith(tail):
+        raise ValueError()
+    prefix = screen[:len(screen)-len(tail)].rsplit(b'\n', 1)[-1]
+    line = (prefix + tail.split(b'\n', 1)[0]).rstrip(b' ')
+    if (not line or len(line) > 65536 or pane_path(*target) != directory or
+            clicked_pane(*coords) != before):
+        raise ValueError()
+    # Keep the terminal text on its own host. Windows checks the digest
+    # against the original rectangle before reusing its file token parser.
+    def units(data):
+        return len(data.decode('utf-8').encode('utf-16-le'))//2
+    return '%d %d %s %s' % (units(prefix), units(line), hashlib.sha256(line).hexdigest(),
+                            base64.b64encode(directory).decode('ascii'))
 
 
 def tty_children(parent):
@@ -165,15 +222,7 @@ def lookup():
     if len(matches) != 1:
         return 'ambiguous' if matches else 'unbound'
     server, client, pane = matches[0]
-    result = tm('display-message', '-p', '-t', pane.decode('ascii'),
-                '#{pid} #{pane_id} #{pane_current_path}')
-    prefix = server + b' ' + pane + b' '
-    if not result.startswith(prefix) or not result.endswith(b'\n'):
-        return 'changed'
-    path = result[len(prefix):-1]
-    if (not path.startswith(b'/') or len(path) > 4096 or
-            any(unicodedata.category(c) in ('Cc', 'Cf') for c in path.decode('utf-8'))):
-        return 'invalid'
+    path = pane_path(server, pane)
     if attached(worker) != matches:
         return 'changed'
     return ' '.join(x.decode('ascii') for x in
@@ -181,6 +230,9 @@ def lookup():
 
 
 try:
+    if sys.argv[1:] == ['file']:
+        print('PW-FILE-1 ' + file_lookup())
+        sys.exit(0)
     if sys.argv[1:] == ['url']:
         print('PW-URL-1 ' + url_lookup())
         sys.exit(0)

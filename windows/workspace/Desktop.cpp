@@ -6,7 +6,7 @@ using namespace System::IO;
 using namespace System::Reflection;
 using namespace System::Threading;
 
-[assembly:AssemblyVersion("1.14.6.0")];
+[assembly:AssemblyVersion("1.14.7.0")];
 
 ref class DesktopHost abstract sealed {
 public:

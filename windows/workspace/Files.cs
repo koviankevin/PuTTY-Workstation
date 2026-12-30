@@ -74,7 +74,7 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
-    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40;
+    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();

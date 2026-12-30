@@ -6921,8 +6921,8 @@ static bool row_wraps(Terminal *term, int y)
 
 /* Use the same start for the prefix up to the click and the full line.
  * clipme handles wide-cell padding and UTF-16, including scrollback.
- * Bound traversal on long runs of unbroken output (URL limit 4096). */
-void term_copy_url_line(Terminal *term, int y, int columns, bool whole,
+ * Bound traversal on long runs of unbroken output (token limit 4096). */
+void term_copy_logical_line(Terminal *term, int y, int columns, bool whole,
                         int destination)
 {
     if (y < 0 || y >= term->rows || columns < 1 || columns > term->cols)

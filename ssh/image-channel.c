@@ -400,6 +400,8 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" preview"));
     else if (u->op == WS_PANE_URL)
         put_datapl(cmd, PTRLEN_LITERAL(" url"));
+    else if (u->op == WS_PANE_FILE)
+        put_datapl(cmd, PTRLEN_LITERAL(" file"));
     sshfwd_start_command(u->sc, true, cmd->s);
     strbuf_free(cmd);
 }
@@ -445,7 +447,7 @@ static void response(Channel *chan, bool ok)
     }
     if (u->op == WS_INSPECT || ws_query(u->op)) {
         u->state = IMG_INSPECT;
-        if (u->op == WS_STUDIO || u->op == WS_PANE_URL)
+        if (u->op == WS_STUDIO || ws_pane_pick(u->op))
             sshfwd_write(u->sc, u->rx->s, u->rx->len);
         return;
     }
@@ -528,8 +530,8 @@ void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
     } else if (op == WS_PUT)
         put_data(u->payload, body.ptr, body.len);
     u->rx = strbuf_new_nm();
-    if (op == WS_STUDIO || op == WS_PANE_URL) {
-        /* URL picks use the request's short string field for coordinates.
+    if (op == WS_STUDIO || ws_pane_pick(op)) {
+        /* Pane picks use the request's short string field for coordinates.
          * Neither the clicked text nor any shell input is sent. */
         put_datapl(u->rx, op == WS_STUDIO ? body : path);
         put_byte(u->rx, '\n');

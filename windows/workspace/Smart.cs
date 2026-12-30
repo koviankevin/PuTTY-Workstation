@@ -23,25 +23,66 @@ namespace Workstation {
            uri.Host==""||uri.Port<1||uri.Port>65535)return null;
         return uri;
     }
-    // A physical rectangle captured at click time. Send only its geometry
-    // and the start column, then compare the returned URL with visible text.
-    sealed class PaneLink {
-        internal readonly string Coordinates;
-        readonly string[] rows;
-        readonly int hit,skip;
-        internal PaneLink(byte[] data){
+    // Physical cells stay local. Only numeric coordinates go over SSH.
+    abstract class PaneSnapshot {
+        protected readonly string[] rows;
+        protected readonly int row,column;
+        readonly int[] fields;
+        protected PaneSnapshot(byte[] data){
             if(data.Length<=28||data.Length%2!=0)throw new InvalidDataException();
-            var f=Enumerable.Range(0,7).Select(i=>FilePick.Number(data,i*4)).ToArray();
+            fields=Enumerable.Range(0,7).Select(i=>FilePick.Number(data,i*4)).ToArray();
             rows=Encoding.Unicode.GetString(data,28,data.Length-28).TrimEnd('\0').Split(new[]{"\r\n"},StringSplitOptions.None);
-            int row=f[5]-f[4];
-            if(f.Any(x=>x<0||x>99999)||row<0||row>=rows.Length||f[6]<1||f[6]>rows[row].Length)
+            row=fields[5]-fields[4];column=fields[6]-1;
+            if(fields.Any(x=>x<0||x>99999)||row<0||row>=rows.Length||column<0||column>=rows[row].Length)
                 throw new InvalidDataException();
+        }
+        protected string Request(int extra){
+            return String.Join(" ",fields.Take(6).Concat(new[]{extra}).Select(x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        protected int LastRow {get{return fields[4]+rows.Length-1;}}
+    }
+    sealed class PaneFile : PaneSnapshot {
+        internal PaneFile(byte[] data):base(data){}
+        internal string Coordinates {get{return Request(LastRow);}}
+        internal string Fragment {get{return FilePick.Reference(rows[row],column);}}
+        internal FilePick Confirmed(byte[] reply){
+            if(reply.Length>5600)return null;
+            var m=Regex.Match(Encoding.ASCII.GetString(reply),
+                @"\APW-FILE-1 ([0-9]{1,5}) ([0-9]{1,5}) ([a-f0-9]{64}) ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");
+            if(!m.Success)return null;
+            int prefix=Int32.Parse(m.Groups[1].Value),length=Int32.Parse(m.Groups[2].Value);
+            int first=row,remaining=prefix;
+            while(first>0&&remaining>0)remaining-=rows[--first].Length;
+            if(remaining!=0||length<=prefix+column)return null;
+            string visible=String.Concat(rows.Skip(first));
+            if(length>visible.Length)return null;
+            string line=visible.Substring(0,length);
+            using(var sha=System.Security.Cryptography.SHA256.Create()){
+                var hash=sha.ComputeHash(Encoding.UTF8.GetBytes(line));
+                if(BitConverter.ToString(hash).Replace("-","").ToLowerInvariant()!=m.Groups[3].Value)return null;
+            }
+            // The remainder of the physical end row must still be blank.
+            int end=length-prefix;
+            for(int i=row;i<rows.Length;i++){
+                if(end<=rows[i].Length){
+                    if(rows[i].Substring(end).Trim(' ').Length!=0)return null;
+                    break;
+                }
+                end-=rows[i].Length;
+            }
+            return new FilePick{Name=FilePick.Reference(line,prefix+column),
+                PaneDirectory=PaneLocation.DirectoryName(m.Groups[4].Value)};
+        }
+    }
+    sealed class PaneLink : PaneSnapshot {
+        internal readonly string Coordinates;
+        readonly int hit,skip;
+        internal PaneLink(byte[] data):base(data){
             var start=Regex.Match(rows[0],@"(?:^|\s)[(<\[""']*(https?://[^\s│┃║]*)\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
             if(!start.Success)throw new InvalidDataException();
             skip=start.Groups[1].Index;
-            hit=rows.Take(row).Sum(s=>s.Length)+f[6]-1-skip;
-            f[6]=skip;
-            Coordinates=String.Join(" ",f.Select(x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            hit=rows.Take(row).Sum(s=>s.Length)+column-skip;
+            Coordinates=Request(skip);
         }
         internal Uri Confirmed(byte[] reply){
             if(reply.Length>22000)return null;
@@ -209,7 +250,24 @@ namespace Workstation {
             try{bytes=await Task.Run(()=>Sftp.Operation(t.Engine,15,".",((char)kind).ToString()));}
             finally{t.Files.Busy=false;}
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
-            if(kind==12){
+            if(kind==13){
+                int revision=t.DirectoryRevision;
+                var pane=new PaneFile(bytes);
+                FilePick file=null;
+                try{file=pane.Confirmed(await Query(t,epoch,Sftp.PaneFile,pane.Coordinates));}
+                catch(IOException){}
+                catch(InvalidDataException){}
+                catch(FormatException){}
+                catch(DecoderFallbackException){}
+                if(!Live(t,epoch)||active!=t||!w.IsEnabled||locked||t.DirectoryRevision!=revision)return;
+                if(file==null){
+                    if(pane.Fragment!="")FilePrompt(w,t,pane.Fragment,null,true);
+                    return;
+                }
+                var uri=WebAddress(file.Name);
+                if(uri!=null)Visit(t,uri);
+                else if(file.Name!=""&&!SmartToken(t,file))PickedFile(t,file);
+            }else if(kind==12){
                 Uri url=null;
                 try{
                     var link=new PaneLink(bytes);

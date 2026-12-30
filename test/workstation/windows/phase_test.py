@@ -3,8 +3,10 @@ from isolation_test import *
 
 
 def error_window(app, stage):
-    window = app.window('#32770', 12)
-    title = txt(window)
+    # EnumDesktopWindows can see a dialog before Windows sets its caption.
+    title = wait(lambda: next((txt(w) for w in app.windows()
+                               if cls(w) == '#32770'), None),
+                 12, 'connection error caption')
     assert stage in title, (stage, title)
     print('PASS', stage)
 

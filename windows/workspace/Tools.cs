@@ -190,7 +190,7 @@ namespace Workstation {
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
         }else if(kind==4&&t==active&&!locked)Picture(t);
-        else if(kind>=7&&kind<=12&&!locked&&w.IsEnabled)SmartAction(t,kind);
+        else if(kind>=7&&kind<=13&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6){
             LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
             if(kind==5)TrackPicture(t);

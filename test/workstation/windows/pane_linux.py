@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess as sp
 import os, socket, shlex, tempfile, time, pwd, base64
+import hashlib
 
 
 def exercise(root):
@@ -121,6 +122,45 @@ SetEnv TMUX_TMPDIR={root}
         assert not read_link('a',coords(1)).startswith(b'PW-URL-1 ')
         tm('send-keys','-X','-t','a:0.1','cancel')
         print('PASS wrapped URLs, inactive pane, top status, hard newline, stale size, copy mode and isolation')
+        def read_file(coords, name='a'):
+            return sp.check_output(ssh(name)+['-T','127.0.0.1',command+' file'],
+                                   input=coords.encode()+b'\n', timeout=12, env=env).strip()
+        def units(s):
+            return len(s.encode('utf-16-le'))//2
+        def verify_file(index, row, reference, prefix, position=0):
+            x, width = map(int,tm('display-message','-p','-t','a:0.'+str(index),
+                                  '#{pane_left} #{pane_width}').split())
+            request=f'{cols} {height+1} {x} {width} 0 {row+position} {height}'
+            result=read_file(request).split()
+            assert result[:3]==[b'PW-FILE-1',str(units(prefix)).encode(),str(units(reference)).encode()],result[:3]
+            assert result[3]==hashlib.sha256(reference.encode()).hexdigest().encode('ascii')
+            assert base64.b64decode(result[4],validate=True)==os.fsencode(dirs[index])
+            return request
+        ref='src/'+'M'*(2*cols)+'/main.cpp:123:4'
+        quoted='"資料夾/with space/'+'z'*cols+'.txt"'
+        for i in range(2):
+            path=dirs[i]
+            (path/'same.txt').write_text(str(i))
+            tm('respawn-pane','-k','-t','a:0.'+str(i),'-c',str(path),
+               "printf '%s\\n' same.txt "+shlex.quote(ref)+' '+shlex.quote(quoted)+" done; exec sleep 180")
+        for i in range(2):
+            target='a:0.'+str(i)
+            wait(lambda:b'done' in tm('capture-pane','-p','-t',target))
+            width=int(tm('display-message','-p','-t',target,'#{pane_width}'))
+            verify_file(i,0,'same.txt','')
+            last=(len(ref)-1)//width
+            for j in (0,1,last):
+                verify_file(i,1+j,ref,ref[:j*width])
+            verify_file(i,2+last,quoted,'')
+        assert check('a',dirs[1])==first
+        tm('set-option','-t','a','status-position','top')
+        request=verify_file(0,0,'same.txt','',1)
+        assert not read_file(request,'b').startswith(b'PW-FILE-1 ')
+        tm('set-option','-t','a','status-position','bottom')
+        tm('copy-mode','-t','a:0.0')
+        assert not read_file(request).startswith(b'PW-FILE-1 ')
+        tm('send-keys','-X','-t','a:0.0','cancel')
+        print('PASS clicked directory, repeated name, wrapped source location, quoted CJK path, status and copy mode')
         plain=ssh('plain')+['-T','127.0.0.1',command]
         assert run(plain,env=env).strip()==b'PW-PANE-1 unbound'
         print('PASS unrelated SSH login never borrows another client')
@@ -177,6 +217,7 @@ SetEnv TMUX_TMPDIR={root}
         assert observe('a')==['PW-PANE-1','ambiguous']
         assert not read_link('a',coords(1)).startswith(b'PW-URL-1 ')
         assert preview('a')==[b'PW-PANE-1',b'ambiguous']
+        assert not read_file(request).startswith(b'PW-FILE-1 ')
         assert check('b',dirs[2])==other
         print('PASS ambiguous clients on the same connection rejected')
     finally:

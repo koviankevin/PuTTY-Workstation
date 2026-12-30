@@ -13,7 +13,7 @@ using System.Windows.Input;
 namespace Workstation {
  internal sealed class PaneLocation {
     internal string Path;
-    static string DirectoryName(string value){
+    internal static string DirectoryName(string value){
         byte[] raw=Convert.FromBase64String(value);
         string path=new UTF8Encoding(false,true).GetString(raw);
         if(raw.Length>4096||Convert.ToBase64String(raw)!=value||!FilePick.Absolute(path)||

@@ -316,6 +316,32 @@ namespace Workstation {
                 if(i>0)Check(link.Confirmed(answer(expected.Substring(0,(expected.Length-13)/2)))==null,
                     "hard break cannot extend into clicked continuation");
             }
+            File.WriteAllText("file.request","1");
+            Until(()=>File.Exists("file.ready"),"split file fixture");
+            Pump(300);
+            expected=File.ReadAllText("file.ready");
+            string directory="/work/非作用中 pane",digest;
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                digest=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(expected))).Replace("-","").ToLowerInvariant();
+            for(int i=0;i<3;i++){
+                var point=(IntPtr)(((115+21*i)<<16)|38);
+                PostMessage(t.Handle,513,(IntPtr)13,point);
+                PostMessage(t.Handle,514,(IntPtr)12,point);
+                Pump(220);
+                var pane=new PaneFile(Sftp.Operation(t.Engine,15,".","\r"));
+                var width=Int32.Parse(pane.Coordinates.Split(' ')[3]);
+                var report="PW-FILE-1 "+(width*i)+" "+expected.Length+" "+digest+" "+
+                    Convert.ToBase64String(Encoding.UTF8.GetBytes(directory))+"\n";
+                var verified=pane.Confirmed(Encoding.ASCII.GetBytes(report));
+                Check(pane.Coordinates.All(c=>c==' '||Char.IsDigit(c))&&verified.Name==expected&&
+                    verified.PaneDirectory==directory&&FilePick.Line(verified.Name)==123&&
+                    RemotePath(directory,FilePick.Suggest(verified.Name))==directory+"/"+expected.Split(':')[0],
+                    "split file from clicked pane row "+(i+1)+" with line and column");
+                Check(pane.Confirmed(Encoding.ASCII.GetBytes(report.Replace(digest,new string('0',64))))==null&&
+                    pane.Confirmed(new byte[0])==null,"split file rejects changed text and missing reply");
+            }
+            Check(FilePick.Reference("open \"資料夾/space file.txt\" next",12)=="資料夾/space file.txt",
+                "quoted CJK path after joining");
         }finally{t.Files.Busy=false;}
     }
     static void FocusChecks(Workspace a,Session t){

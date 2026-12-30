@@ -2464,11 +2464,10 @@ static bool work_url_at(WinGuiSeat *wgs, size_t hit)
            (len-p >= 8 && !_wcsnicmp(s+p, L"https://", 8));
 }
 
-/* A tmux side-by-side split has physical row boundaries, not PuTTY
- * wraps. Only intercept a click if a visible HTTP(S) token reaches the
- * pane edge and continues without intervening whitespace to the click.
- * This is a hint only. The remote pane must confirm the logical line. */
-static bool split_url_pick(WinGuiSeat *wgs, int x, int y)
+/* A tmux split has physical row boundaries, not necessarily PuTTY wraps.
+ * Keep a bounded snapshot on the client. Only the server can confirm
+ * which physical rows are part of the same logical line. */
+static bool pane_pick(WinGuiSeat *wgs, int x, int y, bool file)
 {
     Terminal *t = wgs->term;
     if (t->disptop != 0)
@@ -2481,14 +2480,19 @@ static bool split_url_pick(WinGuiSeat *wgs, int x, int y)
         right++;
     term_release_line(line);
     int width = right - left;
-    if (right <= x || width < 8 || width == t->cols)
+    if (right <= x || width < 1 ||
+        (width == t->cols && !(file && t->alt_which)) ||
+        (!file && width < 8))
         return false;
 
     strbuf *buf = wgs->ws_history;
     term_copy_cells(t, left, x+1, y, y, WS_HISTORY_CLIP);
     size_t click = pick_length(buf);
-    int top = y, limit = 4096 / width + 2;
-    for (;; top--) {
+    int limit = 4096 / width + 2;
+    int top = file ? max(0, y-limit) : y;
+    /* A path has no fixed prefix. For URLs, only intercept a click if
+     * a visible HTTP(S) prefix continues up to the pane edge. */
+    for (; !file; top--) {
         strbuf_clear(buf);
         term_copy_cells(t, left, right, top, top, WS_HISTORY_CLIP);
         const wchar_t *s = (const wchar_t *)buf->u;
@@ -2516,7 +2520,7 @@ static bool split_url_pick(WinGuiSeat *wgs, int x, int y)
     put_uint32(buf, top);
     put_uint32(buf, y);
     put_uint32(buf, click);
-    term_copy_cells(t, left, right, top, min(t->rows-1, top+limit),
+    term_copy_cells(t, left, right, top, min(t->rows-1, (file ? y : top)+limit),
                     WS_HISTORY_CLIP);
     return true;
 }
@@ -3128,24 +3132,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                             return 0;
                         wgs->ws_history = strbuf_new_nm();
                         bool file = (wParam & MK_SHIFT) != 0;
-                        if (!file && split_url_pick(wgs, x, y)) {
+                        if (pane_pick(wgs, x, y, file)) {
                             wgs->ws_picking = true;
                             SetCapture(hwnd);
-                            work_pick(wgs, 12, wgs->ws_history);
+                            work_pick(wgs, file ? 13 : 12, wgs->ws_history);
                             wgs->ws_history = NULL;
                             return 0;
                         }
                         strbuf_clear(wgs->ws_history);
-                        if (file)
-                            term_copy_row(term, y, x + 1, WS_HISTORY_CLIP);
-                        else
-                            term_copy_url_line(term, y, x + 1, false, WS_HISTORY_CLIP);
+                        term_copy_logical_line(term, y, x + 1, false, WS_HISTORY_CLIP);
                         size_t n = pick_length(wgs->ws_history);
                         strbuf_clear(wgs->ws_history);
-                        if (file)
-                            term_copy_row(term, y, term->cols, WS_HISTORY_CLIP);
-                        else
-                            term_copy_url_line(term, y, term->cols, true, WS_HISTORY_CLIP);
+                        term_copy_logical_line(term, y, term->cols, true, WS_HISTORY_CLIP);
                         if (!file && !work_url_at(wgs, n)) {
                             strbuf_free(wgs->ws_history);
                             wgs->ws_history = NULL;

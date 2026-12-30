@@ -15,7 +15,7 @@ namespace Workstation {
  internal sealed class FilePick {
     internal int X,Y,Cols,Rows;
     internal bool Scrolled;
-    internal string Name,Hint;
+    internal string Name,Hint,PaneDirectory;
     internal static string Token(string line,int index){
         foreach(Match m in Regex.Matches(line,@"'([^']+)'|""([^""]+)""|[^\s│┃║]+")){
             if(index<m.Index||index>=m.Index+m.Length)continue;
@@ -48,11 +48,7 @@ namespace Workstation {
             Rows=Number(bytes,16),Scrolled=Number(bytes,20)!=0};
         string row=Encoding.Unicode.GetString(bytes,28+uriLength,bytes.Length-28-uriLength).TrimEnd('\0');
         int index=Number(bytes,0)-1;
-        hit.Name=Token(row,index);
-        foreach(Match trace in Regex.Matches(row,@"File ""([^""\\\p{Cc}\p{Cf}]{1,4096})"", line ([0-9]{1,9})")){
-            if(index>=trace.Index&&index<trace.Index+trace.Length)
-                hit.Name=trace.Groups[1].Value+":"+trace.Groups[2].Value;
-        }
+        hit.Name=Reference(row,index);
         Uri uri;
         var raw=Encoding.UTF8.GetString(bytes,28,uriLength);
         if(!hit.Scrolled&&raw.StartsWith("file://",StringComparison.OrdinalIgnoreCase)&&
@@ -61,6 +57,13 @@ namespace Workstation {
             if(Absolute(path))hit.Hint=path;
         }
         return hit;
+    }
+    internal static string Reference(string row,int index){
+        foreach(Match trace in Regex.Matches(row,@"File ""([^""\\\p{Cc}\p{Cf}]{1,4096})"", line ([0-9]{1,9})")){
+            if(index>=trace.Index&&index<trace.Index+trace.Length)
+                return trace.Groups[1].Value+":"+trace.Groups[2].Value;
+        }
+        return Token(row,index);
     }
     internal static bool Absolute(string s){
         return !String.IsNullOrEmpty(s)&&s.StartsWith("/")&&s.Length<=4096&&!Regex.IsMatch(s,@"[\p{Cc}\p{Cf}\\]");
@@ -94,7 +97,7 @@ namespace Workstation {
             if(!w.IsEnabled)return;
             int line=FilePick.Line(hit.Name);string clean=FilePick.Suggest(hit.Name);
             int revision=t.DirectoryRevision;
-            string dir=hit.Scrolled?null:await PreviewRoot(t,epoch,clean,hit.Hint);
+            string dir=hit.Scrolled?null:hit.PaneDirectory??await PreviewRoot(t,epoch,clean,hit.Hint);
             if(!Live(t,epoch)||active!=t||!w.IsEnabled||t.DirectoryRevision!=revision)return;
             if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(clean.StartsWith("/")||
                (FilePick.Absolute(dir)&&!clean.StartsWith("~/")))){
@@ -105,7 +108,7 @@ namespace Workstation {
             FilePrompt(w,t,hit.Name,dir);
         }catch(Exception ex){if(Live(t,epoch)&&active==t)Warn(ex.Message);}
     }
-    void FilePrompt(Window owner,Session t,string name,string dir){
+    void FilePrompt(Window owner,Session t,string name,string dir,bool unresolvedPane=false){
         int epoch=t.Epoch;
         if(!Live(t,epoch)||!owner.IsVisible)return;
         if(!FilePick.Absolute(dir))dir=null;
@@ -113,9 +116,10 @@ namespace Workstation {
         int line=FilePick.Line(name);name=FilePick.Suggest(name);
         var d=Sheet("預覽遠端檔案",665,306);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
-        bool unknown=dir==null&&name!=""&&!name.StartsWith("/")&&!name.StartsWith("~/")&&t.Target.PaneMode==0;
+        bool unknown=unresolvedPane||(dir==null&&name!=""&&!name.StartsWith("/")&&!name.StartsWith("~/")&&t.Target.PaneMode==0);
         var page=new StackPanel();
-        page.Children.Add(Info(t.Target.Endpoint+"    ·    "+(unknown?
+        page.Children.Add(Info(t.Target.Endpoint+"    ·    "+(unresolvedPane?
+            "無法核對窗格或完整檔名，請確認並輸入絕對路徑。":unknown?
             "無法確認終端目錄，請輸入完整路徑。":"請確認要預覽的路徑。")));
         var path=Input(page,"遠端路徑",unknown?name:name==""&&dir!=null?dir.TrimEnd('/')+"/":RemotePath(dir??t.Files.Directory,name),4096);
         var note=Info(line>0?"定位至第 "+line+" 行，最多掃描檔案開頭 8 MiB。":"支援資料夾、圖片、PDF、TFLite、CSV、Markdown 與 UTF-8 文字。");page.Children.Add(note);root.Children.Add(Scroll(page));
