@@ -257,6 +257,87 @@ namespace Workstation {
         popup=menu;menu.Placement=PlacementMode.MousePoint;
         menu.Closed+=delegate{if(popup==menu)popup=null;};menu.IsOpen=true;
     }
+    static RemoteEntry TerminalFile(Session t,byte[] bytes,bool inPane){
+        const string unresolved="無法核對來源，請讓完整路徑留在即時畫面，或從 SFTP 拖出檔案。";
+        FilePick hit;
+        if(inPane){
+            var pane=new PaneFile(bytes);
+            hit=pane.Confirmed(Sftp.Operation(t.Engine,Sftp.PaneFile,pane.Coordinates));
+        }else hit=FilePick.Decode(bytes);
+        if(hit==null||hit.Scrolled||String.IsNullOrWhiteSpace(hit.Name)||hit.Name.Contains("://"))
+            throw new IOException(unresolved);
+        string name=FilePick.Line(hit.Name)>0?FilePick.Suggest(hit.Name):hit.Name;
+        if(name.EndsWith("/")||name.Contains("\\")||name.Length>4096)
+            throw new IOException("請拖曳一般檔案，資料夾請從 SFTP 拖出。");
+        string dir=hit.PaneDirectory;
+        if(!name.StartsWith("/")&&!name.StartsWith("~/")&&!FilePick.Absolute(dir)){
+            // An ordinary shell may supply OSC 7. Never borrow the SFTP
+            // browser directory or an unrelated foreground tmux pane.
+            if(inPane)throw new IOException(unresolved);
+            if(t.Target.Follow&&FilePick.Absolute(hit.Hint))dir=hit.Hint;
+            else{
+                var reply=Sftp.Operation(t.Engine,Sftp.Locate);
+                if(!Encoding.ASCII.GetString(reply).StartsWith("PW-CWD-1 ",StringComparison.Ordinal))
+                    throw new IOException(unresolved);
+                dir=PaneLocation.LookupDirectory(reply);
+            }
+        }
+        string path=RemotePath(dir,name);
+        int slash=path.LastIndexOf('/');
+        string leaf=path.Substring(slash+1);
+        if(slash<0||!RemoteDrag.ValidName(leaf))
+            throw new IOException("Windows 不支援此檔名，請從 SFTP 另存新檔。");
+        string parent=slash==0?"/":path.Substring(0,slash);
+        var file=Sftp.Run(t.Engine,Sftp.List,parent,null).FirstOrDefault(e=>e.Name==leaf);
+        if(file==null)throw new IOException("找不到檔案，請確認路徑或從 SFTP 拖出。");
+        if(file.Folder||file.Special||file.Size>Int64.MaxValue)
+            throw new IOException("請拖曳有大小資訊的一般檔案，資料夾請從 SFTP 拖出。");
+        file.Remote=Sftp.Join(parent,leaf);
+        return file;
+    }
+    bool StartTerminalDrag(RemoteDrag drag){
+        // Explorer interprets Shift as move and Ctrl+Shift as link. Our
+        // virtual file is copy-only. Leave all physical key states alone.
+        if(GetAsyncKeyState(16)>=0)return drag.Start();
+        var tip=new Popup{IsHitTestVisible=false,AllowsTransparency=true,PlacementTarget=w,
+            Placement=PlacementMode.MousePoint,HorizontalOffset=14,VerticalOffset=16,
+            Child=new Border{Background=ColorOf("#162334"),Padding=new Thickness(10,6,10,6),
+                Child=Label("放開 Ctrl + Shift，繼續按住左鍵", "#DDEAF6",13)}};
+        drag.ShiftReleased=()=>tip.IsOpen=false;
+        try{tip.IsOpen=true;return drag.Start();}
+        finally{tip.IsOpen=false;drag.ShiftReleased=null;}
+    }
+    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane){
+        int button=System.Windows.Forms.SystemInformation.MouseButtonsSwapped?2:1;
+        if(GetAsyncKeyState(button)>=0||GetAsyncKeyState(27)<0)return;
+        var state=t.Files;int revision=t.DirectoryRevision;
+        state.Busy=state.Transferring=true;state.Error=state.Cancel=false;
+        state.Note="準備從終端下載…";
+        Func<bool> current=()=>!locked&&!closing&&t==active&&!state.Cancel&&!t.Retrying&&
+            epoch==t.Epoch&&revision==t.DirectoryRevision;
+        try{
+            var source=Task.Run(()=>TerminalFile(t,bytes,inPane));
+            using(var drag=new RemoteDrag(t,source,current)){
+                bool copied=false;Exception failure=null;
+                // OLE may return immediately on Escape. Keep the tab's
+                // bridge reserved until any outstanding metadata call ends.
+                try{copied=StartTerminalDrag(drag);}
+                catch(Exception ex){failure=ex;}
+                RemoteEntry entry;
+                try{entry=await source;}
+                catch{if(!drag.UserCancelled)throw;entry=null;}
+                if(!current()||drag.UserCancelled){state.Note="已取消拖曳。";return;}
+                if(failure!=null)throw new IOException(failure.Message,failure);
+                if(drag.Failed)throw new IOException("下載中斷，請核對本機檔案。");
+                state.Note=copied?"已交給檔案總管下載   ·   "+entry.Name:"已取消拖曳。";
+                if(copied)LogTransfer(t,state.Note);
+            }
+        }catch(Exception ex){
+            if(!current()){state.Note="已取消拖曳。";return;}
+            state.Error=true;state.Note=ex.Message;LogTransfer(t,state.Note);
+            Warn("無法拖出檔案。"+ex.Message);
+        }finally{FinishRequest(t);}
+    }
     async void SmartAction(Session t,int kind){
         int epoch=t.Epoch;
         if(locked||!w.IsEnabled||!Live(t,epoch))return;
@@ -269,7 +350,9 @@ namespace Workstation {
             try{bytes=await Task.Run(()=>Sftp.Operation(t.Engine,15,".",((char)kind).ToString()));}
             finally{t.Files.Busy=false;}
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
-            if(kind==13){
+            if(kind==14||kind==15){
+                await DragTerminalFile(t,epoch,bytes,kind==15);
+            }else if(kind==13){
                 int revision=t.DirectoryRevision;
                 var pane=new PaneFile(bytes);
                 FilePick file=null;

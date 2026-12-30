@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text.RegularExpressions;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -41,6 +42,11 @@ namespace Workstation {
     readonly RemoteEntry[] files;
     readonly string[] paths;
     readonly Process engine;
+    readonly Task<RemoteEntry> pending;
+    readonly Func<bool> valid;
+    readonly FileState transfer;
+    internal Action ShiftReleased;
+    internal bool UserCancelled {get;private set;}
     bool released,disposed;
     RemoteRead current;
     Sftp.Reader input;
@@ -54,6 +60,22 @@ namespace Workstation {
             throw new IOException("請只選取有大小資訊、名稱符合 Windows 規則且沒有重名的檔案，或用「下載」另存新檔。");
         paths=files.Select(e=>e.Remote??Sftp.Join(owner.Files.Directory,e.Name)).ToArray();
     }
+    // Start the OLE gesture without waiting for a round trip to tmux.
+    // Only the descriptor needs the name and size. File data stays on
+    // the server until the target requests the stream after release.
+    internal RemoteDrag(Session owner,Task<RemoteEntry> source,Func<bool> current){
+        engine=owner.Engine;transfer=owner.Files;pending=source;valid=current;
+        files=new RemoteEntry[1];paths=new string[1];
+    }
+    bool Cancelled {get{return disposed||UserCancelled||valid!=null&&!valid();}}
+    void Resolve(){
+        if(pending==null||files[0]!=null)return;
+        var entry=pending.GetAwaiter().GetResult();
+        if(Cancelled||entry.Special||entry.Folder||entry.Size>Int64.MaxValue||
+           !ValidName(entry.Name)||String.IsNullOrEmpty(entry.Remote)||entry.Relative!=null)
+            throw new COMException(null,Unsupported);
+        paths[0]=entry.Remote;files[0]=entry;
+    }
     internal static bool ValidName(string name){
         return !String.IsNullOrWhiteSpace(name)&&name.Length<=255&&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&
             !Regex.IsMatch(name,@"^(CON|PRN|NUL|AUX|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)|[ .]$|[\p{Cc}\p{Cf}]",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -65,7 +87,9 @@ namespace Workstation {
         return result==0x40100&&(effect&1)!=0;
     }
     public int QueryContinueDrag(bool escape,uint keys){
-        if(escape||(keys&2)!=0)return 0x40101;
+        if(escape||(keys&2)!=0){UserCancelled=true;return 0x40101;}
+        if(Cancelled||pending!=null&&pending.IsFaulted)return 0x40101;
+        if((keys&4)==0&&ShiftReleased!=null){ShiftReleased();ShiftReleased=null;}
         if((keys&1)!=0)return 0;
         released=true;return 0x40100;
     }
@@ -81,7 +105,7 @@ namespace Workstation {
         Marshal.ThrowExceptionForHR(SHCreateStdEnumFmtEtc(formats.Length,formats,out result));return result;
     }
     public int QueryGetData(ref FORMATETC f){
-        if(disposed||f.dwAspect!=DVASPECT.DVASPECT_CONTENT)return Unsupported;
+        if(Cancelled||f.dwAspect!=DVASPECT.DVASPECT_CONTENT)return Unsupported;
         if(f.cfFormat==Contents&&(f.tymed&TYMED.TYMED_ISTREAM)!=0&&f.lindex>=-1&&f.lindex<files.Length)return 0;
         if((f.cfFormat==Descriptor||f.cfFormat==Preferred)&&(f.tymed&TYMED.TYMED_HGLOBAL)!=0)return 0;
         return Unsupported;
@@ -109,8 +133,9 @@ namespace Workstation {
     public void GetData(ref FORMATETC f,out STGMEDIUM medium){
         medium=new STGMEDIUM();
         if(QueryGetData(ref f)!=0)throw new COMException(null,Unsupported);
+        if(f.cfFormat==Contents&&(!released||f.lindex<0))throw new COMException(null,Unsupported);
+        if(f.cfFormat!=Preferred)Resolve();
         if(f.cfFormat==Contents){
-            if(!released||f.lindex<0)throw new COMException(null,Unsupported);
             var wrapper=new RemoteRead(this,f.lindex,files[f.lindex],0);
             medium.tymed=TYMED.TYMED_ISTREAM;
             medium.unionmember=Marshal.GetComInterfaceForObject(wrapper,typeof(IStream));
@@ -121,7 +146,7 @@ namespace Workstation {
     }
     internal int Read(RemoteRead stream,int index,byte[] dest,int count,long pos,long size){
         lock(paths){
-            if(disposed)throw new ObjectDisposedException("SFTP");
+            if(Cancelled)throw new OperationCanceledException();
             try{
                 Requested=true;
                 if(current!=stream){
@@ -133,6 +158,8 @@ namespace Workstation {
                 int n=input.Read(dest,wanted);
                 if(n!=wanted||(pos+n==size&&input.Read(new byte[1],1)!=0))
                     throw new IOException("檔案長度已變更。");
+                if(transfer!=null)transfer.Progress=files[index].Name+"   "+
+                    ((pos+n)/1048576.0).ToString("0.##")+" / "+(size/1048576.0).ToString("0.##")+" MiB";
                 return n;
             }catch{Failed=true;throw;}
         }

@@ -1029,6 +1029,8 @@ static void wgs_cleanup(WinGuiSeat *wgs)
     if (wgs->ws_pick)
         strbuf_free(wgs->ws_pick);
 #ifdef PUTTY_WORKSTATION
+    if (wgs->ws_file_press)
+        strbuf_free(wgs->ws_file_press);
     if (wgs->ws_previous)
         strbuf_free(wgs->ws_previous);
 #endif
@@ -2435,6 +2437,47 @@ static void work_pick(WinGuiSeat *wgs, unsigned kind, strbuf *data)
                 kind, (LPARAM)wgs->term_hwnd);
 }
 
+/* Keep the original cell snapshot until the gesture is unambiguous. A
+ * preview fires on release. Crossing the system threshold hands capture
+ * to the OLE drag loop in the host and must never also open a preview. */
+static void begin_work_pick(WinGuiSeat *wgs, bool file, bool pane, LPARAM pos)
+{
+    strbuf *data = wgs->ws_history;
+    wgs->ws_history = NULL;
+    wgs->ws_picking = true;
+    SetCapture(wgs->term_hwnd);
+    if (file) {
+        wgs->ws_file_origin.x = (short)LOWORD(pos);
+        wgs->ws_file_origin.y = (short)HIWORD(pos);
+        wgs->ws_file_pane = pane;
+        wgs->ws_file_press = data;
+    } else {
+        work_pick(wgs, pane ? 12 : 8, data);
+    }
+}
+
+static void cancel_file_press(WinGuiSeat *wgs)
+{
+    if (!wgs || !wgs->ws_file_press)
+        return;
+    strbuf_free(wgs->ws_file_press);
+    wgs->ws_file_press = NULL;
+    if (GetCapture() == wgs->term_hwnd)
+        ReleaseCapture();
+}
+
+static void finish_work_pick(WinGuiSeat *wgs, bool drag)
+{
+    strbuf *data = wgs->ws_file_press;
+    wgs->ws_file_press = NULL; /* ReleaseCapture can re-enter WndProc. */
+    wgs->ws_picking = drag; /* swallow a trailing release in the child */
+    if (GetCapture() == wgs->term_hwnd)
+        ReleaseCapture();
+    if (data)
+        work_pick(wgs, drag ? (wgs->ws_file_pane ? 15 : 14) :
+                  (wgs->ws_file_pane ? 13 : 7), data);
+}
+
 static bool pane_bar(unsigned c)
 {
     return c == 0x2502 || c == 0x2503 || c == 0x2551 ||
@@ -2537,6 +2580,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_CREATE:
         break;
 #ifdef PUTTY_WORKSTATION
+      case WM_CAPTURECHANGED:
+      case WM_CANCELMODE:
+        cancel_file_press(wgs);
+        break;
       case WM_WINDOWPOSCHANGING:
         if (workstation_tab && (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
             /* A docked terminal has no independent position or frame.
@@ -3109,6 +3156,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_LBUTTONUP:
       case WM_MBUTTONUP:
       case WM_RBUTTONUP:
+#ifdef PUTTY_WORKSTATION
+        if (wgs->ws_file_press && message == WM_RBUTTONDOWN) {
+            cancel_file_press(wgs);
+            return 0;
+        }
+#endif
         if (message == WM_RBUTTONDOWN &&
             ((wParam & MK_CONTROL) ||
              (!wgs->term->ws_local_mouse &&
@@ -3138,6 +3191,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                     SetFocus(hwnd);
                     PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_ACTIVE,
                                 0, (LPARAM)hwnd);
+                    cancel_file_press(wgs);
                     wgs->ws_picking = false;
                     if ((wParam & MK_CONTROL) &&
                         !is_alt_pressed() && !wgs->ws_history) {
@@ -3148,10 +3202,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         wgs->ws_history = strbuf_new_nm();
                         bool file = (wParam & MK_SHIFT) != 0;
                         if (pane_pick(wgs, x, y, file)) {
-                            wgs->ws_picking = true;
-                            SetCapture(hwnd);
-                            work_pick(wgs, file ? 13 : 12, wgs->ws_history);
-                            wgs->ws_history = NULL;
+                            begin_work_pick(wgs, file, true, lParam);
                             return 0;
                         }
                         strbuf_clear(wgs->ws_history);
@@ -3164,8 +3215,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                             wgs->ws_history = NULL;
                             goto plain_left;
                         }
-                        wgs->ws_picking = true;
-                        SetCapture(hwnd);
                         strbuf *line = wgs->ws_history;
                         wgs->ws_history = strbuf_new_nm();
                         put_uint32(wgs->ws_history, n);
@@ -3177,8 +3226,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         put_stringz(wgs->ws_history, term->workstation_cwd);
                         put_datapl(wgs->ws_history, ptrlen_from_strbuf(line));
                         strbuf_free(line);
-                        work_pick(wgs, file ? 7 : 8, wgs->ws_history);
-                        wgs->ws_history = NULL;
+                        begin_work_pick(wgs, file, false, lParam);
                         return 0;
                     }
                 }
@@ -3201,9 +3249,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
               case WM_LBUTTONUP:
 #ifdef PUTTY_WORKSTATION
                 if (wgs->ws_picking) {
-                    wgs->ws_picking = false;
-                    if (GetCapture() == hwnd)
-                        ReleaseCapture();
+                    finish_work_pick(wgs, false);
                     return 0;
                 }
 #endif
@@ -3305,8 +3351,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             SetTimer(hwnd, 0x5454, 460, NULL);
         else if (workstation_tab)
             KillTimer(hwnd, 0x5454);
-        if (wgs->ws_picking && (wParam & MK_LBUTTON))
+        if (wgs->ws_picking && (wParam & MK_LBUTTON)) {
+            if (wgs->ws_file_press &&
+                (abs(X_POS(lParam) - (int)wgs->ws_file_origin.x) >=
+                 GetSystemMetrics(SM_CXDRAG) ||
+                 abs(Y_POS(lParam) - (int)wgs->ws_file_origin.y) >=
+                 GetSystemMetrics(SM_CYDRAG)))
+                finish_work_pick(wgs, true);
             return 0;
+        }
 #endif
         /*
          * Windows seems to like to occasionally send MOUSEMOVE
@@ -3542,6 +3595,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         term_update(wgs->term);
         break;
       case WM_KILLFOCUS:
+#ifdef PUTTY_WORKSTATION
+        cancel_file_press(wgs);
+#endif
         show_mouseptr(wgs, true);
         term_set_focus(wgs->term, false);
         wgs->ime_composing = false;
@@ -3893,6 +3949,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_SYSKEYDOWN:
       case WM_KEYUP:
       case WM_SYSKEYUP:
+#ifdef PUTTY_WORKSTATION
+        if (wgs->ws_file_press && message == WM_KEYDOWN && wParam == VK_ESCAPE) {
+            cancel_file_press(wgs);
+            return 0;
+        }
+#endif
         /*
          * Add the scan code and keypress timing to the random
          * number noise.

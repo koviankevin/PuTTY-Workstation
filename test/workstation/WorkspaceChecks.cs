@@ -105,7 +105,7 @@ namespace Workstation {
         using(var file=File.OpenRead(path))
         using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(file));
     }
-    static void ShellCopy(Session t,RemoteEntry[] selected){
+    static void ShellCopy(Session t,RemoteEntry[] selected,bool terminal=false){
         string dest=Directory.CreateDirectory("drop-"+Guid.NewGuid().ToString("N")).FullName;
         var iid=typeof(ITestItem).GUID;
         ITestItem item;SHCreateItemFromParsingName(dest,IntPtr.Zero,ref iid,out item);
@@ -113,11 +113,18 @@ namespace Workstation {
         var dropId=typeof(ITestTarget).GUID;
         object obj;item.BindToHandler(IntPtr.Zero,ref bhid,ref dropId,out obj);
         var target=(ITestTarget)obj;
-        using(var drag=new RemoteDrag(t,selected)){
+        using(var drag=terminal?new RemoteDrag(t,System.Threading.Tasks.Task.FromResult(selected.Single()),()=>true):
+                  new RemoteDrag(t,selected)){
             uint effect=1;
-            target.DragEnter(drag,1,0,ref effect);
-            Check(effect==1&&!drag.Requested,"Windows Shell accepts remote virtual files, no early reads");
+            target.DragEnter(drag,terminal?13u:1u,0,ref effect);
+            if(terminal){
+                bool released=false;
+                drag.ShiftReleased=()=>released=true;
+                Check(drag.QueryContinueDrag(false,13)==0&&!released&&!drag.Requested,"modifier drag does not start reading");
+                Check(drag.QueryContinueDrag(false,1)==0&&released,"release shortcuts while keeping left mouse down");
+            }
             effect=1;target.DragOver(1,0,ref effect);
+            Check(effect==1&&!drag.Requested,"Windows Shell accepts remote virtual files, no early reads");
             Check(drag.QueryContinueDrag(false,0)==0x40100,"release as copy");
             effect=1;target.Drop(drag,0,0,ref effect);
             Check(effect==1&&!drag.Failed,"Windows Shell drop to isolated local folder");
@@ -192,6 +199,13 @@ namespace Workstation {
             Check(formats.Next(3,list,new int[1])==0&&list[0].cfFormat==RemoteDrag.Descriptor&&list[1].cfFormat==RemoteDrag.Contents,"native virtual-file formats");
         }
         ShellCopy(t,entries);
+        var single=new RemoteEntry{Name=big,Remote="./"+big,Size=length};
+        ShellCopy(t,new[]{single},true);
+        bool valid=true;
+        using(var drag=new RemoteDrag(t,System.Threading.Tasks.Task.FromResult(single),()=>valid)){
+            valid=false;
+            Check(drag.QueryContinueDrag(false,0)==0x40101&&!drag.Requested,"session changed before drop cancels download");
+        }
     }
     static void DialogCheck(Workspace a,Action show,string name){
         bool found=false;
@@ -284,6 +298,14 @@ namespace Workstation {
             Pump(350);
             var uri=WebAddress(FilePick.Decode(Sftp.Operation(t.Engine,15,".","\b")).Name);
             Check(uri!=null&&uri.IsLoopback&&uri.Port==8080&&uri.AbsolutePath=="/log","native Ctrl-click recognizes loopback URL");
+            t.Target.Follow=true;
+            PostMessage(t.Handle,513,(IntPtr)13,(IntPtr)((104<<16)|38));
+            PostMessage(t.Handle,512,(IntPtr)1,(IntPtr)((104<<16)|210));
+            PostMessage(t.Handle,514,IntPtr.Zero,(IntPtr)((104<<16)|210));
+            Pump(220);
+            var png=TerminalFile(t,Sftp.Operation(t.Engine,15,".","\u000e"),false);
+            Check(png.Name=="preview.png"&&png.Remote=="/work/with space/preview.png","shell drag uses original cell and OSC 7");
+            t.Target.Follow=false;
             File.WriteAllText("wrap.request","1");
             Until(()=>File.Exists("wrap.ready"),"wrapped URL delivered");
             Pump(300);
@@ -339,7 +361,31 @@ namespace Workstation {
                     "split file from clicked pane row "+(i+1)+" with line and column");
                 Check(pane.Confirmed(Encoding.ASCII.GetBytes(report.Replace(digest,new string('0',64))))==null&&
                     pane.Confirmed(new byte[0])==null,"split file rejects changed text and missing reply");
+                PostMessage(t.Handle,513,(IntPtr)13,point);
+                PostMessage(t.Handle,512,(IntPtr)13,(IntPtr)((90<<16)|705));
+                PostMessage(t.Handle,514,(IntPtr)12,(IntPtr)((90<<16)|705));
+                Pump(180);
+                var start=new PaneFile(Sftp.Operation(t.Engine,15,".","\u000f"));
+                Check(start.Coordinates==pane.Coordinates&&start.Confirmed(Encoding.ASCII.GetBytes(report)).Name==expected,
+                    "drag across split preserves pressed pane and wrapped row "+(i+1));
             }
+            var origin=(IntPtr)((136<<16)|38);
+            PostMessage(t.Handle,513,(IntPtr)13,origin);
+            PostMessage(t.Handle,512,(IntPtr)13,(IntPtr)((136<<16)|39));
+            Pump(120);
+            bool absent=false;
+            try{Sftp.Operation(t.Engine,15,".","\r");}catch(IOException){absent=true;}
+            Check(absent,"no early preview on press or tiny movement");
+            PostMessage(t.Handle,514,(IntPtr)12,origin);
+            Pump(180);
+            Check(new PaneFile(Sftp.Operation(t.Engine,15,".","\r")).Coordinates.Length>0,"small motion still previews on release");
+            PostMessage(t.Handle,513,(IntPtr)13,origin);
+            PostMessage(t.Handle,31,IntPtr.Zero,IntPtr.Zero);
+            PostMessage(t.Handle,514,(IntPtr)12,origin);
+            Pump(180);
+            absent=false;
+            try{Sftp.Operation(t.Engine,15,".","\r");}catch(IOException){absent=true;}
+            Check(absent,"lost capture never previews");
             Check(FilePick.Reference("open \"資料夾/space file.txt\" next",12)=="資料夾/space file.txt",
                 "quoted CJK path after joining");
         }finally{t.Files.Busy=false;}

@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.8 · Windows x64
+# PuTTY Workstation 1.14.9 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.8/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.8/PuTTY-Workstation-1.14.8-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.9/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.9/PuTTY-Workstation-1.14.9-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -43,6 +43,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 - **完整 PuTTY 設定**　從工作台左下角開啟，按「連線」後，原程序加入工作台分頁。儲存具名 SSH 站台後，工作台可按名稱重新載入。從命令列傳入 `--classic` 仍可單獨啟動。
 - **SFTP**　新連線預設從伺服器指定的登入起始目錄（一般是家目錄，在面板中以 `.` 表示）開啟。若要取消這次連線的目錄跟隨，點面板頂端 →「SFTP 登入家目錄」。站台指定的跟隨模式與專案保存的起始位置仍有效。
 - **點檔案預覽**　按 Ctrl + Shift + 左鍵點檔名。路徑自動折行時可點任一段。在 tmux 裡，相對路徑以點到的窗格當下的工作目錄為準，不必先切換焦點。SFTP 檔案總管留在原處。TFLite 可選 Netron 或十六進位預覽。
+- **拖出檔案**　在 `ls` 的檔名上按住 Ctrl + Shift 和滑鼠左鍵。開始拖曳後放開 Ctrl + Shift，繼續按住左鍵，拖到 Windows 桌面或檔案總管的資料夾再放開。按 Esc 可取消。
 - **下載**　只執行程式可選單檔 EXE。ZIP 另含 START.txt、README、版本紀錄、測試紀錄、授權、截圖與校驗檔，程式執行時不需要這些附檔。
 
 ## SFTP 工作目錄
@@ -143,6 +144,7 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 | Ctrl + Shift + F、1 到 6 | 終端搜尋、預覽常用指令 |
 | Shift + 拖曳或右鍵 | 遠端接管滑鼠時，暫時使用 PuTTY 的本機操作 |
 | Ctrl + Shift + 左鍵 | 點檔名、錯誤行號、PID 或 IPv4 與埠號 |
+| Ctrl + Shift + 左鍵拖曳 | 從終端下載一個檔案。起拖後先放開鍵盤按鍵，最後放開左鍵 |
 
 ### 斷線與重連
 
@@ -233,12 +235,14 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 從常用操作開啟「遠端環境健康檢查」，按開始檢查後才會查詢遠端的 Python 3 版本。
 
 
-### 從 ls 或工具輸出預覽檔案
+### 從 ls 或工具輸出預覽與下載檔案
 
 按住 **Ctrl + Shift 再用左鍵點檔名**。可預覽圖片、PDF、程式碼、UTF-8 文字、CSV、TSV、Markdown 和資料夾。可辨認帶引號的空格檔名、`Read(src/main.py:42)` 和 `src/main.cpp:123:4` 等檔案參照。自動折行會接起來，真正的換行會分開處理。
 
 - **tmux 分割畫面**　左右或上下窗格都可直接點。即使兩邊都有 `same.txt`，也會依被點擊窗格的目錄開檔。這次預覽優先使用該目錄，不改動固定的 SFTP 位置。絕對路徑直接使用原路徑。一般 Shell 的相對路徑仍依工作目錄模式解析。
-- 只有點擊時才經同一條 SSH 連線傳送數字座標，用 `tmux capture-pane -p -J` 核對可見的完整文字，並查詢該窗格的 `pane_current_path`。不切換窗格、不輪詢，也不修改 tmux.conf。
+- **拖曳下載**　按住 Ctrl + Shift 和左鍵，從檔名或路徑的任一段開始拖。起拖後放開 Ctrl + Shift，看到複製游標後在目標資料夾放開左鍵。若一直按著 Shift，檔案總管可能拒絕複製。拖過其他窗格仍以按下左鍵的窗格為準。一般 Shell 使用已啟用的 OSC 7 位置或單次查詢的工作目錄。
+- 只有點擊或拖出時才經同一條 SSH 連線傳送數字座標，用 `tmux capture-pane -p -J` 核對可見的完整文字，並查詢該窗格的 `pane_current_path`。不切換窗格、不輪詢，也不修改 tmux.conf。
+- 拖出會透過 SFTP 複製單一一般檔案，保留遠端原檔。若無法確認位置，請從 SFTP 清單拖出。目錄、多選及 Windows 不支援的檔名請使用 SFTP 面板。若在別的目錄下執行 `ls 子目錄`，畫面可能只有檔名，請先切換到檔案所在的目錄再列一次。
 - 查詢需要 Linux、可讀取的 `/proc`、Python 3、OpenSSH 命令通道及預設 socket 上可唯一辨識的 tmux 用戶端。請讓整段路徑留在即時畫面內。若處於複製模式、畫面已更新或無法核對窗格，請輸入絕對路徑。
 - 捲動記錄、列出子目錄、巢狀 SSH 或全螢幕程式都可能使路徑對應不準。請先核對目錄。
 - 僅透過這條 SSH 連線的 SFTP 讀取，SFTP 必須能列出所在目錄並讀取目標。圖片沿用下方預覽限制。文字以純文字顯示，不執行程式或開啟本機檔案。
