@@ -10,6 +10,7 @@ class Fixture(p.ServerInterface):
     def __init__(self,mode='ok',listener=None):
         self.mode=mode
         self.pane_queries=0;self.preview_answers=[]
+        self.grep_queries=[];self.grep_reads=0;self.refused_search=False
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event();self.greeting=threading.Event()
         self.sock=socket.socket() if listener is None else listener.dup()
@@ -92,6 +93,10 @@ class Fixture(p.ServerInterface):
             if script.startswith('# ws-studio-v1') and parts[4:]==['studio']:
                 expected=src.read_text(encoding='utf-8')
                 assert script.rstrip()==expected.rstrip()
+                if hasattr(self,'preview_dir') and (self.preview_dir/'refuse.search').exists():
+                    (self.preview_dir/'refuse.search').unlink()
+                    self.refused_search=True
+                    return False
                 self.queries.append(command)
                 def studio():
                     c.settimeout(8)
@@ -102,7 +107,27 @@ class Fixture(p.ServerInterface):
                         line+=part
                     op,*args=json.loads(line)
                     data={}
-                    if op in ('stage','publish'):
+                    if op=='grep':
+                        path,term,size=args
+                        self.grep_queries.append(term)
+                        raw=self.reports[path.split('/')[-1]]
+                        assert len(raw)==int(size)
+                        if path=='./reports/large-search.log':
+                            def block(start,first,buf):
+                                digest=base64.b64encode(hashlib.sha256(buf).digest()).decode()
+                                return f'{start},{len(buf)},{first},1,{digest}'
+                            if term=='match here':
+                                end=raw.rfind(b'last MATCH HERE')
+                                data=dict(key='grep-v1',stamp=2,text=block(0,1,raw[:24])+'\n'+block(end,73730,raw[end:]))
+                            else:
+                                assert term=='nothing here'
+                                self.zero_reads=self.grep_reads
+                                data=dict(key='grep-v1',stamp=0,text='')
+                        elif path=='./reports/search.log':
+                            data=dict(key='grep-v1',stamp=1,text='invalid range')
+                        else:
+                            data=dict(error='unsupported')
+                    elif op in ('stage','publish'):
                         dest=args[0]
                         name=(dest.rsplit('/',1)[0]+'/'+args[1]) if len(args)>1 else dest
                         if op=='publish':
@@ -153,6 +178,8 @@ class File(p.SFTPHandle):
         assert len(self.data)==off
         self.data.extend(block);return p.SFTP_OK
     def read(self,off,size):
+        if self.path=='./reports/large-search.log':
+            self.owner.grep_reads+=len(self.data[off:off+size])
         if self.path=='./reports/cancel.log' and off==0:
             folder=self.owner.preview_dir
             for n in (1,2):

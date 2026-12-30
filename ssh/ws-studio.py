@@ -154,8 +154,56 @@ def transfer(op, dest, part="", token="", length=""):
             return dict(path=dest, key=h.hexdigest(), detail=identity, stamp=st.st_size)
 
 
+def grep_index(path, term, size):
+    """Return only the ranges of complete lines containing hits, never the log."""
+    check(0 < len(term) <= 160 and not re.search(r"[\0\r\n]", term))
+    fd = os.open(absolute(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb"):
+        st = os.fstat(fd)
+        check(stat.S_ISREG(st.st_mode) and st.st_size == int(size))
+        # Keep both the literal and the path out of the command line. Pin the
+        # file while grep scans and pread collects bounded context for hashing.
+        args = ["/usr/bin/grep", "-aFinbo", "-f", "-", "--", f"/proc/self/fd/{fd}"]
+        blocks = []
+        end = total = 0
+        with subprocess.Popen(args, pass_fds=(fd,), env={"LC_ALL": "C.UTF-8"},
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as proc:
+            try:
+                proc.stdin.write(term.encode() + b"\n")
+                proc.stdin.close()
+                for row in iter(lambda: proc.stdout.readline(1024), b""):
+                    check(row.endswith(b"\n"))
+                    number, offset, match = row[:-1].split(b":", 2)
+                    line, pos = int(number), int(offset)
+                    check(match and 0 <= pos < st.st_size and line > 0)
+                    if pos >= end:
+                        check(len(blocks) < 1800, "large")
+                        start = max(end, pos - 32768)
+                        data = os.pread(fd, 131072, start)
+                        left = 0 if start == end else data.find(b"\n", 0, pos-start) + 1
+                        right = len(data) if start+len(data) == st.st_size else data.rfind(b"\n")+1
+                        check((start == end or left) and pos-start+len(match) <= right, "large")
+                        first = line - data.count(b"\n", left, pos-start)
+                        digest = base64.b64encode(hashlib.sha256(data[left:right]).digest()).decode()
+                        blocks.append([start+left, right-left, first, 0, digest])
+                        end = start + right
+                    blocks[-1][3] += 1
+                    total += 1
+                # grep exits 1 on a successful search with no matches.
+                check(proc.wait() == (0 if total else 1), "unsupported")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        check(os.fstat(fd).st_ctime_ns == st.st_ctime_ns, "conflict")
+        return dict(key="grep-v1", stamp=total,
+                    text="\n".join(",".join(map(str, block)) for block in blocks))
+
+
 def studio(request):
     op, *args = request
+    if op == "grep":
+        return grep_index(*args)
     if op == "process":
         return inspect_token(op, *args)
     if op in ("stage", "publish"):

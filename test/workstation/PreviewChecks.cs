@@ -198,8 +198,14 @@ namespace Workstation {
                 Check(((CodeRow)list.SelectedItem).Number==1,"search starts at byte zero");
                 PreviewKey(d,Key.F3,false,true);step++;return false;
             }
-            Check(((CodeRow)list.SelectedItem).Number==73730&&HasStatus(d,"2 / 2 筆"),
-                "Shift+F3 reaches match past 9 MiB");
+            if(step==2){
+                Check(((CodeRow)list.SelectedItem).Number==73730&&HasStatus(d,"2 / 2 筆"),
+                    "Shift+F3 reaches match past 9 MiB");
+                Check(ChildrenOf<TextBlock>(d).Any(x=>Equals(x.ToolTip,"遠端 grep 搜尋")),"remote grep index accepted");
+                ChildrenOf<TextBox>(d).First().Text="nothing here";step++;return false;
+            }
+            if(!HasStatus(d,"找不到相符文字"))return false;
+            Check(ChildrenOf<TextBlock>(d).Any(x=>Equals(x.ToolTip,"遠端 grep 搜尋")),"grep miss completes without fallback");
             return true;
         });
         step=0;
@@ -222,10 +228,12 @@ namespace Workstation {
             switch(step){
             case 0:
                 Check(list.Items.Count==500,"start full search in log tail");
+                File.WriteAllText("refuse.search","1");
                 Click(d,"搜尋   Ctrl+F");ChildrenOf<TextBox>(d).First().Text="完成ok";break;
             case 1:
                 if(!HasStatus(d,"1 / 4 筆"))return false;
                 Check(row.Number==8&&row.Value.Contains("00007"),"first result outside preview, case insensitive");
+                Check(ChildrenOf<TextBlock>(d).Any(x=>Equals(x.ToolTip,"SFTP 分段搜尋")),"SSH exec refusal falls back to SFTP");
                 PreviewKey(d,Key.F3);break;
             case 2:
                 Check(HasStatus(d,"2 / 4 筆")&&row.Number==24001,"next across blocks with absolute CRLF line numbers");
@@ -256,6 +264,7 @@ namespace Workstation {
             case 2:
                 if(!HasStatus(d,"1 / 4 筆"))return false;
                 Check(plain.SelectedText=="完成OK","raw text selects UTF-8 search result");
+                Check(ChildrenOf<TextBlock>(d).Any(x=>Equals(x.ToolTip,"SFTP 分段搜尋")),"malformed grep reply falls back to SFTP");
                 Click(d,"下一筆");break;
             case 3:
                 Check(plain.SelectedText=="完成ok"&&HasStatus(d,"24001"),"raw cross-page navigation");

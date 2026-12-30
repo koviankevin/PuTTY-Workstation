@@ -48,6 +48,32 @@ with tempfile.TemporaryDirectory() as tmp:
     run("process",".","2;false",error="invalid")
     print("PASS process details")
     from hashlib import sha256
+    log=root/"-file ' 中文.log"
+    term="-完成ok:.*$'()"
+    hit=term.upper().encode()
+    content=hit+b"\r\n"+b"abc\r\n"*50000+hit+b" "+hit+b"\n"+b"123\n"*48000+hit
+    log.write_bytes(content)
+    def search(word):
+        return run("grep",str(log),word,str(len(content)))
+    answer=search(term)
+    assert answer["key"]=="grep-v1" and answer["stamp"]==4
+    assert len(answer["text"])<400 and term not in answer["text"]
+    counts=[]
+    for block in answer["text"].splitlines():
+        start,length,line,count,digest=block.split(",")
+        start,length=int(start),int(length)
+        part=content[start:start+length]
+        assert int(line)==content[:start].count(b"\n")+1 and part.count(hit)==int(count)
+        assert sha256(part).digest()==base64.b64decode(digest)
+        counts.append(int(count))
+    assert counts==[1,2,1]
+    assert search("not found")==dict(version=1,key="grep-v1",stamp=0,text="")
+    run("grep",str(log),"bad\npattern",str(len(content)),error="invalid")
+    run("grep",str(log),term,"42",error="invalid")
+    run("grep",str(link),term,"0",error="unavailable")
+    log.write_bytes(b"x"*200000+b"end")
+    run("grep",str(log),"end","200003",error="large")
+    print("PASS grep UTF-8 literals, CRLF, repeated hits, range hashes, no hits and unsupported inputs")
     part=".pw-"+uuid.uuid4().hex+".part"
     dest=str(p/"destination")
     assert run("stage",dest,part)["stamp"]==0

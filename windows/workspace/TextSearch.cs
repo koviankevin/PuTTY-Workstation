@@ -41,12 +41,59 @@ namespace Workstation {
     readonly long size;
     internal long Count {get;private set;}
     internal Results First {get;private set;}
+    internal bool UsedGrep {get;private set;}
     internal TextSearch(string term,long size){
         if(String.IsNullOrEmpty(term))throw new ArgumentException();
         this.term=term;this.size=size;
     }
     const int Frame=TextSlice.Block;
     const string Changed="檔案已變更，請重新搜尋。";
+    // A valid empty index is final. Discard the entire provisional index on
+    // an unsupported command, invalid reply or mismatched first page.
+    internal static TextSearch Search(Session session,string path,string term,long size,
+                                      CancellationToken token,Action<int,long,Results> report){
+        token.ThrowIfCancellationRequested();
+        try{
+            string body=Workspace.EncodeArgs(new[]{"grep",path,term,size.ToString(CultureInfo.InvariantCulture)});
+            var bytes=Sftp.Operation(session.Engine,Sftp.Studio,".",body);
+            token.ThrowIfCancellationRequested();
+            var index=new TextSearch(term,size);
+            index.LoadIndex(Workspace.ReadReport<StudioRow>(bytes));
+            if(index.Count>0)index.First=index.Fetch(session,path,0,token);
+            index.UsedGrep=true;
+            return index;
+        }catch(IOException){}
+        catch(InvalidDataException){}
+        catch(FormatException){}
+        catch(System.Runtime.Serialization.SerializationException){}
+        catch(System.Xml.XmlException){}
+        token.ThrowIfCancellationRequested();
+        var fallback=new TextSearch(term,size);
+        fallback.Scan(session,path,token,report);
+        return fallback;
+    }
+    void LoadIndex(StudioRow reply){
+        if(reply==null||reply.version!=1||reply.error!=null||reply.key!="grep-v1"||reply.text==null)
+            throw new InvalidDataException();
+        long end=0,previous=0;
+        if(reply.text.Length!=0)foreach(string row in reply.text.Split('\n')){
+            string[] f=row.Split(',');
+            long start,line;
+            int length,hits;
+            var culture=CultureInfo.InvariantCulture;
+            if(f.Length!=5||blocks.Count>=1800||
+               !Int64.TryParse(f[0],NumberStyles.None,culture,out start)||start<end||
+               !Int32.TryParse(f[1],NumberStyles.None,culture,out length)||length<1||length>Frame||start>size-length||
+               !Int64.TryParse(f[2],NumberStyles.None,culture,out line)||line<=previous||line>start+1||
+               !Int32.TryParse(f[3],NumberStyles.None,culture,out hits)||hits<1||hits>length||f[4].Length!=44)
+                throw new InvalidDataException();
+            byte[] digest=Convert.FromBase64String(f[4]);
+            if(digest.Length!=32)throw new InvalidDataException();
+            blocks.Add(new Block{Start=start,Length=length,FirstLine=line,Before=Count,Digest=digest});
+            end=start+length;previous=line;Count+=hits;
+        }
+        if(Count!=reply.stamp)throw new InvalidDataException();
+    }
     // Prefer a whole line. For a line larger than a frame, keep enough of its
     // suffix for the next iteration, without splitting a known match or UTF-8.
     static int Boundary(byte[] bytes,int length,string term){
@@ -130,7 +177,10 @@ namespace Workstation {
             if(!hash.ComputeHash(data).SequenceEqual(block.Digest))throw new IOException(Changed);
         var page=TextSlice.Decode(data,0,data.Length,block.Start,size);
         page.Numbered=true;page.FirstNumber=block.FirstLine;
-        return new Results(page,term,block.Before);
+        var hits=new Results(page,term,block.Before);
+        long next=lo+1<blocks.Count?blocks[lo+1].Before:Count;
+        if(hits.Positions.Count!=next-block.Before)throw new IOException(Changed);
+        return hits;
     }
  }
 }

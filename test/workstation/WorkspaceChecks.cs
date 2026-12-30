@@ -283,6 +283,18 @@ namespace Workstation {
             Pump(350);
             var uri=WebAddress(FilePick.Decode(Sftp.Operation(t.Engine,15,".","\b")).Name);
             Check(uri!=null&&uri.IsLoopback&&uri.Port==8080&&uri.AbsolutePath=="/log","native Ctrl-click recognizes loopback URL");
+            File.WriteAllText("wrap.request","1");
+            Until(()=>File.Exists("wrap.ready"),"wrapped URL delivered");
+            Pump(300);
+            string expected=File.ReadAllText("wrap.ready");
+            for(int i=0;i<3;i++){
+                var point=(IntPtr)(((115+21*i)<<16)|38);
+                PostMessage(t.Handle,513,(IntPtr)9,point);
+                PostMessage(t.Handle,514,(IntPtr)8,point);
+                Pump(220);
+                var token=FilePick.Decode(Sftp.Operation(t.Engine,15,".","\b")).Name;
+                Check(token==expected&&WebAddress(token)!=null,"native Ctrl-click soft wrap row "+(i+1)+" stops at CRLF");
+            }
         }finally{t.Files.Busy=false;}
     }
     static void FocusChecks(Workspace a,Session t){

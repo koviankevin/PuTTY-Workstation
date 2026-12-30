@@ -38,7 +38,7 @@ namespace Workstation {
           default:return "未能確認結果，請先核對遠端狀態、工具版本、路徑及權限。";
         }
     }
-    static string EncodeArgs(string[] args){
+    internal static string EncodeArgs(string[] args){
         using(var buffer=new MemoryStream()){
             new DataContractJsonSerializer(typeof(string[])).WriteObject(buffer,args);
             return Encoding.UTF8.GetString(buffer.ToArray());

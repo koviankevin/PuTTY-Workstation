@@ -2435,10 +2435,8 @@ static void work_pick(WinGuiSeat *wgs, unsigned kind, strbuf *data)
                 kind, (LPARAM)wgs->term_hwnd);
 }
 
-static bool work_url_at(WinGuiSeat *wgs, int y, int columns, size_t hit)
+static bool work_url_at(WinGuiSeat *wgs, size_t hit)
 {
-    strbuf_clear(wgs->ws_history);
-    term_copy_row(wgs->term, y, columns, WS_HISTORY_CLIP);
     const wchar_t *s = (const wchar_t *)wgs->ws_history->u;
     size_t len = wgs->ws_history->len / sizeof(wchar_t);
     if (!hit || hit > len || !s[hit-1] || iswspace(s[hit-1]))
@@ -3058,18 +3056,28 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         if (x < 0 || x >= term->cols || y < 0 || y >= term->rows)
                             return 0;
                         wgs->ws_history = strbuf_new_nm();
-                        term_copy_row(term, y, x + 1, WS_HISTORY_CLIP);
+                        bool file = (wParam & MK_SHIFT) != 0;
+                        if (file)
+                            term_copy_row(term, y, x + 1, WS_HISTORY_CLIP);
+                        else
+                            term_copy_url_line(term, y, x + 1, false, WS_HISTORY_CLIP);
                         size_t n = wgs->ws_history->len / sizeof(wchar_t);
                         if (n && ((wchar_t *)wgs->ws_history->u)[n - 1] == 0)
                             n--;
-                        if (!(wParam & MK_SHIFT) && !work_url_at(wgs, y, term->cols, n)) {
+                        strbuf_clear(wgs->ws_history);
+                        if (file)
+                            term_copy_row(term, y, term->cols, WS_HISTORY_CLIP);
+                        else
+                            term_copy_url_line(term, y, term->cols, true, WS_HISTORY_CLIP);
+                        if (!file && !work_url_at(wgs, n)) {
                             strbuf_free(wgs->ws_history);
                             wgs->ws_history = NULL;
                             goto plain_left;
                         }
                         wgs->ws_picking = true;
                         SetCapture(hwnd);
-                        strbuf_clear(wgs->ws_history);
+                        strbuf *line = wgs->ws_history;
+                        wgs->ws_history = strbuf_new_nm();
                         put_uint32(wgs->ws_history, n);
                         put_uint32(wgs->ws_history, x);
                         put_uint32(wgs->ws_history, y);
@@ -3077,8 +3085,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         put_uint32(wgs->ws_history, term->rows);
                         put_uint32(wgs->ws_history, term->disptop != 0);
                         put_stringz(wgs->ws_history, term->workstation_cwd);
-                        term_copy_row(term, y, term->cols, WS_HISTORY_CLIP);
-                        work_pick(wgs, (wParam & MK_SHIFT) ? 7 : 8, wgs->ws_history);
+                        put_datapl(wgs->ws_history, ptrlen_from_strbuf(line));
+                        strbuf_free(line);
+                        work_pick(wgs, file ? 7 : 8, wgs->ws_history);
                         wgs->ws_history = NULL;
                         return 0;
                     }

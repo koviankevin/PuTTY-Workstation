@@ -145,7 +145,14 @@ try:
                     stream.sendall(b'\x1b[?1000l\x1b[?1006l')
                     (run/'mouse-off').touch()
                     print('PASS raw ^V and exact local/remote SGR mouse routing')
-                if j==2:exercise_tunnels()
+                if j==2:
+                    exercise_tunnels()
+                    wait(lambda:(run/'wrap.request').exists() or a.done(),15,'wrapped link test')
+                    assert not a.done()
+                    cols=one.sizes[-1][0]
+                    link='https://example.org/'.ljust(2*cols,'x')+'?a=1&b=2#frag'
+                    stream.sendall(b'\x1b[?7h\x1b[6;1H'+link.encode()+b'\x1b[K\r\nnot-part-of-url\r\n')
+                    (run/'wrap.ready').write_text(link)
                 if j==2 and pictures:
                     wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),90,'docked image')
                     assert len(one.requests)==1 and not two.requests
@@ -256,6 +263,10 @@ try:
                 assert host.pane_queries==0
                 assert not any(any(s in q.lower() for s in (b'tmux',b'herdr',b'codex',b'claude',b'ws-agents-v1')) for q in host.queries)
             assert any(b"ws-studio-v1" in q and q.endswith(b" studio") for q in one.queries)
+            assert one.refused_search and one.grep_queries[:2]==['match here','nothing here']
+            assert one.grep_reads==one.zero_reads and one.grep_reads<1024*1024
+            print('PASS remote grep in 9 MiB, SFTP bytes including preview and both hits',one.grep_reads,
+                  'zero extra bytes on miss, fallback after exec refusal')
             assert any(q.startswith(b'# pw-health-v1') for q in one.queries)
             assert '/tmp/sample.txt' in one.files and one.files['/tmp/sample.txt'].data.startswith(b'first')
             print("PASS only shell on login, restore and reconnect, no retired queries")

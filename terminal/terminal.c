@@ -6903,6 +6903,35 @@ void term_copy_row(Terminal *term, int y, int columns, int destination)
     clipme(term, start, end, true, false, &destination, 1, false);
 }
 
+static bool row_wraps(Terminal *term, int y)
+{
+    termline *line = lineptr(y);
+    bool wrapped = (line->lattr & LATTR_WRAPPED) != 0;
+    unlineptr(line);
+    return wrapped;
+}
+
+/* Use the same start for the prefix up to the click and the full line.
+ * clipme handles wide-cell padding and UTF-16, including scrollback.
+ * Bound traversal on long runs of unbroken output (URL limit 4096). */
+void term_copy_url_line(Terminal *term, int y, int columns, bool whole,
+                        int destination)
+{
+    if (y < 0 || y >= term->rows || columns < 1 || columns > term->cols)
+        return;
+    pos start, end;
+    start.y = end.y = y + term->disptop;
+    start.x = 0;
+    end.x = whole ? term->cols : columns;
+    int limit = 4096 / term->cols + 2, top = -sblines(term);
+    for (int i = 0; i < limit && start.y > top && row_wraps(term, start.y-1); i++)
+        start.y--;
+    if (whole)
+        for (int i = 0; i < limit && end.y+1 < term->rows && row_wraps(term, end.y); i++)
+            end.y++;
+    clipme(term, start, end, false, false, &destination, 1, false);
+}
+
 void term_copy_selected(Terminal *term, int destination)
 {
     if (term->selstate == SELECTED && term->selend.y - term->selstart.y < 100)

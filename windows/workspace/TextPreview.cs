@@ -301,8 +301,7 @@ namespace Workstation {
                     var result=await Task.Run(()=>{
                         var file=FindRemote(t,dir,name);
                         if(file.Folder||file.Size>Int64.MaxValue)throw new IOException("無法確認檔案大小。");
-                        var searchIndex=new TextSearch(term,(long)file.Size);
-                        searchIndex.Scan(t,path,token,(percent,count,firstHit)=>{
+                        return TextSearch.Search(t,path,term,(long)file.Size,token,(percent,count,firstHit)=>{
                             d.Dispatcher.BeginInvoke(new Action(delegate{
                                 if(closed||running!=source||token.IsCancellationRequested)return;
                                 if(!Live(t,epoch)){source.Cancel();return;}
@@ -310,10 +309,10 @@ namespace Workstation {
                                 hit.Text="搜尋中 "+percent+"%    "+count+" 筆";
                             }));
                         });
-                        return searchIndex;
                     });
                     if(closed||token.IsCancellationRequested||!Live(t,epoch))return;
                     index=result;total=index.Count;
+                    hit.ToolTip=index.UsedGrep?"遠端 grep 搜尋":"SFTP 分段搜尋";
                     if(total==0){hit.Text="找不到相符文字";return;}
                     if(shown==null)selectHit(index.First,0);
                     else hit.Text=selectedLabel();
