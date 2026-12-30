@@ -138,11 +138,12 @@ namespace Workstation {
             if(more&&frame.Length==0)throw new InvalidDataException();
             return frame.Length!=0;
         }
-        public int Read(byte[] buffer,int count){
+        public int Read(byte[] buffer,int count,Func<bool> cancelled=null){
             if(disposed)throw new ObjectDisposedException("SFTP");
             if(count<0||count>buffer.Length)throw new ArgumentOutOfRangeException();
             int done=0;
             while(done<count){
+                if(cancelled!=null&&cancelled())throw new OperationCanceledException();
                 if(index==frame.Length&&!Fill())break;
                 int n=Math.Min(count-done,frame.Length-index);
                 Buffer.BlockCopy(frame,index,buffer,done,n);

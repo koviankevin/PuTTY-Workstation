@@ -267,8 +267,10 @@ namespace Workstation {
         if(hit==null||hit.Scrolled||String.IsNullOrWhiteSpace(hit.Name)||hit.Name.Contains("://"))
             throw new IOException(unresolved);
         string name=FilePick.Line(hit.Name)>0?FilePick.Suggest(hit.Name):hit.Name;
-        if(name.EndsWith("/")||name.Contains("\\")||name.Length>4096)
-            throw new IOException("請拖曳一般檔案，資料夾請從 SFTP 拖出。");
+        bool directory=name.EndsWith("/");
+        name=name.TrimEnd('/');
+        if(name==""||name=="~"||name.Contains("\\")||name.Length>4096)
+            throw new IOException("請拖曳具名的檔案或資料夾。");
         string dir=hit.PaneDirectory;
         if(!name.StartsWith("/")&&!name.StartsWith("~/")&&!FilePick.Absolute(dir)){
             // An ordinary shell may supply OSC 7. Never borrow the SFTP
@@ -289,9 +291,9 @@ namespace Workstation {
             throw new IOException("Windows 不支援此檔名，請從 SFTP 另存新檔。");
         string parent=slash==0?"/":path.Substring(0,slash);
         var file=Sftp.Run(t.Engine,Sftp.List,parent,null).FirstOrDefault(e=>e.Name==leaf);
-        if(file==null)throw new IOException("找不到檔案，請確認路徑或從 SFTP 拖出。");
-        if(file.Folder||file.Special||file.Size>Int64.MaxValue)
-            throw new IOException("請拖曳有大小資訊的一般檔案，資料夾請從 SFTP 拖出。");
+        if(file==null||directory&&!file.Folder)throw new IOException("找不到檔案或資料夾，請確認路徑或從 SFTP 拖出。");
+        if(file.Special||!file.Folder&&file.Size>Int64.MaxValue)
+            throw new IOException("只能拖出一般檔案或資料夾，不跟隨連結。");
         file.Remote=Sftp.Join(parent,leaf);
         return file;
     }
@@ -323,13 +325,19 @@ namespace Workstation {
                 // bridge reserved until any outstanding metadata call ends.
                 try{copied=StartTerminalDrag(drag);}
                 catch(Exception ex){failure=ex;}
-                RemoteEntry entry;
-                try{entry=await source;}
-                catch{if(!drag.UserCancelled)throw;entry=null;}
-                if(!current()||drag.UserCancelled){state.Note="已取消拖曳。";return;}
-                if(failure!=null)throw new IOException(failure.Message,failure);
+                bool interrupted=failure!=null&&!drag.UserCancelled;
+                if(!copied&&!drag.Manifest.IsCompleted)drag.Cancel();
+                RemoteEntry[] entries=null;
+                try{entries=await drag.Manifest;}
+                catch{if(!drag.UserCancelled&&current())throw;}
+                if(interrupted&&current())throw new IOException(failure.Message,failure);
+                if(!current()||drag.UserCancelled){
+                    state.Note=drag.Requested?"已停止下載，已複製的項目可能保留。":"已取消拖曳。";
+                    if(drag.Requested)LogTransfer(t,state.Note);
+                    return;
+                }
                 if(drag.Failed)throw new IOException("下載中斷，請核對本機檔案。");
-                state.Note=copied?"已交給檔案總管下載   ·   "+entry.Name:"已取消拖曳。";
+                state.Note=copied?"已交給檔案總管下載   ·   "+entries[0].Name+drag.Summary:"已取消拖曳。";
                 if(copied)LogTransfer(t,state.Note);
             }
         }catch(Exception ex){

@@ -7,6 +7,8 @@ using System.Runtime.InteropServices.ComTypes;
 using System.Text.RegularExpressions;
 using System.Linq;
 using System.Threading.Tasks;
+using Forms=System.Windows.Forms;
+using Drawing=System.Drawing;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -18,6 +20,101 @@ namespace Workstation {
  public interface IOleDragSource {
     [PreserveSig] int QueryContinueDrag([MarshalAs(UnmanagedType.Bool)]bool escape,uint keys);
     [PreserveSig] int GiveFeedback(uint effect);
+ }
+
+ // Shell can synchronously wait for a directory listing or a network
+ // read inside DoDragDrop. Keep the small cancel window on its own STA.
+ // It only sees snapshots, never the SSH pipes or the WPF window.
+ internal sealed class FolderDragProgress : IDisposable {
+    sealed class Panel : Forms.Form {
+        protected override bool ShowWithoutActivation {get{return true;}}
+    }
+    readonly Func<bool> cancelled;
+    readonly FileState state;
+    volatile bool closed;
+    internal volatile bool Stopped;
+    internal int Skipped;
+    volatile string detail="",caption="";
+    volatile int percent=-1;
+    long[] offsets;
+    decimal total,received;
+    int count,completed;
+    internal string Summary {get{return "   ·   "+count+" 個檔案"+(Skipped==0?"":"，略過 "+Skipped+" 個連結或特殊項目");}}
+    internal FolderDragProgress(FileState files,Func<bool> stop){
+        state=files;cancelled=stop;
+    }
+    internal void Check(){
+        if(closed||Stopped||cancelled())throw new OperationCanceledException();
+    }
+    internal void Scanning(int items,string path){
+        Check();
+        detail=path;caption="讀取資料夾   ·   "+items+" 個項目";
+        state.Progress=caption+"   "+detail;
+        if(items==1){
+            var thread=new System.Threading.Thread(Show){IsBackground=true};
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);thread.Start();
+        }
+    }
+    internal void Ready(RemoteEntry[] files){
+        Check();offsets=new long[files.Length];
+        foreach(var f in files)if(!f.Folder){
+            count++;total+=f.Size;
+            if(f.Size==0)completed++; // Explorer need not request a stream for an empty file.
+        }
+        detail=files[0].Name;caption="準備複製"+Summary;state.Progress=caption;
+        percent=0;
+    }
+    internal void Update(int index,RemoteEntry file,long position){
+        Check();
+        if(position<=offsets[index])return;
+        received+=position-offsets[index];offsets[index]=position;
+        if(position==(long)file.Size)completed++;
+        percent=total==0?0:(int)(100*received/total);
+        detail=file.Relative;
+        caption=percent+"%   ·   "+completed+" / "+count+" 個檔案   ·   "+
+            (received/1048576).ToString("0.##")+" / "+(total/1048576).ToString("0.##")+" MiB";
+        state.Progress=caption+"   "+detail;
+    }
+    void Show(){
+        System.Threading.Thread.Sleep(500);
+        if(closed||Stopped)return;
+        try{
+            using(var window=new Panel())
+            using(var timer=new Forms.Timer{Interval=100}){
+                window.Text="下載資料夾";
+                window.FormBorderStyle=Forms.FormBorderStyle.FixedToolWindow;
+                window.ShowInTaskbar=false;window.TopMost=true;
+                window.BackColor=Drawing.Color.FromArgb(22,35,52);
+                window.ForeColor=Drawing.Color.FromArgb(221,234,246);
+                window.ClientSize=new Drawing.Size(386,94);
+                var line=new Forms.Label{Left=14,Top=13,Width=358,Height=20,AutoEllipsis=true,UseMnemonic=false};
+                var name=new Forms.Label{Left=14,Top=42,Width=280,Height=20,AutoEllipsis=true,UseMnemonic=false};
+                var bar=new Forms.ProgressBar{Left=14,Top=72,Width=358,Height=7,Style=Forms.ProgressBarStyle.Marquee};
+                var stop=new Forms.Button{Text="取消",Left=303,Top=35,Width=69,Height=28,FlatStyle=Forms.FlatStyle.Flat};
+                stop.Click+=delegate{window.Close();};
+                window.Controls.AddRange(new Forms.Control[]{line,name,bar,stop});
+                window.AutoScaleDimensions=new Drawing.SizeF(96,96);
+                window.AutoScaleMode=Forms.AutoScaleMode.Dpi;
+                window.CancelButton=stop;
+                window.StartPosition=Forms.FormStartPosition.Manual;
+                window.Load+=delegate{
+                    var pos=Forms.Cursor.Position;var area=Forms.Screen.FromPoint(pos).WorkingArea;
+                    window.Location=new Drawing.Point(pos.X<area.Left+area.Width/2?area.Right-window.Width-20:area.Left+20,
+                        area.Bottom-window.Height-20);
+                };
+                window.FormClosing+=delegate{if(!closed)Stopped=true;};
+                Action refresh=delegate{
+                    if(closed||Stopped){window.Close();return;}
+                    line.Text=caption;name.Text=detail;
+                    if(percent>=0){bar.Style=Forms.ProgressBarStyle.Continuous;bar.Value=percent;}
+                };
+                timer.Tick+=delegate{refresh();};
+                if(closed||Stopped)return;
+                refresh();timer.Start();Forms.Application.Run(window);
+            }
+        }catch(Exception){Stopped=true;}
+    }
+    public void Dispose(){closed=true;}
  }
 
  // Explorer requests a Unicode descriptor set, then an indexed IStream
@@ -38,43 +135,64 @@ namespace Workstation {
     static readonly short Preferred=(short)RegisterClipboardFormat("Preferred DropEffect");
     internal const int DescriptorBytes=592;
     const int Unsupported=unchecked((int)0x80040064);
+    const int CopyCancelled=unchecked((int)0x800704C7);
     const int NotImplemented=unchecked((int)0x80004001);
-    readonly RemoteEntry[] files;
-    readonly string[] paths;
+    readonly object sync=new object();
+    RemoteEntry[] files;
+    string[] paths;
     readonly Process engine;
-    readonly Task<RemoteEntry> pending;
+    internal readonly Task<RemoteEntry[]> Manifest;
+    volatile FolderDragProgress progress;
+    internal string Summary {get{return progress==null?"":progress.Summary;}}
     readonly Func<bool> valid;
     readonly FileState transfer;
     internal Action ShiftReleased;
-    internal bool UserCancelled {get;private set;}
-    bool released,disposed;
+    internal bool UserCancelled {get{return stopped||progress!=null&&progress.Stopped;}}
+    volatile bool stopped,disposed;
+    bool released;
     RemoteRead current;
     Sftp.Reader input;
     internal bool Failed,Requested;
     internal RemoteDrag(Session owner,RemoteEntry[] selection){
-        engine=owner.Engine;files=selection.Any(f=>f.Folder)?Workspace.RemoteTree(owner,selection):selection;
-        if(files.Any(e=>(e.Relative??e.Name).Length>=260))
+        engine=owner.Engine;
+        Prepare(owner.Files,selection.Any(f=>f.Folder)?Workspace.RemoteTree(owner,selection):selection);
+    }
+    void Prepare(FileState state,RemoteEntry[] entries){
+        if(entries.Any(e=>(e.Relative??e.Name).Length>=260))
             throw new IOException("檔案總管拖出路徑上限為 259 個字元，請改用「下載」。");
-        if(files.Length==0||files.Any(e=>e.Special||!ValidName(e.Name)||(!e.Folder&&e.Size>Int64.MaxValue))||
-           files.Select(e=>e.Relative??e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=files.Length)
+        if(entries.Length==0||entries.Any(e=>e.Special||!ValidName(e.Name)||(!e.Folder&&e.Size>Int64.MaxValue))||
+           entries.Select(e=>e.Relative??e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=entries.Length)
             throw new IOException("請只選取有大小資訊、名稱符合 Windows 規則且沒有重名的檔案，或用「下載」另存新檔。");
-        paths=files.Select(e=>e.Remote??Sftp.Join(owner.Files.Directory,e.Name)).ToArray();
+        paths=entries.Select(e=>e.Remote??Sftp.Join(state.Directory,e.Name)).ToArray();
+        files=entries;
     }
     // Start the OLE gesture without waiting for a round trip to tmux.
     // Only the descriptor needs the name and size. File data stays on
     // the server until the target requests the stream after release.
     internal RemoteDrag(Session owner,Task<RemoteEntry> source,Func<bool> current){
-        engine=owner.Engine;transfer=owner.Files;pending=source;valid=current;
-        files=new RemoteEntry[1];paths=new string[1];
+        engine=owner.Engine;transfer=owner.Files;valid=current;
+        Manifest=Task.Run(async delegate{
+            var entry=await source.ConfigureAwait(false);
+            if(Cancelled)throw new OperationCanceledException();
+            if(entry.Special||!ValidName(entry.Name)||String.IsNullOrEmpty(entry.Remote)||entry.Relative!=null)
+                throw new IOException("無法確認下載來源。");
+            if(!entry.Folder)return new[]{entry};
+            var meter=new FolderDragProgress(transfer,()=>Cancelled);
+            progress=meter;
+            var tree=Workspace.RemoteTree(owner,new[]{entry},meter);
+            meter.Ready(tree);
+            return tree;
+        });
     }
     bool Cancelled {get{return disposed||UserCancelled||valid!=null&&!valid();}}
+    internal void Cancel(){stopped=true;}
     void Resolve(){
-        if(pending==null||files[0]!=null)return;
-        var entry=pending.GetAwaiter().GetResult();
-        if(Cancelled||entry.Special||entry.Folder||entry.Size>Int64.MaxValue||
-           !ValidName(entry.Name)||String.IsNullOrEmpty(entry.Remote)||entry.Relative!=null)
-            throw new COMException(null,Unsupported);
-        paths[0]=entry.Remote;files[0]=entry;
+        if(Manifest==null||files!=null)return;
+        RemoteEntry[] entries;
+        try{entries=Manifest.GetAwaiter().GetResult();}
+        catch(OperationCanceledException){throw new COMException("已取消下載。",CopyCancelled);}
+        if(Cancelled)throw new COMException("已取消下載。",CopyCancelled);
+        Prepare(transfer,entries);
     }
     internal static bool ValidName(string name){
         return !String.IsNullOrWhiteSpace(name)&&name.Length<=255&&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&
@@ -87,8 +205,8 @@ namespace Workstation {
         return result==0x40100&&(effect&1)!=0;
     }
     public int QueryContinueDrag(bool escape,uint keys){
-        if(escape||(keys&2)!=0){UserCancelled=true;return 0x40101;}
-        if(Cancelled||pending!=null&&pending.IsFaulted)return 0x40101;
+        if(escape||(keys&2)!=0){Cancel();return 0x40101;}
+        if(Cancelled||Manifest!=null&&(Manifest.IsFaulted||Manifest.IsCanceled))return 0x40101;
         if((keys&4)==0&&ShiftReleased!=null){ShiftReleased();ShiftReleased=null;}
         if((keys&1)!=0)return 0;
         released=true;return 0x40100;
@@ -106,7 +224,8 @@ namespace Workstation {
     }
     public int QueryGetData(ref FORMATETC f){
         if(Cancelled||f.dwAspect!=DVASPECT.DVASPECT_CONTENT)return Unsupported;
-        if(f.cfFormat==Contents&&(f.tymed&TYMED.TYMED_ISTREAM)!=0&&f.lindex>=-1&&f.lindex<files.Length)return 0;
+        if(f.cfFormat==Contents&&(f.tymed&TYMED.TYMED_ISTREAM)!=0&&f.lindex>=-1&&
+           f.lindex<(files==null?1:files.Length))return 0;
         if((f.cfFormat==Descriptor||f.cfFormat==Preferred)&&(f.tymed&TYMED.TYMED_HGLOBAL)!=0)return 0;
         return Unsupported;
     }
@@ -120,7 +239,8 @@ namespace Workstation {
             Marshal.WriteInt32(p,preferred?1:files.Length);
             if(!preferred)for(int i=0;i<files.Length;i++){
                 var f=files[i];int start=4+i*DescriptorBytes;
-                Marshal.WriteInt32(p,start,unchecked((int)0x80004044)); // Unicode, progress, attrs, size
+                // A terminal folder has its own cancellable progress window.
+                Marshal.WriteInt32(p,start,unchecked((int)(progress==null?0x80004044u:0x80000044u)));
                 Marshal.WriteInt32(p,start+36,f.Folder?0x10:0x80);
                 Marshal.WriteInt32(p,start+64,(int)(f.Size>>32));
                 Marshal.WriteInt32(p,start+68,unchecked((int)f.Size));
@@ -132,6 +252,7 @@ namespace Workstation {
     }
     public void GetData(ref FORMATETC f,out STGMEDIUM medium){
         medium=new STGMEDIUM();
+        if(Cancelled)throw new COMException("已取消下載。",CopyCancelled);
         if(QueryGetData(ref f)!=0)throw new COMException(null,Unsupported);
         if(f.cfFormat==Contents&&(!released||f.lindex<0))throw new COMException(null,Unsupported);
         if(f.cfFormat!=Preferred)Resolve();
@@ -145,8 +266,9 @@ namespace Workstation {
         }
     }
     internal int Read(RemoteRead stream,int index,byte[] dest,int count,long pos,long size){
-        lock(paths){
-            if(Cancelled)throw new OperationCanceledException();
+        lock(sync){
+            if(Cancelled)throw new COMException("已取消下載。",CopyCancelled);
+            if(files[index].Folder)return 0;
             try{
                 Requested=true;
                 if(current!=stream){
@@ -155,17 +277,24 @@ namespace Workstation {
                 }
                 input.Seek(pos);
                 int wanted=(int)Math.Min(count,size-pos);
-                int n=input.Read(dest,wanted);
+                int n=input.Read(dest,wanted,()=>Cancelled);
+                if(Cancelled)throw new OperationCanceledException();
                 if(n!=wanted||(pos+n==size&&input.Read(new byte[1],1)!=0))
                     throw new IOException("檔案長度已變更。");
-                if(transfer!=null)transfer.Progress=files[index].Name+"   "+
+                if(progress!=null)progress.Update(index,files[index],pos+n);
+                else if(transfer!=null)transfer.Progress=files[index].Name+"   "+
                     ((pos+n)/1048576.0).ToString("0.##")+" / "+(size/1048576.0).ToString("0.##")+" MiB";
                 return n;
-            }catch{Failed=true;throw;}
+            }catch(OperationCanceledException){throw new COMException("已取消下載。",CopyCancelled);}
+            catch{Failed=true;throw;}
         }
     }
     public void Dispose(){
-        lock(paths){disposed=true;if(input!=null)input.Dispose();current=null;input=null;}
+        lock(sync){
+            disposed=true;
+            if(progress!=null)progress.Dispose();
+            if(input!=null)input.Dispose();current=null;input=null;
+        }
     }
     public void GetDataHere(ref FORMATETC f,ref STGMEDIUM m){throw new COMException(null,NotImplemented);}
     public int GetCanonicalFormatEtc(ref FORMATETC f,out FORMATETC result){result=f;result.ptd=IntPtr.Zero;return 0x40130;}

@@ -96,7 +96,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.14.9'
+$tag = 'v1.14.10'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -122,11 +122,13 @@ PickChecks 在一般終端測試 OSC 7，並在三行路徑的每一行按下 Ct
 
 手動複測時，在兩個不同目錄中放置同名、不同內容的檔案，開啟 tmux 滑鼠模式，各執行一次 `ls`。從未取得焦點的窗格按 Ctrl + Shift + 左鍵拖出，放開 Ctrl + Shift，繼續按住左鍵，跨過另一個窗格，放到檔案總管。核對檔案內容與焦點。重複測試中文檔名、跨行路徑、Esc 取消及按住 Shift 時放開左鍵。後者在檔案總管可能不接受複製。
 
-## 1.14.9 升級與輸入測試
+資料夾測試將面板目錄設在其他位置，使用終端來源列舉兩層遠端目錄，透過 Windows Shell 寫入本機測試資料夾，核對中文檔名、空目錄、雜湊及總進度。測試也涵蓋重複讀取、掃描中止、列舉後按 Esc、資料傳輸中取消。手動複測時，兩個窗格分別執行 `ls -p`，各拖出同名資料夾並驗證內容。加入空檔、隱藏檔和指回父目錄的測試連結，確認略過連結且不影響其他項目。請分別在掃描與傳輸時按「取消」，再下載另一個項目，確認通道仍可用。
+
+## 1.14.10 升級與輸入測試
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.14.8 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.8 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.14.9 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.9 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -145,7 +147,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.9.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.10.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

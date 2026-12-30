@@ -128,6 +128,13 @@ namespace Workstation {
             Check(drag.QueryContinueDrag(false,0)==0x40100,"release as copy");
             effect=1;target.Drop(drag,0,0,ref effect);
             Check(effect==1&&!drag.Failed,"Windows Shell drop to isolated local folder");
+            if(terminal&&selected[0].Folder){
+                var plan=drag.Manifest.Result;
+                Check(plan.Length==5&&plan[0].Relative=="demo"&&plan.All(f=>f.Remote.StartsWith("./demo")),
+                    "terminal folder drag keeps verified root distinct from browser directory");
+                Check(drag.Requested&&t.Files.Progress.Contains("100%")&&t.Files.Progress.Contains("2 / 2"),
+                    "folder progress includes bytes from both files");
+            }
             foreach(var f in selected){
                 string file=Path.Combine(dest,f.Name);
                 if(f.Folder){
@@ -516,6 +523,34 @@ namespace Workstation {
         bad=false;try{Sftp.Operation(t.Engine,Sftp.Mkdir,"./demo");}catch(IOException){bad=true;}
         Check(bad,"remote folder collision stops transfer");
         ShellCopy(t,new[]{folder});
+        var original=t.Files.Directory;
+        t.Files.Directory="/unrelated";
+        var dragRoot=new RemoteEntry{Name="demo",Folder=true,Remote="./demo"};
+        try{
+            ShellCopy(t,new[]{dragRoot},true);
+            Check(t.Files.Directory=="/unrelated","folder drag never navigates SFTP");
+            using(var drag=new RemoteDrag(t,System.Threading.Tasks.Task.FromResult(dragRoot),()=>true)){
+                var entries=drag.Manifest.Result;
+                Check(entries.Any(f=>f.Relative==@"demo\nested\檔案.txt")&&!drag.Requested,
+                    "folder descriptors are prepared before reading any file");
+                Check(drag.QueryContinueDrag(true,1)==0x40101&&drag.UserCancelled&&!drag.Requested,
+                    "Esc after listing cancels without transferring file data");
+            }
+            using(var meter=new FolderDragProgress(t.Files,()=>false)){
+                var file=new RemoteEntry{Relative=@"test\file",Size=400};
+                meter.Ready(new[]{file});meter.Update(0,file,100);
+                meter.Update(0,file,50);meter.Update(0,file,100);
+                Check(t.Files.Progress.StartsWith("25%"),"repeated reads do not double-count progress");
+                meter.Stopped=true;bool stopped=false;
+                try{meter.Update(0,file,200);}catch(OperationCanceledException){stopped=true;}
+                Check(stopped,"stop interrupts active folder copy");
+            }
+            using(var meter=new FolderDragProgress(t.Files,()=>true)){
+                bool stopped=false;
+                try{RemoteTree(t,new[]{dragRoot},meter);}catch(OperationCanceledException){stopped=true;}
+                Check(stopped,"stop interrupts recursive directory listing");
+            }
+        }finally{t.Files.Directory=original;t.Files.Progress="";}
     }
     static void Checks111(Workspace a,string dir){
         a.Field("Host").Text="test@build.local:2201";

@@ -46,22 +46,33 @@ namespace Workstation {
         if(t.Files.Cancel)throw new OperationCanceledException();
         if(count>=10000||depth>50)throw new IOException("本次資料夾傳輸上限為 10,000 項、50 層。");
     }
-    internal static RemoteEntry[] RemoteTree(Session t,RemoteEntry[] selected){
+    internal static RemoteEntry[] RemoteTree(Session t,RemoteEntry[] selected,FolderDragProgress progress=null){
         var all=new List<RemoteEntry>();var unique=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var file in selected)RemoteBranch(t,all,unique,t.Files.Directory,"",file,0);
+        foreach(var file in selected){
+            // A terminal drag has an independently verified root. The browser
+            // may be pinned to an entirely different directory.
+            string dir=progress==null?t.Files.Directory:Sftp.Parent(file.Remote);
+            RemoteBranch(t,all,unique,dir,"",file,0,progress);
+        }
         return all.ToArray();
     }
-    static void RemoteBranch(Session t,List<RemoteEntry> all,HashSet<string> seen,string dir,string relative,RemoteEntry item,int depth){
+    static void RemoteBranch(Session t,List<RemoteEntry> all,HashSet<string> seen,string dir,string relative,RemoteEntry item,int depth,FolderDragProgress progress){
+        if(progress!=null){
+            progress.Check();
+            if(depth>0&&item.Special){progress.Skipped++;return;}
+        }
         BoundTree(t,all.Count,depth);
         if(item.Special||!RemoteDrag.ValidName(item.Name)||(!item.Folder&&item.Size>Int64.MaxValue))
             throw new IOException("含連結、特殊檔或不適用的 Windows 檔名。");
         string path=Sftp.Join(dir,item.Name);
         string display=Path.Combine(relative,item.Name);
+        if(progress!=null&&display.Length>=260)throw new IOException("拖出路徑過長，請改由 SFTP 使用「下載」。");
         if(display.Length>=32767||!seen.Add(display))throw new IOException("資料夾內有同名或路徑過長的項目。");
         all.Add(new RemoteEntry{Name=item.Name,Remote=path,Relative=display,Folder=item.Folder,Size=item.Folder?0:item.Size});
         if(item.Folder){
+            if(progress!=null)progress.Scanning(all.Count,display);
             foreach(var child in Sftp.Run(t.Engine,Sftp.List,path,null,null,-1,true))
-                RemoteBranch(t,all,seen,path,display,child,depth+1);
+                RemoteBranch(t,all,seen,path,display,child,depth+1,progress);
         }
     }
     static void LocalBranch(Session t,string path,string remote,List<RemoteEntry> all,int depth){
