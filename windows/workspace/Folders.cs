@@ -75,15 +75,45 @@ namespace Workstation {
                 RemoteBranch(t,all,seen,path,display,child,depth+1,progress);
         }
     }
-    static void LocalBranch(Session t,string path,string remote,List<RemoteEntry> all,int depth){
+    // A terminal drop owns one tab's bridge and a fixed set of absolute
+    // destinations. Never recompute those destinations from the SFTP panel.
+    sealed class DropProgress {
+        readonly Session tab;
+        readonly int epoch;
+        internal readonly System.Diagnostics.Process Engine;
+        internal volatile int Percent=-1;
+        internal int Skipped;
+        internal decimal Bytes;
+        internal DropProgress(Session t,int version){tab=t;epoch=version;Engine=t.Engine;}
+        internal void Check(){
+            if(locked||tab.Files.Cancel||tab.Retrying||tab.Epoch!=epoch||tab.Engine!=Engine)
+                throw new OperationCanceledException();
+        }
+        internal void Report(int index,int count,string name,decimal sent,bool done){
+            Check();
+            Percent=Bytes==0?(index+(done?1:0))*100/count:(int)(sent*100/Bytes);
+            if(index<count-1||!done)Percent=Math.Min(99,Percent);
+            tab.Files.Progress=Percent+"%   ·   "+(index+1)+" / "+count+" 項   ·   "+
+                (sent/1048576).ToString("0.##")+" / "+(Bytes/1048576).ToString("0.##")+" MiB   ·   "+name;
+        }
+    }
+    static void LocalBranch(Session t,string path,string remote,List<RemoteEntry> all,int depth,DropProgress drop=null){
+        if(drop!=null)drop.Check();
         BoundTree(t,all.Count,depth);
         path=LocalIO(path);
         var attr=File.GetAttributes(path);
+        if(drop!=null&&depth>0&&(attr&FileAttributes.ReparsePoint)!=0){drop.Skipped++;return;}
         if((attr&FileAttributes.ReparsePoint)!=0)throw new IOException("已停止，資料夾含有連結或重新分析點。");
         bool folder=(attr&FileAttributes.Directory)!=0;
-        all.Add(new RemoteEntry{Name=Path.GetFileName(path),Relative=path,Remote=remote,Folder=folder});
+        var item=new RemoteEntry{Name=Path.GetFileName(path),Relative=path,Remote=remote,Folder=folder};
+        if(drop!=null){
+            if(depth==0)CheckLocalPath(path);
+            if(!folder){item.Size=(ulong)new FileInfo(path).Length;drop.Bytes+=item.Size;}
+            t.Files.Progress="正在掃描   ·   "+(all.Count+1)+" 項   ·   "+item.Name;
+        }
+        all.Add(item);
         if(folder)foreach(var child in Directory.EnumerateFileSystemEntries(path))
-            LocalBranch(t,child,Sftp.Join(remote,Path.GetFileName(child)),all,depth+1);
+            LocalBranch(t,child,Sftp.Join(remote,Path.GetFileName(child)),all,depth+1,drop);
     }
     async Task TreeOperation(Session t,bool upload,Func<string> operation){
         var state=t.Files;
@@ -99,20 +129,38 @@ namespace Workstation {
         }
         LogTransfer(t,state.Note);FinishRequest(t);
     }
-    static void TransferTree(Session t,IList<RemoteEntry> all,string destination){
+    static void TransferTree(Session t,IList<RemoteEntry> all,string destination,DropProgress drop=null){
+        decimal completed=0;
         for(int i=0;i<all.Count;i++){
             var item=all[i];
             if(t.Files.Cancel)throw new OperationCanceledException();
             string label="  "+(i+1)+" / "+all.Count+"  "+item.Name;
-            t.Files.Progress=label;
+            if(drop==null)t.Files.Progress=label;
+            else drop.Report(i,all.Count,item.Name,completed,false);
             Action<long,long> progress=(sent,total)=>{
                 if(t.Files.Cancel)throw new OperationCanceledException();
-                t.Files.Progress=label+"\n"+(sent/1048576.0).ToString("0.##")+" MiB";
+                if(drop!=null){
+                    if((ulong)total!=item.Size)throw new IOException("本機檔案大小已變更。");
+                    drop.Report(i,all.Count,item.Name,completed+sent,false);
+                }else t.Files.Progress=label+"\n"+(sent/1048576.0).ToString("0.##")+" MiB";
             };
             if(destination==null){
-                if((File.GetAttributes(item.Relative)&FileAttributes.ReparsePoint)!=0)throw new IOException("不跟隨連結。");
-                if(item.Folder)Sftp.Operation(t.Engine,Sftp.Mkdir,item.Remote);
-                else Sftp.Run(t.Engine,Sftp.Put,item.Remote,item.Relative,progress);
+                var engine=drop==null?t.Engine:drop.Engine;
+                if(drop!=null)CheckLocalPath(item.Relative);
+                var attr=File.GetAttributes(item.Relative);
+                if((attr&FileAttributes.ReparsePoint)!=0)throw new IOException("不跟隨連結。");
+                if(item.Folder!=((attr&FileAttributes.Directory)!=0))throw new IOException("本機項目已變更。");
+                if(drop!=null){
+                    if(!item.Folder&&(ulong)new FileInfo(item.Relative).Length!=item.Size)
+                        throw new IOException("本機檔案大小已變更。");
+                    drop.Check();
+                }
+                if(item.Folder)Sftp.Operation(engine,Sftp.Mkdir,item.Remote);
+                else Sftp.Run(engine,Sftp.Put,item.Remote,item.Relative,progress);
+                if(drop!=null){
+                    completed+=item.Size;
+                    drop.Report(i,all.Count,item.Name,completed,true);
+                }
             }else{
                 string local=Path.GetFullPath(Path.Combine(destination,item.Relative));
                 if(!local.StartsWith(destination.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase)||
@@ -122,12 +170,15 @@ namespace Workstation {
             }
         }
     }
+    static int SendTree(Session t,string[] paths,string[] targets,DropProgress drop=null){
+        var plan=new List<RemoteEntry>();
+        for(int i=0;i<paths.Length;i++)LocalBranch(t,paths[i],targets[i],plan,0,drop);
+        TransferTree(t,plan,null,drop);
+        return plan.Count;
+    }
     async void UploadTree(Session t,string[] paths){
         await TreeOperation(t,true,delegate{
-            var plan=new List<RemoteEntry>();var targets=Destinations(t.Files.Directory,paths);
-            for(int i=0;i<paths.Length;i++)LocalBranch(t,paths[i],targets[i],plan,0);
-            TransferTree(t,plan,null);
-            return "已上傳 "+plan.Count+" 個項目";
+            return "已上傳 "+SendTree(t,paths,Destinations(t.Files.Directory,paths))+" 個項目";
         });
     }
     async void DownloadFolder(Session t,RemoteEntry folder){

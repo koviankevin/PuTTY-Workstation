@@ -88,6 +88,40 @@ namespace Workstation {
               "inactive drop wins over pinned SFTP without sending keystrokes");
         var right=a.DropTransfer(t,epoch,dropped,DropTargets(paneDrop.Result.Directory,dropped),false,paneDrop.Result.Pane);
         Until(()=>right.IsCompleted,"upload to inactive pane");right.GetAwaiter().GetResult();
+        string tree=Directory.CreateDirectory("mixed 資料夾").FullName;
+        Directory.CreateDirectory(Path.Combine(tree,"nested","empty"));
+        File.WriteAllText(Path.Combine(tree,"nested","中文.txt"),"mixed payload");
+        File.WriteAllBytes(Path.Combine(tree,".hidden"),new byte[0]);
+        string loose=Path.GetFullPath("mixed.txt");
+        File.WriteAllText(loose,"loose file");
+        var mixed=new[]{tree,loose,Directory.CreateDirectory("mixed-empty").FullName};
+        var roots=DropTargets(paneDrop.Result.Directory,mixed);
+        Check(roots.Length==3&&roots.All(x=>x.StartsWith("/work/測試/mixed"))&&
+              InsertPaths(roots)=="'/work/測試/mixed 資料夾' '/work/測試/mixed.txt' '/work/測試/mixed-empty'",
+              "mixed terminal drop quotes only its top-level paths");
+        var meter=new DropProgress(t,epoch);
+        var batch=a.DropTransfer(t,epoch,mixed,roots,false,paneDrop.Result.Pane,meter);
+        Until(()=>batch.IsCompleted,"recursive mixed upload to inactive pane");batch.GetAwaiter().GetResult();
+        Check(meter.Percent==100&&meter.Bytes==23&&!f.Busy&&!f.Transferring&&f.Directory=="/work/with space",
+              "batch reports aggregate length, releases bridge and preserves pinned browser");
+        File.WriteAllText(loose,"do not replace");
+        var collision=a.DropTransfer(t,epoch,mixed,roots,false,paneDrop.Result.Pane);
+        Until(()=>collision.IsCompleted,"stop on directory collision");
+        Check(collision.IsFaulted&&collision.Exception.GetBaseException() is IOException&&!f.Busy&&f.Error,
+              "existing root is never merged or overwritten");
+        var clash=a.DropTransfer(t,epoch,new[]{loose},new[]{roots[1]},false,paneDrop.Result.Pane);
+        Until(()=>clash.IsCompleted,"stop on file collision");
+        Check(clash.IsFaulted&&clash.Exception.GetBaseException() is IOException&&!f.Busy,
+              "mixed upload files keep exclusive create semantics");
+        var plan=new System.Collections.Generic.List<RemoteEntry>();
+        LocalBranch(t,tree,roots[0],plan,0,meter);
+        bool cancelled=false;f.Cancel=true;
+        try{TransferTree(t,plan,null,meter);}catch(OperationCanceledException){cancelled=true;}
+        finally{f.Cancel=false;}
+        Check(cancelled,"cancel after scanning prevents first write");
+        bool stale=false;
+        try{LocalBranch(t,tree,roots[0],plan,0,new DropProgress(t,epoch-1));}catch(OperationCanceledException){stale=true;}
+        Check(stale,"stale connection cannot resume upload on a new tab engine");
         var focused=DropDirectory(t,epoch,point);
         Until(()=>focused.IsCompleted,"resolve focused pane");
         Check(focused.Result.CanPaste&&focused.Result.Pane.Identity=="230 501 %7","focused pane allows insertion");

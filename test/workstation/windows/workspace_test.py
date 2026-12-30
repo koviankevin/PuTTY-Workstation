@@ -259,6 +259,13 @@ try:
                 assert temp.pane_queries==0 and not temp.preview_answers
                 assert not temp.drop_answers and temp.drop_points==[b'100 30 80 15\n']*6
                 assert temp.files['/work/測試/pane-second.txt'].data==b'drop fixture'
+                dest='/work/測試/mixed 資料夾'
+                assert {dest,dest+'/nested',dest+'/nested/empty','/work/測試/mixed-empty'}<=temp.folders
+                assert temp.files[dest+'/nested/中文.txt'].data==b'mixed payload'
+                assert temp.files[dest+'/.hidden'].done and not temp.files[dest+'/.hidden'].data
+                assert temp.files['/work/測試/mixed.txt'].data==b'loose file'
+                assert not any(p.startswith('/work/with space/mixed') for p in temp.files)
+                print('PASS mixed inactive-pane drop, empty and hidden items, collisions preserve content')
                 assert configured.listed==['.'],configured.listed
                 print('PASS full PuTTY Open returns to a tab, one SSH login, SFTP home')
                 assert '/large' in temp.listed

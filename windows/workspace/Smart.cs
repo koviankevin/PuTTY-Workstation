@@ -140,10 +140,11 @@ namespace Workstation {
         return text;
     }
     static void CheckDropSources(string[] paths){
-        if(paths.Length==0||paths.Length>32||paths.Any(p=>!Regex.IsMatch(p,@"\A[A-Za-z]:\\")||Regex.IsMatch(p,@"[\p{Cc}\p{Cf}]")))
-            throw new IOException("請拖入 1 至 32 個本機一般檔案。");
-        if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
-            throw new IOException("終端只接受一般檔案。資料夾請用 SFTP 檔案總管。");
+        if(paths.Length==0||paths.Length>32||paths.Any(p=>!Regex.IsMatch(p,@"\A[A-Za-z]:\\")||
+           p.IndexOf(':',2)>=0||Regex.IsMatch(p,@"[\p{Cc}\p{Cf}]")||!RemoteDrag.ValidName(Path.GetFileName(p))))
+            throw new IOException("請拖入 1 至 32 個本機檔案或資料夾。");
+        if(paths.Any(p=>(File.GetAttributes(LocalIO(p))&FileAttributes.ReparsePoint)!=0))
+            throw new IOException("請直接選取本機檔案或資料夾，不能拖入連結。");
     }
     static string[] DropTargets(string dir,string[] paths){
         if(!FilePick.Absolute(dir)||dir.Split('/').Any(x=>x==".."||x=="."))
@@ -181,25 +182,25 @@ namespace Workstation {
         catch(DecoderFallbackException){}
         return new DropLocation("","無法確認落點，請輸入遠端絕對目錄");
     }
-    async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert,PaneLocation pane=null){
+    async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert,PaneLocation pane=null,DropProgress drop=null){
         if(insert&&pane!=null&&!pane.Active)throw new IOException("非作用中窗格僅能上傳。");
         if(!Live(t,epoch)||t!=active||t.Files.Busy)throw new IOException("請先確認目前分頁和連線。");
         if(t.Files.Cancel)throw new OperationCanceledException();
         string text=insert?InsertPaths(targets):null;
-        var f=t.Files;f.Busy=f.Transferring=true;f.Cancel=false;
+        if(drop==null)drop=new DropProgress(t,epoch);
+        var f=t.Files;f.Busy=f.Transferring=true;f.Cancel=f.Error=false;
+        f.Progress="正在掃描…";f.Note="終端上傳   ";
         try{
-            for(int i=0;i<paths.Length;i++){
-                if(!Live(t,epoch)||f.Cancel)throw new OperationCanceledException();
-                var local=paths[i];var remote=targets[i];
-                await Task.Run(()=>Sftp.Run(t.Engine,Sftp.Put,remote,local,delegate(long sent,long total){
-                    if(f.Cancel)throw new OperationCanceledException();
-                    f.Progress=Path.GetFileName(local)+"    "+(sent/1048576.0).ToString("0.##")+" MiB";
-                }));
-            }
-            f.Loaded=false;
-            LogTransfer(t,"終端上傳   ·   "+paths.Length+" 個檔案");
+            int count=await Task.Run(()=>SendTree(t,paths,targets,drop));
+            drop.Check();
+            f.Note="已上傳 "+count+" 個項目"+(drop.Skipped==0?"":"，略過 "+drop.Skipped+" 個連結或重新分析點");
+            // Paste only the original roots and only after the whole batch succeeds.
             if(insert)await PasteUpload(t,epoch,text,pane);
-        }finally{FinishRequest(t);}
+        }catch(OperationCanceledException){
+            f.Note="已取消上傳，遠端可能保留部分檔案。";throw;
+        }catch(Exception ex){
+            f.Error=true;f.Note="終端上傳未完成。"+ex.Message;throw;
+        }finally{f.Loaded=false;LogTransfer(t,f.Note);FinishRequest(t);}
     }
     async Task PasteUpload(Session t,int epoch,string text,PaneLocation pane){
         if(!Live(t,epoch)||active!=t||t.Files.Cancel)return;
@@ -215,29 +216,48 @@ namespace Workstation {
         var paste=Flag(page,location.CanPaste?"傳輸成功後填入此分頁，不按 Enter":
             "只上傳，不在作用中窗格填入路徑",location.CanPaste);
         paste.IsEnabled=location.CanPaste;
-        var note=Info("使用 SFTP 建立新檔，不覆寫。請確認上傳目錄，傳輸期間請勿切換遠端程式。");
-        page.Children.Add(note);
+        page.Children.Add(Info("資料夾包含子目錄與隱藏檔，略過連結。遇到同名項目會停止，不覆寫。"));
         page.Children.Add(Info(String.Join("\n",paths)));
+        var status=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(4,0,8,0)};
+        var note=Info("");note.TextWrapping=TextWrapping.NoWrap;note.TextTrimming=TextTrimming.CharacterEllipsis;
+        var bar=new ProgressBar{Height=4,BorderThickness=new Thickness(0),Foreground=ColorOf("#60E1BE"),Background=ColorOf("#253447")};
+        status.Children.Add(note);status.Children.Add(bar);DockPanel.SetDock(status,Dock.Bottom);root.Children.Add(status);
         root.Children.Add(Scroll(page));
         bool busy=false;
+        DropProgress drop=null;
         var start=Link("確認上傳",delegate{},true);var cancel=Link("取消",()=>{if(busy)t.Files.Cancel=true;else d.Close();});
         foot.Children.Add(cancel);foot.Children.Add(start);
         d.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){
             if(busy){t.Files.Cancel=true;e.Cancel=!locked;}
         };
-        var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};
-        timer.Tick+=delegate{if(busy)note.Text=t.Files.Cancel?"正在取消…":"上傳中…  "+t.Files.Progress;};
+        var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(120)};
+        timer.Tick+=delegate{
+            if(!busy)return;
+            bool stopping=t.Files.Cancel;
+            note.Text=stopping?"正在取消…":t.Files.Progress;
+            int percent=drop.Percent;
+            bar.IsIndeterminate=percent<0;
+            bar.Value=Math.Max(0,percent);
+        };
         d.Closed+=delegate{timer.Stop();};
         start.Click+=async delegate{
             if(busy||!Live(t,epoch))return;
-            busy=true;where.IsEnabled=start.IsEnabled=paste.IsEnabled=false;timer.Start();
+            busy=true;where.IsEnabled=start.IsEnabled=paste.IsEnabled=false;
+            drop=new DropProgress(t,epoch);
+            status.Visibility=bar.Visibility=Visibility.Visible;bar.IsIndeterminate=true;
+            note.Text="正在掃描…";note.ToolTip=null;timer.Start();
             try{
                 var targets=DropTargets(where.Text,paths);
-                await DropTransfer(t,epoch,paths,targets,location.CanPaste&&paste.IsChecked==true,location.Pane);
+                await DropTransfer(t,epoch,paths,targets,location.CanPaste&&paste.IsChecked==true,location.Pane,drop);
                 busy=false;d.Close();
+            }catch(OperationCanceledException){
+                note.Text="已取消上傳，遠端可能保留部分檔案。";
             }catch(Exception ex){
-                note.Text="未完成。遠端可能已有部分檔案。"+ex.Message;
-            }finally{busy=false;timer.Stop();where.IsEnabled=start.IsEnabled=true;paste.IsEnabled=location.CanPaste;}
+                note.Text="未完成。"+ex.Message+" 遠端可能保留部分檔案。";note.ToolTip=note.Text;
+            }finally{
+                busy=false;timer.Stop();bar.Visibility=Visibility.Collapsed;
+                where.IsEnabled=start.IsEnabled=true;paste.IsEnabled=location.CanPaste;
+            }
         };
         d.ShowDialog();
     }

@@ -212,7 +212,7 @@ class File(p.SFTPHandle):
 class Store(p.SFTPServerInterface):
     def __init__(self,server,*a):super().__init__(server);self.owner=server
     def mkdir(self,path,attrs):
-        if not path.startswith('./demo') or path in self.owner.folders:return p.SFTP_FAILURE
+        if not path.startswith(('./demo','/work/測試/mixed')) or path in self.owner.folders:return p.SFTP_FAILURE
         assert attrs.st_mode==0o700
         self.owner.folders.add(path);return p.SFTP_OK
     def remove(self,path):
@@ -273,7 +273,7 @@ class Store(p.SFTPServerInterface):
             f=File(path,self.owner)
             if path!='./reports/build.log':f.data=self.owner.reports[path.split('/')[-1]]
             return f
-        if path.startswith('./') or path in ('/tmp/sample.txt','/work/with space/pane-upload.txt','/work/with space/pane-second.txt','/work/測試/pane-second.txt'):
+        if path.startswith(('./','/work/測試/mixed')) or path in ('/tmp/sample.txt','/work/with space/pane-upload.txt','/work/with space/pane-second.txt','/work/測試/pane-second.txt'):
             if flags&os.O_WRONLY:
                 if re.fullmatch(r'\./\.pw-[0-9a-f]{32}\.part',path) and not flags&os.O_CREAT:
                     assert path in self.owner.files

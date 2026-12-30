@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.10 · Windows x64
+# PuTTY Workstation 1.14.11 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.10/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.10/PuTTY-Workstation-1.14.10-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.11/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.11/PuTTY-Workstation-1.14.11-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -50,7 +50,9 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 按 **Ctrl + Shift + E** 開啟檔案總管。路徑欄輸入 `.` 並按 Enter 可回到登入起始目錄，也可以輸入絕對路徑。點上方主機名稱能選擇登入家目錄或固定目前的 SFTP 目錄。舊站台若曾選擇自動跟隨或手動同步 tmux，升級後會使用預設模式。SFTP 不需 Python 或 tmux。
 
-把一般檔案拖到**終端機**，放開滑鼠時才查詢目錄。在 tmux 裡，確認框會帶入滑鼠落點所在窗格的工作目錄。左右分割、上下分割和放大的窗格都能用，無須先切換焦點。即使 SFTP 已固定在其他目錄，拖到 tmux 仍使用落點的目錄。一般 Shell 會沿用已固定的 SFTP 位置，否則使用前景 Shell 目錄。
+從 Windows 檔案總管選取檔案、資料夾或兩者一起拖到**終端機**，不用按快捷鍵。放開滑鼠時，確認框會帶入落點所在 tmux 窗格的工作目錄。左右分割、上下分割和放大的窗格都能用，無須先切換焦點。即使 SFTP 已固定在其他目錄，拖到 tmux 仍使用落點的目錄。一般 Shell 會沿用已固定的 SFTP 位置，否則使用前景 Shell 目錄。
+
+例如將本機的 `models` 資料夾和 `run.sh` 一起拖到工作目錄為 `/work/demo` 的窗格，確認上傳後會建立 `/work/demo/models/` 和 `/work/demo/run.sh`。子目錄、空目錄、隱藏檔與空檔都會上傳。請直接拖入原始資料夾，資料夾中的符號連結、接合點及其他重新分析點會略過。可從「工具 → 傳輸紀錄」查看略過的數量。
 
 查詢需要 Linux、Python 3、可讀取的 `/proc` 和 OpenSSH 命令通道。只辨識同一條 SSH 連線、預設 tmux socket 中唯一對應的用戶端。拖到分隔線、狀態列或無法確認位置時，請輸入絕對目錄。工作台不會自動切換窗格或移動 SFTP 的瀏覽位置。要指定資料夾，也能把檔案或整個資料夾拖到 **SFTP 清單**。
 
@@ -211,7 +213,8 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 - **tmux 左右分割**　只要網址從 http:// 或 https:// 開始的部分到結尾都在畫面內，就能在任一窗格點擊自動折行的網址，不必先切換窗格。一般網址在本機辨識。只有點到疑似跨行的連結，才經同一 SSH 連線送出數字座標，使用 `tmux capture-pane -p -J` 查詢該窗格的可見範圍。工作台會將網址和點擊時的畫面比對，仍需確認才開啟。沒有背景輪詢，也不修改 tmux.conf 或剪貼簿。
 - 這項查詢需要 Linux、OpenSSH 命令通道、Python 3、tmux 預設 socket 和可辨識的垂直分隔線。若同一條 SSH 有多個 tmux 用戶端、進入複製模式、畫面尺寸不同或無法核對網址，請回到即時畫面並放大窗格後再點。tmux 預設按 Ctrl + B 再按 Z 切換放大。
 - **Ctrl + Shift + 左鍵** 點 `src/core.sv:123:4`、`main.py#L27` 或 Python 的 `File "demo.py", line 8`。可定位 UTF-8 文字行號，最多從檔頭掃描 8 MiB。目錄不確定時會先請你確認路徑。
-- **拖入終端機** 把 1 至 32 個本機一般檔拖入目標窗格。核對分頁、主機和遠端絕對目錄，再按「確認上傳」。透過 SFTP 建新檔，不覆寫。拖到未取得焦點的 tmux 窗格或無法辨認落點時只上傳。拖到作用中窗格可勾選成功後填入路徑，工作台會先核對窗格及目錄，使用 POSIX Shell 引號並保留 Enter 給你操作。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
+- **拖入終端機** 一次可拖入 1 至 32 個本機檔案或資料夾，含子目錄最多 10,000 項、50 層。核對分頁、主機和遠端絕對目錄，再按「確認上傳」。先掃描整批，接著透過 SFTP 建立新目錄和檔案。遇到同名項目就停止，不合併、不覆寫。確認框下方會顯示目前項目與整批傳輸進度，按「取消」或 Esc 可中止。已發出的請求可能要等候回應，遠端可能留下已建立的目錄及不完整的檔案。
+- **回填路徑** 拖到未取得焦點的 tmux 窗格或無法辨認落點時只上傳。拖到作用中窗格可勾選成功後填入路徑。整批成功後會再核對窗格及目錄，只填入最外層的檔案和資料夾路徑，使用 POSIX Shell 引號，不送出 Enter。取消、出錯或切換窗格都不回填。
 - **選字浮動選單** 預設關閉。可在「進階設定 → 指令與快捷鍵」勾選，儲存後重新連線。PuTTY 本機完成短文字拖選時，可複製、搜尋或預覽檔案與連結。
 
 ## 快速搜尋
