@@ -121,7 +121,7 @@ namespace Workstation {
             var item=items.SelectedItem as ListBoxItem;if(item==null||!Live(t,epoch))return;
             var path=(string)item.Tag;
             if(!Confirm(d,"刪除圖片","確認此路徑仍是你上傳的圖片？刪除後無法復原。\n"+path)||
-                !t.Temporary.ContainsKey(path)||!Regex.IsMatch(path,@"\A/(?:[a-zA-Z0-9._-]+/)+putty-[0-9a-f]{32}\.png\z"))return;
+                !t.Temporary.ContainsKey(path)||!PictureName(path))return;
             try{await Query(t,epoch,Sftp.Clean,path);t.Temporary.Remove(path);refresh();}catch(Exception e){note.Text=e.Message;}
         }));
         refresh();d.ShowDialog();

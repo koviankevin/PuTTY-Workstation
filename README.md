@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.7 · Windows x64
+# PuTTY Workstation 1.14.8 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.7/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.7/PuTTY-Workstation-1.14.7-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.8/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.8/PuTTY-Workstation-1.14.8-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -49,9 +49,9 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 
 按 **Ctrl + Shift + E** 開啟檔案總管。路徑欄輸入 `.` 並按 Enter 可回到登入起始目錄，也可以輸入絕對路徑。點上方主機名稱能選擇登入家目錄或固定目前的 SFTP 目錄。舊站台若曾選擇自動跟隨或手動同步 tmux，升級後會使用預設模式。SFTP 不需 Python 或 tmux。
 
-把一般檔案直接拖到**終端機**，確認框會優先帶入當下的終端目錄。這需要 Linux、Python 3、可讀取的 `/proc` 和 SSH 命令通道。只辨識同一條 SSH 連線的前景登入 Shell 或預設 tmux socket 中唯一對應的用戶端，不會在命令列輸入 `pwd`，也不會改變 SFTP 的瀏覽位置。若已選「固定在 SFTP 目錄」，會沿用固定位置，相對路徑須補成絕對路徑。
+把一般檔案拖到**終端機**，放開滑鼠時才查詢目錄。在 tmux 裡，確認框會帶入滑鼠落點所在窗格的工作目錄。左右分割、上下分割和放大的窗格都能用，無須先切換焦點。即使 SFTP 已固定在其他目錄，拖到 tmux 仍使用落點的目錄。一般 Shell 會沿用已固定的 SFTP 位置，否則使用前景 Shell 目錄。
 
-無法確認時，欄位會註明備用位置。依序使用已開啟跟隨的 Shell 上次回報、SFTP 絕對目錄或站台貼圖目錄（預設 `/tmp`）。確認前可直接修改。要傳到指定資料夾，可把檔案或整個資料夾拖到 **SFTP 清單**。
+查詢需要 Linux、Python 3、可讀取的 `/proc` 和 OpenSSH 命令通道。只辨識同一條 SSH 連線、預設 tmux socket 中唯一對應的用戶端。拖到分隔線、狀態列或無法確認位置時，請輸入絕對目錄。工作台不會自動切換窗格或移動 SFTP 的瀏覽位置。要指定資料夾，也能把檔案或整個資料夾拖到 **SFTP 清單**。
 
 選取檔案按 **Space** 預覽，按 **F2** 編輯支援的文字檔。上傳可把本機檔案或資料夾拖到右側清單，請核對主機與上傳位置。
 
@@ -209,7 +209,7 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 - **tmux 左右分割**　只要網址從 http:// 或 https:// 開始的部分到結尾都在畫面內，就能在任一窗格點擊自動折行的網址，不必先切換窗格。一般網址在本機辨識。只有點到疑似跨行的連結，才經同一 SSH 連線送出數字座標，使用 `tmux capture-pane -p -J` 查詢該窗格的可見範圍。工作台會將網址和點擊時的畫面比對，仍需確認才開啟。沒有背景輪詢，也不修改 tmux.conf 或剪貼簿。
 - 這項查詢需要 Linux、OpenSSH 命令通道、Python 3、tmux 預設 socket 和可辨識的垂直分隔線。若同一條 SSH 有多個 tmux 用戶端、進入複製模式、畫面尺寸不同或無法核對網址，請回到即時畫面並放大窗格後再點。tmux 預設按 Ctrl + B 再按 Z 切換放大。
 - **Ctrl + Shift + 左鍵** 點 `src/core.sv:123:4`、`main.py#L27` 或 Python 的 `File "demo.py", line 8`。可定位 UTF-8 文字行號，最多從檔頭掃描 8 MiB。目錄不確定時會先請你確認路徑。
-- **拖入終端機** 把 1 至 32 個本機一般檔拖入終端機。上傳前會透過目前 SSH 連線查一次前景 Shell 目錄，不需要 tmux。若已在 tmux 中，會嘗試辨識這條連線的作用中窗格。請核對分頁、主機和遠端絕對目錄，再按「確認上傳」。透過 SFTP 建新檔，不覆寫。全部成功後可填入經 POSIX shell 引號處理的路徑，不送出 Enter。若目標是其他應用程式，可取消勾選填入路徑。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
+- **拖入終端機** 把 1 至 32 個本機一般檔拖入目標窗格。核對分頁、主機和遠端絕對目錄，再按「確認上傳」。透過 SFTP 建新檔，不覆寫。拖到未取得焦點的 tmux 窗格或無法辨認落點時只上傳。拖到作用中窗格可勾選成功後填入路徑，工作台會先核對窗格及目錄，使用 POSIX Shell 引號並保留 Enter 給你操作。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
 - **選字浮動選單** 預設關閉。可在「進階設定 → 指令與快捷鍵」勾選，儲存後重新連線。PuTTY 本機完成短文字拖選時，可複製、搜尋或預覽檔案與連結。
 
 ## 快速搜尋
@@ -347,8 +347,10 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 1. 用 Win + Shift + S 擷取無敏感資料的圖片，切到正確的 SSH 分頁按 Ctrl + V。預設每次連線首次詢問。上傳成功才填入 PNG 路徑，請自行按 Enter。貼文字用 Shift + Insert，含換行時會先確認。
 2. 啟用預覽後，可拖曳框選裁切區域，再選原尺寸、75%、50% 或 25% 縮圖並重新壓縮為 PNG。剪貼簿 PNG 上限為 16 MiB，預覽及點陣圖轉換上限為 16,777,216 像素。
-3. 預設存入 `/tmp`，可改成已存在、可寫入的絕對路徑，例如 `/home/me/images`。每段目錄名只接受英文、數字、點、底線和連字號。自訂目錄或啟用清理會逐張預覽。
+3. 工作台預設跟隨 **tmux 作用中窗格**，一般 Shell 存到 `/tmp`。在「站台 → 進階設定 → 貼圖與清理 → 貼圖位置」可選「固定 /tmp」或「自訂目錄」。升級會保留原本的自訂目錄。自訂目錄請使用已存在、可寫入的絕對路徑，例如 `/home/me/images`，每段目錄名只接受英文、數字、點、底線和連字號。自訂目錄或啟用清理會逐張預覽。
 4. 清理預設關閉，可選 10 分鐘、1 小時或 24 小時。只有**原 SSH 連線仍開啟**時才會嘗試刪除本次成功上傳並追蹤的圖片路徑。連線中斷、關閉分頁或清理失敗時，可能仍須自行刪除。請勿用其他檔案取代這些路徑。
+
+跟隨模式只在貼圖時查詢。若無法確認窗格，會先詢問是否將這次圖片存到 `/tmp`，取消就不傳送。已辨識的窗格如果在確認期間切換或改變目錄，會停止上傳。傳完才發現位置有變時，圖片會留在原目錄，工作台不會把路徑送進其他窗格。可從「已貼圖片」查看路徑。
 
 ## 工作台設定與資料
 
@@ -418,7 +420,7 @@ Windows x64 的非官方 PuTTY 0.85 修改版，可在目前的 SSH 連線裡貼
 
 ## 上傳限制與故障排除
 
-- 只在 PuTTY 視窗收到 Ctrl+V 時讀取剪貼簿，透過目前 SSH-2 連線的獨立 SFTP v3 通道上傳。主機需允許第二個 session 通道、SFTP，以及在 `/tmp` 建立檔案。無須儲存新密碼。
+- 只在 PuTTY 視窗收到 Ctrl+V 時讀取剪貼簿，透過目前 SSH-2 連線的獨立 SFTP v3 通道上傳。主機需允許第二個 session 通道、SFTP，以及在目標目錄建立檔案。獨立的傳統 PuTTY 視窗使用 `/tmp`。無須儲存新密碼。
 - 支援剪貼簿 PNG 和 Windows 點陣圖。PNG 上限 16 MiB，點陣圖轉換上限 16,777,216 像素。一次傳一張。等待期間請勿切換遠端程式。
 - 檔名由本機隨機產生，要求以 0600 和排他建立模式寫入。SFTP 確認所有區塊寫入並關閉檔案後才貼上路徑。逾時或中斷時可能留下部分檔案。傳統視窗不自動清理遠端圖片。
 - 路徑指向 PuTTY 登入的 SSH 主機。如果在 shell 中又 ssh 到另一台機器，或進入不同檔案系統的容器，該環境可能看不到此圖。SFTP 被隔離在不同根目錄時也可能發生。

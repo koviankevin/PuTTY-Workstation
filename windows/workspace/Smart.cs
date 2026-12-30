@@ -153,23 +153,36 @@ namespace Workstation {
     }
     sealed class DropLocation {
         internal readonly string Directory,Label;
-        internal DropLocation(string path,string label){Directory=path;Label=label;}
+        internal readonly PaneLocation Pane;
+        internal bool CanPaste {get{return Directory!=""&&(Pane==null||Pane.Active);}}
+        internal DropLocation(string path,string label,PaneLocation pane=null){Directory=path;Label=label;Pane=pane;}
     }
-    static async Task<DropLocation> DropDirectory(Session t,int epoch){
-        if(t.Target.PaneMode==3){
-            if(FilePick.Absolute(t.Files.Directory))
-                return new DropLocation(t.Files.Directory,"固定的 SFTP 目錄");
-            return new DropLocation("","SFTP 位置是相對路徑，請輸入遠端絕對目錄");
-        }
-        var path=await TerminalDirectory(t,epoch);
-        if(FilePick.Absolute(path))return new DropLocation(path,"目前終端目錄");
-        if(t.Target.Follow&&FilePick.Absolute(t.Cwd))
-            return new DropLocation(t.Cwd,"無法確認目前目錄，請核對 Shell 上次回報的位置");
-        if(FilePick.Absolute(t.Files.Directory))
-            return new DropLocation(t.Files.Directory,"無法確認終端目錄，暫用 SFTP 目錄");
-        return new DropLocation(t.Target.ImageDir,"無法確認終端目錄，請核對備用位置");
+    static string DropPoint(byte[] data){
+        if(data.Length<16)throw new InvalidDataException();
+        int cols=FilePick.Number(data,0),rows=FilePick.Number(data,4);
+        int x=FilePick.Number(data,8),y=FilePick.Number(data,12);
+        if(cols>4096||rows>4096||x<0||y<0||x>=cols||y>=rows)return null;
+        return String.Format(System.Globalization.CultureInfo.InvariantCulture,"{0} {1} {2} {3}",cols,rows,x,y);
     }
-    async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert){
+    static async Task<DropLocation> DropDirectory(Session t,int epoch,string point){
+        if(point!=null)try{
+            var reply=await Query(t,epoch,Sftp.PaneDrop,point);
+            if(Encoding.ASCII.GetString(reply).StartsWith("PW-CWD-1 ",StringComparison.Ordinal)){
+                string path=PaneLocation.LookupDirectory(reply);
+                if(t.Target.PaneMode!=3)return new DropLocation(path,"目前 Shell 目錄");
+                return new DropLocation(FilePick.Absolute(t.Files.Directory)?t.Files.Directory:"",
+                    "固定的 SFTP 目錄，請確認絕對路徑");
+            }
+            var pane=PaneLocation.Decode(reply,true);
+            return new DropLocation(pane.Path,"放開滑鼠的 tmux 窗格目錄",pane);
+        }catch(IOException){}
+        catch(InvalidDataException){}
+        catch(FormatException){}
+        catch(DecoderFallbackException){}
+        return new DropLocation("","無法確認落點，請輸入遠端絕對目錄");
+    }
+    async Task DropTransfer(Session t,int epoch,string[] paths,string[] targets,bool insert,PaneLocation pane=null){
+        if(insert&&pane!=null&&!pane.Active)throw new IOException("非作用中窗格僅能上傳。");
         if(!Live(t,epoch)||t!=active||t.Files.Busy)throw new IOException("請先確認目前分頁和連線。");
         if(t.Files.Cancel)throw new OperationCanceledException();
         string text=insert?InsertPaths(targets):null;
@@ -183,19 +196,25 @@ namespace Workstation {
                     f.Progress=Path.GetFileName(local)+"    "+(sent/1048576.0).ToString("0.##")+" MiB";
                 }));
             }
-            if(insert){
-                if(!Live(t,epoch)||t!=active||f.Cancel)throw new IOException("已上傳，分頁或連線已變更，未填入路徑。");
-                await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Paste,".",text));
-            }
             f.Loaded=false;
             LogTransfer(t,"終端上傳   ·   "+paths.Length+" 個檔案");
+            if(insert)await PasteUpload(t,epoch,text,pane);
         }finally{FinishRequest(t);}
+    }
+    async Task PasteUpload(Session t,int epoch,string text,PaneLocation pane){
+        if(!Live(t,epoch)||active!=t||t.Files.Cancel)return;
+        bool ready=pane==null||await pane.StillActive(t);
+        if(!Live(t,epoch)||active!=t||t.Files.Cancel)return;
+        if(!ready){LogTransfer(t,"已上傳，無法核對原窗格，未填入路徑。");return;}
+        await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Paste,".",text));
     }
     void DropPrompt(Session t,int epoch,string[] paths,DropLocation location){
         var d=Sheet("拖入終端",625,465);var root=Body(d);var foot=Footer(root);
         var page=Page("上傳到終端",Tag(t.Target)+"    ·    "+t.Target.Endpoint);
         var where=Input(page,location.Label,location.Directory,4096);
-        var paste=Flag(page,"傳輸成功後填入此分頁，不按 Enter",true);
+        var paste=Flag(page,location.CanPaste?"傳輸成功後填入此分頁，不按 Enter":
+            "只上傳，不在作用中窗格填入路徑",location.CanPaste);
+        paste.IsEnabled=location.CanPaste;
         var note=Info("使用 SFTP 建立新檔，不覆寫。請確認上傳目錄，傳輸期間請勿切換遠端程式。");
         page.Children.Add(note);
         page.Children.Add(Info(String.Join("\n",paths)));
@@ -214,11 +233,11 @@ namespace Workstation {
             busy=true;where.IsEnabled=start.IsEnabled=paste.IsEnabled=false;timer.Start();
             try{
                 var targets=DropTargets(where.Text,paths);
-                await DropTransfer(t,epoch,paths,targets,paste.IsChecked==true);
+                await DropTransfer(t,epoch,paths,targets,location.CanPaste&&paste.IsChecked==true,location.Pane);
                 busy=false;d.Close();
             }catch(Exception ex){
                 note.Text="未完成。遠端可能已有部分檔案。"+ex.Message;
-            }finally{busy=false;timer.Stop();where.IsEnabled=start.IsEnabled=paste.IsEnabled=true;}
+            }finally{busy=false;timer.Stop();where.IsEnabled=start.IsEnabled=true;paste.IsEnabled=location.CanPaste;}
         };
         d.ShowDialog();
     }
@@ -280,10 +299,11 @@ namespace Workstation {
                 if(url!=null)Visit(t,url);
                 else Warn("無法核對完整網址。請放大 tmux 窗格後再點一次。");
             }else if(kind==9){
-                string[] paths=Encoding.Unicode.GetString(bytes).Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries);
+                string point=DropPoint(bytes);
+                string[] paths=Encoding.Unicode.GetString(bytes,16,bytes.Length-16).Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries);
                 CheckDropSources(paths);
                 int revision=t.DirectoryRevision;
-                var location=await DropDirectory(t,epoch);
+                var location=await DropDirectory(t,epoch,point);
                 if(!Live(t,epoch)||t!=active||!w.IsEnabled||revision!=t.DirectoryRevision)return;
                 DropPrompt(t,epoch,paths,location);
             }else if(kind==10)Floating(t,epoch,Encoding.Unicode.GetString(bytes).TrimEnd('\0'));

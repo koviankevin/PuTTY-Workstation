@@ -177,7 +177,7 @@ namespace Workstation {
             // initial ready event. Only reuse a result from this first login.
             bool listed=kind==1&&t.Epoch==0&&t.Files.Loaded&&!t.Files.Error;
             t.Files.PendingOpen=t.Files.Open&&!listed;t.Files.Loaded=listed;
-            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.NotifyOnce=false;
+            t.Epoch++;t.Tunnels.Clear();t.Retrying=kind==2;t.NotifyOnce=false;t.PictureTrusted=false;
             t.DetectPorts=false;t.SeenPorts.Clear();
             if(kind==1){
                 t.NextReady=DateTime.MinValue;
@@ -189,7 +189,7 @@ namespace Workstation {
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
-        }else if(kind==4&&t==active&&!locked)Picture(t);
+        }else if(kind==4&&t==active&&!locked&&w.IsEnabled)Picture(t);
         else if(kind>=7&&kind<=13&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6){
             LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");

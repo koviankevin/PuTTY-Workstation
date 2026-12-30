@@ -14,6 +14,10 @@ namespace Workstation {
     public string Profile="",SiteId="";
     [XmlIgnore] internal bool Linked {get{return !String.IsNullOrEmpty(Profile);}}
     public string Group="", KeyFile="", ImageDir="/tmp", Snippets="";
+    // Keep pre-existing custom directories fixed, including in saved layouts.
+    public bool FixedImageDir;
+    internal bool FollowImage {get{return !FixedImageDir&&ImageDir=="/tmp";}}
+    internal bool PreviewImage {get{return Preview||Expire!=0||ImageDir!="/tmp";}}
     public bool RestorePorts, Highlight;
     public string HighlightWords="";
     public string RemoteKeys="",Via="",KeyMap="";

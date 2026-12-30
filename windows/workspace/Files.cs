@@ -74,7 +74,7 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
-    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41;
+    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41,PaneDrop=42;
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();
@@ -99,7 +99,7 @@ namespace Workstation {
         if(count!=0)writer.Write(data,0,count);
         writer.Flush();
         int status=reader.ReadByte();if(status<0)throw new EndOfStreamException();
-        var reply=Bytes(reader,op==List?4096u*4112:op==Preview?16777216u:op==History||op==32?2097152u:Frame);
+        var reply=Bytes(reader,op==List?4096u*4112:op==Preview?16777217u:op==History||op==32?2097152u:Frame);
         more=status==More;
         if(status!=0&&!more){
             string[] errors={"","請先登入並確認主機支援 SFTP。","無法開啟，請檢查權限、路徑或同名檔案。",

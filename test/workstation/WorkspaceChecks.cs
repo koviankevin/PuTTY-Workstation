@@ -839,7 +839,8 @@ namespace Workstation {
                 Check(SetProp(first.Handle,"WS_TEST_FORMAT",(IntPtr)1),"synthetic image for automatic tab");
                 Stroke(first,'V',47,true);
                 Until(()=>File.Exists("pictures-ok"),"docked tab image delivery isolated");
-                Until(()=>first.Log.Any(x=>x.Contains("已上傳圖片至")),"log automatic paste");
+                Until(()=>!first.Files.Busy&&first.Temporary.Keys.Any(x=>x.StartsWith("/work/測試 pane/putty-")),
+                    "automatic paste records the verified active pane path");
                 PostMessage(first.Handle,0x802E,IntPtr.Zero,IntPtr.Zero);
                 Until(()=>File.Exists("multiline-ok"),"multiline warning cancelled");
                 a.CompletionNotice(first);

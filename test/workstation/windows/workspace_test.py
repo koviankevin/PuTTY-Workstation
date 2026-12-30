@@ -31,6 +31,9 @@ class TunnelFixture(Fixture):
         self.reverse=False
 one,two,three,four=TunnelFixture(),Fixture(),Fixture(),Fixture()
 one.pick=True
+if pictures:
+    image_pane=b'PW-PANE-1 230 501 %7 '+base64.b64encode('/work/測試 pane'.encode())
+    one.preview_answers=[image_pane,image_pane]
 pdf=io.BytesIO()
 Image.new('RGB',(440,240),(45,105,160)).save(pdf,'PDF',save_all=True,append_images=[Image.new('RGB',(440,240),(52,164,123))])
 one.reports={
@@ -169,8 +172,9 @@ try:
                         stream.sendall(f'\x1b[{6+i};1H{row}\x1b[K'.encode())
                     (run/'file.ready').write_text(ref)
                 if j==2 and pictures:
-                    wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),90,'docked image')
+                    wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b".png'") or a.done(),90,'docked image')
                     assert len(one.requests)==1 and not two.requests
+                    assert not one.preview_answers and one.requests[0].path.startswith('/work/測試 pane/putty-')
                     result=Image.open(io.BytesIO(one.requests[0].data))
                     assert result.convert('RGB').tobytes()==image.tobytes()
                     print('PASS active tab pixel-perfect upload, other tab disabled')
@@ -213,8 +217,10 @@ try:
                         temp.preview_answers=[b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
                             b'PW-PANE-1 '+right,b'PW-PANE-1 ambiguous',
                             b'PW-CWD-1 '+base64.b64encode('/work/測試'.encode()),
-                            b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
-                            b'PW-PANE-1 unbound',b'PW-PANE-1 '+right,b'PW-PANE-1 ambiguous']
+                            b'PW-PANE-1 '+right.replace(b'%7',b'%8')]
+                        temp.drop_answers=[b'PW-CWD-1 '+base64.b64encode(b'/work/with space'),
+                            b'PW-PANE-1 unbound',b'PW-DROP-1 0 '+right,b'PW-DROP-1 1 '+right,
+                            b'PW-PANE-1 ambiguous',b'PW-CWD-1 '+base64.b64encode(b'/work/other')]
                         temp.folders.add('/large')
                     extra_sessions.append(temp)
                     path=run/('pid'+str(j))
@@ -251,6 +257,8 @@ try:
                 if (run/'error.txt').exists():raise AssertionError((run/'error.txt').read_text(encoding='utf-8')[:500])
                 assert extra_sessions[0].pane_queries==0
                 assert temp.pane_queries==0 and not temp.preview_answers
+                assert not temp.drop_answers and temp.drop_points==[b'100 30 80 15\n']*6
+                assert temp.files['/work/測試/pane-second.txt'].data==b'drop fixture'
                 assert configured.listed==['.'],configured.listed
                 print('PASS full PuTTY Open returns to a tab, one SSH login, SFTP home')
                 assert '/large' in temp.listed
@@ -305,7 +313,7 @@ try:
                 assert hashlib.sha256(one.files['./'+big].data).digest()==hashlib.sha256((run/big).read_bytes()).digest()
                 print('PASS remote >16 MiB payload verified independently')
             print('PASS file roundtrip, empty file, isolated SFTP, restored tabs on fresh connections')
-            extra=one.requests[0].path.encode()+br" ; printf '\a'" if pictures else b''
+            extra=b"'"+one.requests[0].path.encode()+br"' ; printf '\a'" if pictures else b''
             assert './demo-測試' in one.folders
             assert one.received==mouse_input+b'a\x07/tmp/sample.txte' + b'pwd'+extra and two.received==b'\x1b[20~\x1b[Dbcd'+(b'\x16' if pictures else b''),(bytes(one.received),bytes(two.received))
             print('PASS Ctrl+Shift+J stays local, exact input routing across switch, move and resize')

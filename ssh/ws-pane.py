@@ -75,9 +75,13 @@ def clicked_pane(worker, cols, rows, left, width, first, clicked):
     for entry in panes.splitlines():
         pid, win, pane, x, y, w, h, mode = entry.split()
         top = int(y) + offset
+        # A file drop has a point, including over empty cells. Text picks
+        # additionally require an exact match for the captured rectangle.
+        horizontal = (int(x) <= left < int(x)+int(w) if width is None
+                      else (int(x), int(w)) == (left, width))
         if (pid == server and win == window and re.fullmatch(rb'%\d+', pane)
                 and (zoom == b'0' or pane == active)
-                and mode == b'0' and (int(x), int(w)) == (left, width)
+                and mode == b'0' and horizontal
                 and top <= first <= clicked < top+int(h)):
             matches.append((pane.decode('ascii'), top, int(h)))
     if len(matches) != 1:
@@ -119,8 +123,8 @@ def url_lookup():
 
 def pane_path(server, pane):
     result = tm('display-message', '-p', '-t', pane.decode('ascii'),
-                '#{pid} #{pane_id} #{pane_current_path}')
-    prefix = server + b' ' + pane + b' '
+                '#{pid} #{pane_id} #{pane_in_mode} #{pane_current_path}')
+    prefix = server + b' ' + pane + b' 0 '
     if not result.startswith(prefix) or not result.endswith(b'\n'):
         raise ValueError()
     path = result[len(prefix):-1]
@@ -208,16 +212,37 @@ def shell_path(worker):
     return pid, path
 
 
+def drop_lookup(worker):
+    args = sys.stdin.buffer.readline(32)
+    if not re.fullmatch(rb'(?:[0-9]{1,4} ){3}[0-9]{1,4}\n', args):
+        raise ValueError()
+    cols, rows, x, y = map(int, args.split())
+    if not (x < cols <= 4096 and y < rows <= 4096):
+        raise ValueError()
+    coords = (worker, cols, rows, x, None, y, y)
+    before = clicked_pane(*coords)
+    server, client, active = before[0][:3]
+    pane = before[1][0].encode('ascii')
+    directory = pane_path(server, pane)
+    if clicked_pane(*coords) != before:
+        raise ValueError()
+    # Only the focused pane can receive the optional terminal paste.
+    return b' '.join((b'1' if pane == active else b'0', server, client, pane,
+                      base64.b64encode(directory))).decode('ascii')
+
+
 def lookup():
     worker = login(os.getpid())
     if not worker or not os.environ.get('SSH_CONNECTION'):
         return 'unbound'
-    if sys.argv[1:] == ['preview']:
+    if sys.argv[1:] in (['preview'], ['drop']):
         direct = shell_path(worker)
         if direct:
             if direct != shell_path(worker):
                 return 'changed'
             return 'shell ' + base64.b64encode(direct[1]).decode('ascii')
+    if sys.argv[1:] == ['drop']:
+        return 'drop ' + drop_lookup(worker)
     matches = attached(worker)
     if len(matches) != 1:
         return 'ambiguous' if matches else 'unbound'
@@ -241,5 +266,7 @@ except (OSError, ValueError, IndexError, subprocess.SubprocessError):
     answer = 'unavailable'
 if answer.startswith('shell '):
     print('PW-CWD-1 ' + answer[6:])
+elif answer.startswith('drop '):
+    print('PW-DROP-1 ' + answer[5:])
 else:
     print('PW-PANE-1 ' + answer)

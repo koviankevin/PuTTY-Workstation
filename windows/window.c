@@ -2559,6 +2559,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {
             UINT count = DragQueryFileW(drop, 0xFFFFFFFF, NULL, 0);
             strbuf *files = strbuf_new_nm();
+            /* The cursor can already have moved when this message arrives.
+             * Keep the HDROP client point and the grid at that instant. */
+            Terminal *t = wgs->term;
+            POINT pt;
+            int x = -1, y = -1;
+            if (DragQueryPoint(drop, &pt) && !t->disptop &&
+                wgs->font_width > 0 && wgs->font_height > 0 &&
+                pt.x >= wgs->offset_width && pt.y >= wgs->offset_height) {
+                x = (pt.x - wgs->offset_width) / wgs->font_width;
+                y = (pt.y - wgs->offset_height) / wgs->font_height;
+            }
+            put_uint32(files, t->cols);
+            put_uint32(files, t->rows);
+            put_uint32(files, x);
+            put_uint32(files, y);
             bool valid = count > 0 && count <= 32;
             for (UINT i = 0; valid && i < count; i++) {
                 UINT len = DragQueryFileW(drop, i, NULL, 0);

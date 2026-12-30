@@ -12,7 +12,8 @@ using System.Windows.Input;
 
 namespace Workstation {
  internal sealed class PaneLocation {
-    internal string Path;
+    internal string Path,Identity;
+    internal bool Active;
     internal static string DirectoryName(string value){
         byte[] raw=Convert.FromBase64String(value);
         string path=new UTF8Encoding(false,true).GetString(raw);
@@ -28,16 +29,27 @@ namespace Workstation {
         }
         return Decode(reply).Path;
     }
-    internal static PaneLocation Decode(byte[] reply){
+    internal static PaneLocation Decode(byte[] reply,bool drop=false){
         if(reply.Length<=5550){
             string data=Encoding.ASCII.GetString(reply);
-            var match=Regex.Match(data,@"\APW-PANE-1 ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9}) (%[0-9]{1,10}) ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");
+            string prefix=drop?@"\APW-DROP-1 (?<active>[01]) ":@"\APW-PANE-1 ";
+            var match=Regex.Match(data,prefix+@"([1-9][0-9]{0,9} [1-9][0-9]{0,9} %[0-9]{1,10}) ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");
             if(match.Success){
                 var g=match.Groups;
-                return new PaneLocation{Path=DirectoryName(g[4].Value)};
+                return new PaneLocation{Path=DirectoryName(g[2].Value),Identity=g[1].Value,
+                    Active=!drop||g["active"].Value=="1"};
             }
         }
         throw new IOException("無法確認目前的工作目錄。");
+    }
+    // Called while the upload owns the tab's file bridge. Never paste into
+    // the focused terminal on behalf of a different tmux pane.
+    internal async Task<bool> StillActive(Session t){
+        if(!Active)return false;
+        try{
+            var now=Decode(await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Locate)));
+            return now.Identity==Identity&&now.Path==Path;
+        }catch(Exception){return false;}
     }
  }
  internal partial class Workspace {

@@ -79,6 +79,8 @@ PickChecks 另用垂直分隔線和兩個不同網址模擬左右窗格，檢查
 
 PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單捲動、拖曳傳輸和單次預覽。profile_test.py 只在新建的隨機測試站台驗證取消和確認刪除。
 
+終端拖放測試核對 HDROP 轉換後的列欄、非作用中窗格優先於固定 SFTP 位置、無法辨識時留空、傳輸後切換焦點與同名目錄。pane_linux.py 另會核對左右、上下和放大的窗格邊角、分隔線、上下狀態列與複製模式。圖片測試用合成 PNG 核對作用中窗格的中文空格目錄、引號、像素和自訂目錄清理。手動複測可把焦點留在左側，將檔案拖到右側，接著按 Ctrl + V，核對檔案在右側、圖片在左側，左側只收到圖片路徑。
+
 在已安裝 OpenSSH Server 和 tmux 的 Linux 上，用非 root 使用者執行 `python3 -B test/workstation/windows/pane_linux.py`。此測試使用暫時金鑰、回環位址及獨立的 TMUX_TMPDIR。檢查兩條真實 SSH 各自的窗格、目錄變更、從 Bash 進入和離開 tmux、停用工作控制時共用前景程序群組，以及同一連線有兩個用戶端的歧義，並只結束測試用 socket。
 
 在 Ubuntu 執行 `python3 -B test/workstation/windows/studio_test.py`，以臨時檔案測試編輯、程序檢視、傳輸和實際的 grep，包含特殊字元、中文、同一行多次命中與區段雜湊。
@@ -94,7 +96,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.14.7'
+$tag = 'v1.14.8'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -114,11 +116,11 @@ python windows/publish_release.py $tag $zip --publish
 
 腳本在目前使用者的個人憑證存放區尋找指定的現有憑證，產生同名 `.zip.p7s` 分離式 CMS 簽章並列印發行憑證 SHA-256。使用者須透過獨立可信管道核對該 SHA-256，再填入「工作台設定 → 更新驗證」。程式以 [SignedCms.CheckSignature](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.pkcs.signedcms.checksignature?view=netframework-4.8.1) 與憑證鏈檢查驗證，僅解壓較新版的單一執行檔與授權，保留原版本，不自動執行。此簽章針對 ZIP，與 exe 的 Authenticode 簽章分開。
 
-## 1.14.7 升級與輸入測試
+## 1.14.8 升級與輸入測試
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.14.6 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.6 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.14.7 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.7 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -137,7 +139,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.7.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.8.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

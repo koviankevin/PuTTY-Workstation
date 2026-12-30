@@ -402,6 +402,8 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" url"));
     else if (u->op == WS_PANE_FILE)
         put_datapl(cmd, PTRLEN_LITERAL(" file"));
+    else if (u->op == WS_PANE_DROP)
+        put_datapl(cmd, PTRLEN_LITERAL(" drop"));
     sshfwd_start_command(u->sc, true, cmd->s);
     strbuf_free(cmd);
 }

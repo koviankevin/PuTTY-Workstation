@@ -156,10 +156,48 @@ SetEnv TMUX_TMPDIR={root}
         tm('set-option','-t','a','status-position','top')
         request=verify_file(0,0,'same.txt','',1)
         assert not read_file(request,'b').startswith(b'PW-FILE-1 ')
+        def drop(x,y,columns=cols,name='a'):
+            return sp.check_output(ssh(name)+['-T','127.0.0.1',command+' drop'],
+                input=f'{columns} {height+1} {x} {y}\n'.encode(),timeout=12,env=env).split()
+        def check_drop(i,focus,offset=1):
+            x,y,w,h=map(int,tm('display-message','-p','-t','a:0.'+str(i),
+                '#{pane_left} #{pane_top} #{pane_width} #{pane_height}').split())
+            for px,py in ((x,y+offset),(x+w-1,y+h-1+offset)):
+                r=drop(px,py)
+                assert r[:2]==[b'PW-DROP-1',b'1' if focus else b'0'],r
+                assert r[4]==tm('display-message','-p','-t','a:0.'+str(i),'#{pane_id}').strip()
+                assert base64.b64decode(r[5],validate=True)==os.fsencode(dirs[i])
+            return x+w,y+h+offset
+        def refused(answer):
+            assert answer[:1]==[b'PW-PANE-1'] and len(answer)==2,answer
+        tm('select-pane','-t','a:0.1')
+        border,_=check_drop(0,False)
+        check_drop(1,True)
+        refused(drop(border,2))
+        refused(drop(0,0))
+        refused(drop(0,2,cols+1))
+        refused(drop(cols,2))
+        assert check('a',dirs[1])==first
+        tm('select-layout','-t','a','even-vertical')
+        _,border=check_drop(0,False)
+        check_drop(1,True)
+        refused(drop(0,border))
+        tm('select-pane','-t','a:0.0')
+        check_drop(1,False)
+        assert check('a',dirs[0])[2]!=first[2]
+        tm('resize-pane','-Z','-t','a:0.0')
+        check_drop(0,True)
+        tm('resize-pane','-Z','-t','a:0.0')
+        tm('select-layout','-t','a','even-horizontal')
         tm('set-option','-t','a','status-position','bottom')
+        check_drop(1,False,0)
+        refused(drop(0,height))
         tm('copy-mode','-t','a:0.0')
+        refused(drop(0,1))
         assert not read_file(request).startswith(b'PW-FILE-1 ')
         tm('send-keys','-X','-t','a:0.0','cancel')
+        tm('select-pane','-t','a:0.1')
+        print('PASS drop corners, inactive panes, status, separators, zoom, copy mode and active image target')
         print('PASS clicked directory, repeated name, wrapped source location, quoted CJK path, status and copy mode')
         plain=ssh('plain')+['-T','127.0.0.1',command]
         assert run(plain,env=env).strip()==b'PW-PANE-1 unbound'
@@ -178,6 +216,7 @@ SetEnv TMUX_TMPDIR={root}
             result=preview('c')
             assert result[0]==b'PW-CWD-1' and len(result)==2,result[:1]
             assert base64.b64decode(result[1],validate=True)==os.fsencode(directory)
+            assert drop(1,1,name='c')==result
             assert observe('c')==['PW-PANE-1','unbound']
         print('PASS foreground shell directory after three changes, no OSC or tmux')
         assert preview('b')[-1]==base64.b64encode(os.fsencode(dirs[2]))
@@ -218,6 +257,7 @@ SetEnv TMUX_TMPDIR={root}
         assert not read_link('a',coords(1)).startswith(b'PW-URL-1 ')
         assert preview('a')==[b'PW-PANE-1',b'ambiguous']
         assert not read_file(request).startswith(b'PW-FILE-1 ')
+        refused(drop(0,1))
         assert check('b',dirs[2])==other
         print('PASS ambiguous clients on the same connection rejected')
     finally:

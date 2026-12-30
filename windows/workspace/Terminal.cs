@@ -130,7 +130,6 @@ namespace Workstation {
                 if(s.PassSpace)env["PW_PASS_SPACE"]="1";
                 if(s.CtrlFind)env["PW_FIND"]="1";
                 if(s.LegacyArrows)env["PW_LEGACY_ARROWS"]="1";
-                if(s.Preview||s.Expire!=0||s.ImageDir!="/tmp")env["PW_PREVIEW"]="1";
             }
             return Process.Start(info);
         }
@@ -147,6 +146,7 @@ namespace Workstation {
     public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
     public DateTime LastAlert=DateTime.MinValue;
     public bool Retrying,NotifyOnce,RemotePriority,LocalMouse;
+    internal bool PictureTrusted;
     internal string Cwd,OfferDirectory;
     internal DateTime CheckDirectory;
     internal DateTime NextContext;

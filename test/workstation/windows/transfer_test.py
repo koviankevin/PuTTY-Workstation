@@ -9,7 +9,7 @@ fp='SHA256:'+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().r
 class Fixture(p.ServerInterface):
     def __init__(self,mode='ok',listener=None):
         self.mode=mode
-        self.pane_queries=0;self.preview_answers=[]
+        self.pane_queries=0;self.preview_answers=[];self.drop_answers=[];self.drop_points=[]
         self.grep_queries=[];self.grep_reads=0;self.refused_search=False
         self.folders=set();self.queries=[];self.files={};self.listed=[];self.requests=[];self.received=bytearray();self.commands=[];self.auth=0
         self.ready=threading.Event();self.greeting=threading.Event()
@@ -78,10 +78,21 @@ class Fixture(p.ServerInterface):
                 if parts[4:]==['preview']:
                     assert self.preview_answers
                     answer=self.preview_answers.pop(0)
+                elif parts[4:]==['drop']:
+                    assert self.drop_answers
+                    answer=self.drop_answers.pop(0)
                 else:
                     self.pane_queries+=1
                     raise AssertionError('unexpected background pane command')
                 def pane():
+                    if parts[4:]==['drop']:
+                        c.settimeout(5)
+                        coords=b''
+                        while not coords.endswith(b'\n'):
+                            chunk=c.recv(32)
+                            assert chunk and len(coords)+len(chunk)<=32
+                            coords+=chunk
+                        self.drop_points.append(coords)
                     time.sleep(.06)
                     c.sendall(answer+b'\n')
                     c.send_exit_status(0);c.shutdown_write();c.close()
@@ -262,7 +273,7 @@ class Store(p.SFTPServerInterface):
             f=File(path,self.owner)
             if path!='./reports/build.log':f.data=self.owner.reports[path.split('/')[-1]]
             return f
-        if path.startswith('./') or path in ('/tmp/sample.txt','/work/with space/pane-upload.txt','/work/with space/pane-second.txt'):
+        if path.startswith('./') or path in ('/tmp/sample.txt','/work/with space/pane-upload.txt','/work/with space/pane-second.txt','/work/測試/pane-second.txt'):
             if flags&os.O_WRONLY:
                 if re.fullmatch(r'\./\.pw-[0-9a-f]{32}\.part',path) and not flags&os.O_CREAT:
                     assert path in self.owner.files
@@ -276,7 +287,7 @@ class Store(p.SFTPServerInterface):
             if path in self.owner.files:
                 f=File(path,self.owner);f.data=self.owner.files[path].data;return f
             return p.SFTP_NO_SUCH_FILE
-        assert re.fullmatch('/(?:tmp|images)/putty-[0-9a-f]{32}\\.png',path)
+        assert re.fullmatch('/(?:tmp|images|work/測試 pane)/putty-[0-9a-f]{32}\\.png',path)
         assert attr.st_mode==0o600 and flags&os.O_EXCL and flags&os.O_CREAT and flags&os.O_WRONLY
         f=File(path,self.owner);self.owner.requests.append(f);self.owner.files[path]=f
         return p.SFTP_PERMISSION_DENIED if self.owner.mode=='refuse' else f

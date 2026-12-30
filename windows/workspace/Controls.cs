@@ -98,7 +98,7 @@ namespace Workstation {
         if(!String.IsNullOrEmpty(s.Via))summary.Add("經 "+s.Via);
         if(s.Follow)summary.Add("跟隨目錄");
         if(s.Retry)summary.Add("自動重連");
-        if(s.Paste>0&&(s.Preview||s.Expire!=0||s.ImageDir!="/tmp"))summary.Add("預覽貼圖");
+        if(s.Paste>0&&s.PreviewImage)summary.Add("預覽貼圖");
         else if(s.Paste==2)summary.Add("自動貼圖");
         Text("Summary").Text=String.Join("   ·   ",summary);
         Text("Summary").Foreground=ColorOf(s.Production?"#FF948A":"#93AFC5");
@@ -160,8 +160,13 @@ namespace Workstation {
         keys.Children.Add(Info(@"在長時間工作的指令後加上  ; printf '\a'  即可在結束時通知。"));
         var images=Page("貼圖與清理","Ctrl + V 貼圖後只會填入遠端路徑。文字使用 Shift + Insert，含換行會再次確認。");
         var paste=Choice(images,"貼圖策略",imageOptions,s.Paste);
+        var destination=Choice(images,"貼圖位置",new[]{"跟隨 tmux 作用中窗格  ·  一般 Shell 使用 /tmp","固定 /tmp","自訂目錄"},
+            s.FollowImage?0:s.ImageDir=="/tmp"?1:2);
+        var custom=new StackPanel();images.Children.Add(custom);
+        var path=Input(custom,"已存在的遠端圖片目錄",s.ImageDir,220);
+        Action showPath=()=>custom.Visibility=destination.SelectedIndex==2?Visibility.Visible:Visibility.Collapsed;
+        destination.SelectionChanged+=delegate{showPath();};showPath();
         var preview=Flag(images,"每次預覽，可框選裁切及縮圖",s.Preview);
-        var path=Input(images,"已存在的遠端圖片目錄",s.ImageDir,220);
         var expire=Choice(images,"自動刪除本次連線上傳的圖片",new[]{"不自動清理","10 分鐘後","1 小時後","24 小時後"},s.Expire);
         images.Children.Add(Info("使用自訂目錄或清理功能會先預覽。清理只在原連線仍開啟時執行，不會掃描目錄或刪除其他檔案。"));
         if(s.Linked){
@@ -182,7 +187,9 @@ namespace Workstation {
             s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.LineGap=gap.SelectedIndex;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
             s.PassStudio=studioKeys.IsChecked==true;s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();
             s.LegacyArrows=arrows.SelectedIndex==1;s.CtrlFind=find.IsChecked==true;s.Snippets=snippets.Text.Replace("\r\n","\n").TrimEnd();s.Notify=notice.IsChecked==true;
-            s.ImageDir=path.Text.Trim().TrimEnd('/');s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
+            s.FixedImageDir=destination.SelectedIndex!=0;
+            s.ImageDir=destination.SelectedIndex==2?path.Text.Trim().TrimEnd('/'):"/tmp";
+            s.Expire=expire.SelectedIndex;s.Preview=preview.IsChecked==true;
             if(via.SelectedIndex<0){MessageBox.Show(d,"請確認跳板站台。");return;}
             s.Via=via.SelectedIndex==0?"":hosts[via.SelectedIndex];
             s.Follow=follow.SelectedIndex==1;s.PaneMode=follow.SelectedIndex==2?3:0;s.Hover=hover.IsChecked==true;

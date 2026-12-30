@@ -39,11 +39,11 @@ namespace Workstation {
             return result.ToArray();
         }
     }
-    byte[] EditPicture(Session t,byte[] input){
+    byte[] EditPicture(Session t,byte[] input,string directory){
         var source=Decode(input);
         var d=Sheet("確認貼圖   ·   "+t.Target.Name,760,565);var root=Body(d);
         var foot=Footer(root);var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        top.Children.Add(Info(t.Target.Endpoint+"   →   "+t.Target.ImageDir,Accent(t.Target)));
+        top.Children.Add(Info(t.Target.Endpoint+"   →   "+directory,Accent(t.Target)));
         var size=Info("拖曳框選要保留的範圍   ·   "+source.PixelWidth+" × "+source.PixelHeight);top.Children.Add(size);
         var art=new Grid{Width=source.PixelWidth,Height=source.PixelHeight,Background=Brushes.Black,Cursor=Cursors.Cross};
         art.Children.Add(new Image{Source=source,Stretch=Stretch.Fill});
@@ -75,17 +75,59 @@ namespace Workstation {
         },true));
         d.ShowDialog();return result;
     }
-    static string PicturePath(Site s){return s.ImageDir+"/putty-"+Guid.NewGuid().ToString("N")+".png";}
+    static bool PictureName(string path){
+        return FilePick.Absolute(path)&&!path.Contains("//")&&!path.Split('/').Any(x=>x=="."||x=="..")&&
+            Regex.IsMatch(path,@"/putty-[a-f0-9]{32}\.png\z");
+    }
+    // The preview already owns the file bridge. A confirmed foreground
+    // login shell keeps /tmp. Only a verified tmux pane can override it.
+    static async Task<PaneLocation> ImagePane(Session t){
+        var reply=await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Locate));
+        if(Encoding.ASCII.GetString(reply).StartsWith("PW-CWD-1 ",StringComparison.Ordinal)){
+            PaneLocation.LookupDirectory(reply);
+            return null;
+        }
+        return PaneLocation.Decode(reply);
+    }
     async void Picture(Session t){
         if(t.Files.Busy){Text("Status").Text="目前有傳輸或查詢，請稍後再貼圖。";return;}
         var state=t.Files;int session=t.Epoch;
-        state.Busy=true;
+        state.Busy=true;state.Cancel=false;
+        Func<bool> current=()=>active==t&&w.IsEnabled&&Live(t,session)&&!state.Cancel;
         try{
             byte[] source=await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Preview));
-            if(active!=t||session!=t.Epoch||locked)return;
-            var bytes=EditPicture(t,source);
-            if(bytes==null||active!=t||session!=t.Epoch||locked)return;
-            string path=PicturePath(t.Target);
+            if(!current()||source.Length<34)return;
+            byte mode=source[source.Length-1];
+            if(mode!=1&&mode!=2)return;
+            Array.Resize(ref source,source.Length-1);
+            PaneLocation pane=null;
+            bool unknown=false;
+            if(t.Target.FollowImage){
+                try{pane=await ImagePane(t);}
+                catch(IOException){unknown=true;}
+                catch(InvalidDataException){unknown=true;}
+                catch(FormatException){unknown=true;}
+                catch(DecoderFallbackException){unknown=true;}
+            }
+            if(!current())return;
+            string directory=pane==null?t.Target.ImageDir:pane.Path;
+            bool preview=t.Target.PreviewImage;
+            bool ask=!preview&&mode==1&&!t.PictureTrusted;
+            if(unknown){
+                if(!Confirm(w,"確認貼圖位置","無法核對目前窗格。這次改用 "+t.Target.Endpoint+" 的 /tmp 並填入路徑？"))return;
+            }else if(ask){
+                if(!Confirm(w,"確認貼圖","允許本次連線上傳剪貼簿圖片並填入路徑？\n"+t.Target.Endpoint+"   →   "+directory+
+                    (t.Target.FollowImage?"\n之後跟隨 tmux 作用中窗格，一般 Shell 使用 /tmp。":"")))return;
+            }
+            if(!current())return;
+            var bytes=preview?EditPicture(t,source,directory):source;
+            if(bytes==null||!current())return;
+            if(pane!=null&&(ask||preview)&&!await pane.StillActive(t))
+                throw new IOException("窗格或工作目錄已變更，未上傳。請重新貼圖。");
+            if(!current())return;
+            if(ask&&!unknown)t.PictureTrusted=true;
+            string path=Sftp.Join(directory,"putty-"+Guid.NewGuid().ToString("N")+".png");
+            string text=InsertPaths(new[]{path});
             state.Transferring=true;state.Note="上傳圖片中…";state.Error=false;ShowFiles();
             await Task.Run(()=>Sftp.Image(t.Engine,path,bytes,(n,total)=>{
                 state.Progress="  "+(100.0*n/total).ToString("0")+"%";
@@ -95,7 +137,7 @@ namespace Workstation {
             t.Temporary[path]=t.Target.Expire==0?DateTime.MaxValue:DateTime.UtcNow.AddMinutes(new[]{0,10,60,1440}[t.Target.Expire]);
             state.Note="已上傳   "+path;
             LogTransfer(t,state.Note);
-            if(!locked&&active==t&&tabs.Contains(t))await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Paste,".",path));
+            if(current())await PasteUpload(t,session,text,pane);
             else LogTransfer(t,"已切換分頁，未填入圖片路徑。");
         }catch(Exception ex){
             state.Error=true;state.Note=ex is OperationCanceledException?"已取消，遠端可能有未完成的圖片。":ex.Message;
@@ -107,7 +149,7 @@ namespace Workstation {
         var path=t.Temporary.Where(x=>x.Value<=DateTime.UtcNow).Select(x=>x.Key).FirstOrDefault();
         if(path==null)return;
         t.Temporary.Remove(path);
-        if(!Regex.IsMatch(path,@"\A"+Regex.Escape(t.Target.ImageDir)+@"/putty-[a-f0-9]{32}\.png\z"))return;
+        if(!PictureName(path))return;
         t.Files.Busy=true;
         try{await Task.Run(()=>Sftp.Operation(t.Engine,Sftp.Clean,path));LogTransfer(t,"已清理   "+path);}
         catch(Exception){LogTransfer(t,"圖片未清理，請自行確認   "+path);}

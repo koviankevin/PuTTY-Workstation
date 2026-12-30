@@ -345,8 +345,10 @@ bool workstation_paste(WinGuiSeat *wgs, bool repeat)
         image_done(wgs, NULL, "Cannot read the clipboard image. Try a smaller screenshot (16 MiB PNG maximum).");
         return true;
     }
-    if (workstation_tab && GetEnvironmentVariableA("PW_PREVIEW", NULL, 0) &&
-        (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+    if (workstation_tab && (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD)) {
+        /* Embedded tabs resolve the destination in the host, even without
+         * cropping. Carry the effective native paste policy with the PNG. */
+        put_byte(png, mode);
         if (wgs->ws_preview)
             strbuf_free(wgs->ws_preview);
         wgs->ws_preview = png;
