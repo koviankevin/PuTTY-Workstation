@@ -6892,12 +6892,20 @@ static void clipme(Terminal *term, pos top, pos bottom, bool rect, bool desel,
 /* Use the usual Unicode and wide-cell conversion without changing selection. */
 void term_copy_row(Terminal *term, int y, int columns, int destination)
 {
-    if (y < 0 || y >= term->rows || columns < 1 || columns > term->cols)
+    term_copy_cells(term, 0, columns, y, y, destination);
+}
+
+void term_copy_cells(Terminal *term, int left, int right, int top, int bottom,
+                     int destination)
+{
+    if (top < 0 || top > bottom || bottom >= term->rows ||
+        left < 0 || right <= left || right > term->cols)
         return;
     pos start, end;
-    start.y = end.y = y + term->disptop;
-    start.x = 0;
-    end.x = columns;
+    start.y = top + term->disptop;
+    end.y = bottom + term->disptop;
+    start.x = left;
+    end.x = right;
     /* Retain the cells after the last filename so a click in blank space
      * cannot be mistaken for a click on the preceding word. */
     clipme(term, start, end, true, false, &destination, 1, false);

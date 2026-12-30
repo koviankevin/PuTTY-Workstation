@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.14.5 · Windows x64
+# PuTTY Workstation 1.14.6 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.5/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.5/PuTTY-Workstation-1.14.5-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.6/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.14.6/PuTTY-Workstation-1.14.6-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -205,7 +205,9 @@ Ctrl + Shift + 左鍵點PID，先選擇操作再確認。點 IP:Port 可預填�
 
 ## 智慧終端機
 
-- **Ctrl + 左鍵** 點 HTTP 或 HTTPS 網址。網址太長而被 PuTTY 自動折行時，點任一段都會顯示完整網址。遇到真正的換行會停止，遠端程式自行分行繪製的內容也可能分開。核對網址後才會開啟預設瀏覽器。遇到 localhost 或 127.0.0.1，確認後會使用同一 SSH 分頁建立或沿用 IPv4 本機轉送。埠已被占用時，會建議替代的本機埠。轉送會持續到手動關閉或斷線。
+- **Ctrl + 左鍵** 點 HTTP 或 HTTPS 網址。網址太長而被 PuTTY 自動折行時，點任一段都會顯示完整網址。真正的換行會分隔文字。核對網址後才會開啟預設瀏覽器。遇到 localhost 或 127.0.0.1，確認後會使用同一 SSH 分頁建立或沿用 IPv4 本機轉送。埠已被占用時，會建議替代的本機埠。轉送會持續到手動關閉或斷線。
+- **tmux 左右分割**　只要網址從 http:// 或 https:// 開始的部分到結尾都在畫面內，就能在任一窗格點擊自動折行的網址，不必先切換窗格。一般網址在本機辨識。只有點到疑似跨行的連結，才經同一 SSH 連線送出數字座標，使用 `tmux capture-pane -p -J` 查詢該窗格的可見範圍。工作台會將網址和點擊時的畫面比對，仍需確認才開啟。沒有背景輪詢，也不修改 tmux.conf 或剪貼簿。
+- 這項查詢需要 Linux、OpenSSH 命令通道、Python 3、tmux 預設 socket 和可辨識的垂直分隔線。若同一條 SSH 有多個 tmux 用戶端、進入複製模式、畫面尺寸不同或無法核對網址，請回到即時畫面並放大窗格後再點。tmux 預設按 Ctrl + B 再按 Z 切換放大。
 - **Ctrl + Shift + 左鍵** 點 `src/core.sv:123:4`、`main.py#L27` 或 Python 的 `File "demo.py", line 8`。可定位 UTF-8 文字行號，最多從檔頭掃描 8 MiB。目錄不確定時會先請你確認路徑。
 - **拖入終端機** 把 1 至 32 個本機一般檔拖入終端機。上傳前會透過目前 SSH 連線查一次前景 Shell 目錄，不需要 tmux。若已在 tmux 中，會嘗試辨識這條連線的作用中窗格。請核對分頁、主機和遠端絕對目錄，再按「確認上傳」。透過 SFTP 建新檔，不覆寫。全部成功後可填入經 POSIX shell 引號處理的路徑，不送出 Enter。若目標是其他應用程式，可取消勾選填入路徑。中斷時可能已留下部分檔案，資料夾請走 SFTP 檔案總管。
 - **選字浮動選單** 預設關閉。可在「進階設定 → 指令與快捷鍵」勾選，儲存後重新連線。PuTTY 本機完成短文字拖選時，可複製、搜尋或預覽檔案與連結。

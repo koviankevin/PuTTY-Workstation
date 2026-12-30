@@ -153,6 +153,14 @@ try:
                     link='https://example.org/'.ljust(2*cols,'x')+'?a=1&b=2#frag'
                     stream.sendall(b'\x1b[?7h\x1b[6;1H'+link.encode()+b'\x1b[K\r\nnot-part-of-url\r\n')
                     (run/'wrap.ready').write_text(link)
+                    wait(lambda:(run/'pane.request').exists() or a.done(),10,'split URL test')
+                    assert not a.done()
+                    width=(cols-1)//2
+                    link='https://example.org/'.ljust(2*width,'x')+'?a=1&b=2#frag'
+                    for i in range(3):
+                        row=link[i*width:(i+1)*width].ljust(width)+'│'+'https://other.org/'
+                        stream.sendall(f'\x1b[{6+i};1H{row}\x1b[K'.encode())
+                    (run/'pane.ready').write_text(link)
                 if j==2 and pictures:
                     wait(lambda:len(one.requests) and one.requests[0].done and one.received.endswith(b'.png') or a.done(),90,'docked image')
                     assert len(one.requests)==1 and not two.requests

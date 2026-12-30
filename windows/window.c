@@ -2435,6 +2435,20 @@ static void work_pick(WinGuiSeat *wgs, unsigned kind, strbuf *data)
                 kind, (LPARAM)wgs->term_hwnd);
 }
 
+static bool pane_bar(unsigned c)
+{
+    return c == 0x2502 || c == 0x2503 || c == 0x2551 ||
+        (c >= 0x251c && c <= 0x252b) || (c >= 0x253c && c <= 0x254b) ||
+        c == (CSET_LINEDRW | 'x') || c == (CSET_LINEDRW | 't') ||
+        c == (CSET_LINEDRW | 'u') || c == (CSET_LINEDRW | 'n');
+}
+
+static size_t pick_length(strbuf *buf)
+{
+    size_t n = buf->len / sizeof(wchar_t);
+    return n && !((const wchar_t *)buf->u)[n-1] ? n-1 : n;
+}
+
 static bool work_url_at(WinGuiSeat *wgs, size_t hit)
 {
     const wchar_t *s = (const wchar_t *)wgs->ws_history->u;
@@ -2442,12 +2456,69 @@ static bool work_url_at(WinGuiSeat *wgs, size_t hit)
     if (!hit || hit > len || !s[hit-1] || iswspace(s[hit-1]))
         return false;
     size_t p = hit-1;
-    while (p && !iswspace(s[p-1]))
+    while (p && !iswspace(s[p-1]) && !pane_bar(s[p-1]))
         p--;
     while (p < hit && wcschr(L"(<[\"'", s[p]))
         p++;
     return (len-p >= 7 && !_wcsnicmp(s+p, L"http://", 7)) ||
            (len-p >= 8 && !_wcsnicmp(s+p, L"https://", 8));
+}
+
+/* A tmux side-by-side split has physical row boundaries, not PuTTY
+ * wraps. Only intercept a click if a visible HTTP(S) token reaches the
+ * pane edge and continues without intervening whitespace to the click.
+ * This is a hint only. The remote pane must confirm the logical line. */
+static bool split_url_pick(WinGuiSeat *wgs, int x, int y)
+{
+    Terminal *t = wgs->term;
+    if (t->disptop != 0)
+        return false;
+    termline *line = term_get_line(t, y);
+    int left = x, right = x;
+    while (left > 0 && !pane_bar(line->chars[left-1].chr))
+        left--;
+    while (right < t->cols && !pane_bar(line->chars[right].chr))
+        right++;
+    term_release_line(line);
+    int width = right - left;
+    if (right <= x || width < 8 || width == t->cols)
+        return false;
+
+    strbuf *buf = wgs->ws_history;
+    term_copy_cells(t, left, x+1, y, y, WS_HISTORY_CLIP);
+    size_t click = pick_length(buf);
+    int top = y, limit = 4096 / width + 2;
+    for (;; top--) {
+        strbuf_clear(buf);
+        term_copy_cells(t, left, right, top, top, WS_HISTORY_CLIP);
+        const wchar_t *s = (const wchar_t *)buf->u;
+        size_t len = pick_length(buf), hit = top == y ? click : len;
+        if (!hit || hit > len)
+            return false;
+        if (work_url_at(wgs, hit)) {
+            for (size_t i = hit; i < len; i++)
+                if (iswspace(s[i]) || pane_bar(s[i]))
+                    return false; /* a complete local link */
+            break;
+        }
+        if (!top || y-top >= limit)
+            return false;
+        for (size_t i = 0; i < hit; i++)
+            if (iswspace(s[i]) || pane_bar(s[i]))
+                return false;
+    }
+    /* Keep this snapshot local for comparison after the SSH round trip. */
+    strbuf_clear(buf);
+    put_uint32(buf, t->cols);
+    put_uint32(buf, t->rows);
+    put_uint32(buf, left);
+    put_uint32(buf, width);
+    put_uint32(buf, top);
+    put_uint32(buf, y);
+    put_uint32(buf, click);
+    term_copy_cells(t, left, right, top, min(t->rows-1, top+limit),
+                    WS_HISTORY_CLIP);
+    return true;
 }
 #endif
 
@@ -3057,13 +3128,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                             return 0;
                         wgs->ws_history = strbuf_new_nm();
                         bool file = (wParam & MK_SHIFT) != 0;
+                        if (!file && split_url_pick(wgs, x, y)) {
+                            wgs->ws_picking = true;
+                            SetCapture(hwnd);
+                            work_pick(wgs, 12, wgs->ws_history);
+                            wgs->ws_history = NULL;
+                            return 0;
+                        }
+                        strbuf_clear(wgs->ws_history);
                         if (file)
                             term_copy_row(term, y, x + 1, WS_HISTORY_CLIP);
                         else
                             term_copy_url_line(term, y, x + 1, false, WS_HISTORY_CLIP);
-                        size_t n = wgs->ws_history->len / sizeof(wchar_t);
-                        if (n && ((wchar_t *)wgs->ws_history->u)[n - 1] == 0)
-                            n--;
+                        size_t n = pick_length(wgs->ws_history);
                         strbuf_clear(wgs->ws_history);
                         if (file)
                             term_copy_row(term, y, term->cols, WS_HISTORY_CLIP);

@@ -92,6 +92,35 @@ SetEnv TMUX_TMPDIR={root}
         assert check('a',dirs[0])==first
         assert check('b',dirs[2])==other
         print('PASS same pane changes directory without changing identity')
+        # Both panes are on the same window. Only the right one has focus.
+        def read_link(name, coords):
+            return sp.check_output(ssh(name)+['-T','127.0.0.1',command+' url'],
+                                   input=coords.encode()+b'\n', timeout=12, env=env).strip()
+        geometry = tm('display-message','-p','-t','a:0.1',
+                      '#{window_width} #{window_height}').split()
+        cols, height = map(int, geometry)
+        def coords(index, top=0):
+            x, width = map(int,tm('display-message','-p','-t','a:0.'+str(index),
+                                  '#{pane_left} #{pane_width}').split())
+            return f'{cols} {height+1} {x} {width} {top} {top+2} 3'
+        links = ['https://example.org/'+c*(2*cols)+'?q=1&v=2#end' for c in 'LR']
+        for i,link in enumerate(links):
+            tm('respawn-pane','-k','-t','a:0.'+str(i),'-c',str(dirs[0]),
+               "printf 'go %s\\nnext-line\\n' "+shlex.quote(link)+"; exec sleep 180")
+        wait(lambda:b'next-line' in tm('capture-pane','-p','-t','a:0.1'))
+        for i,link in enumerate(links):
+            assert read_link('a', coords(i))==b'PW-URL-1 '+base64.b64encode(link.encode())
+        assert check('a',dirs[0])==first
+        assert not read_link('b',coords(0)).startswith(b'PW-URL-1 ')
+        assert not read_link('a',coords(0).replace(str(cols)+' ',str(cols+2)+' ',1)).startswith(b'PW-URL-1 ')
+        assert not read_link('a','invalid').startswith(b'PW-URL-1 ')
+        tm('set-option','-t','a','status-position','top')
+        assert read_link('a',coords(1,1))==b'PW-URL-1 '+base64.b64encode(links[1].encode())
+        tm('set-option','-t','a','status-position','bottom')
+        tm('copy-mode','-t','a:0.1')
+        assert not read_link('a',coords(1)).startswith(b'PW-URL-1 ')
+        tm('send-keys','-X','-t','a:0.1','cancel')
+        print('PASS wrapped URLs, inactive pane, top status, hard newline, stale size, copy mode and isolation')
         plain=ssh('plain')+['-T','127.0.0.1',command]
         assert run(plain,env=env).strip()==b'PW-PANE-1 unbound'
         print('PASS unrelated SSH login never borrows another client')
@@ -146,6 +175,7 @@ SetEnv TMUX_TMPDIR={root}
         clients.append(extra)
         wait(lambda:len(tm('list-clients').splitlines())==3)
         assert observe('a')==['PW-PANE-1','ambiguous']
+        assert not read_link('a',coords(1)).startswith(b'PW-URL-1 ')
         assert preview('a')==[b'PW-PANE-1',b'ambiguous']
         assert check('b',dirs[2])==other
         print('PASS ambiguous clients on the same connection rejected')

@@ -632,6 +632,8 @@ enum {
 
 termline *term_get_line(Terminal *term, int y);
 void term_copy_row(Terminal *term, int y, int columns, int destination);
+void term_copy_cells(Terminal *term, int left, int right, int top, int bottom,
+                     int destination);
 void term_copy_url_line(Terminal *term, int y, int columns, bool whole,
                         int destination);
 void term_copy_screen(Terminal *term, int destination);

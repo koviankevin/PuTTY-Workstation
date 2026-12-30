@@ -23,6 +23,43 @@ namespace Workstation {
            uri.Host==""||uri.Port<1||uri.Port>65535)return null;
         return uri;
     }
+    // A physical rectangle captured at click time. Send only its geometry
+    // and the start column, then compare the returned URL with visible text.
+    sealed class PaneLink {
+        internal readonly string Coordinates;
+        readonly string[] rows;
+        readonly int hit,skip;
+        internal PaneLink(byte[] data){
+            if(data.Length<=28||data.Length%2!=0)throw new InvalidDataException();
+            var f=Enumerable.Range(0,7).Select(i=>FilePick.Number(data,i*4)).ToArray();
+            rows=Encoding.Unicode.GetString(data,28,data.Length-28).TrimEnd('\0').Split(new[]{"\r\n"},StringSplitOptions.None);
+            int row=f[5]-f[4];
+            if(f.Any(x=>x<0||x>99999)||row<0||row>=rows.Length||f[6]<1||f[6]>rows[row].Length)
+                throw new InvalidDataException();
+            var start=Regex.Match(rows[0],@"(?:^|\s)[(<\[""']*(https?://[^\s│┃║]*)\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            if(!start.Success)throw new InvalidDataException();
+            skip=start.Groups[1].Index;
+            hit=rows.Take(row).Sum(s=>s.Length)+f[6]-1-skip;
+            f[6]=skip;
+            Coordinates=String.Join(" ",f.Select(x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        internal Uri Confirmed(byte[] reply){
+            if(reply.Length>22000)return null;
+            var m=Regex.Match(Encoding.ASCII.GetString(reply),@"\APW-URL-1 ([A-Za-z0-9+/]+={0,2})\r?\n?\z");
+            if(!m.Success)return null;
+            string value=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(m.Groups[1].Value));
+            if(hit<0||hit>=value.Length||!String.Concat(rows).Substring(skip).StartsWith(value,StringComparison.Ordinal))
+                return null;
+            // A shorter link is valid only at whitespace or a real line end.
+            int end=skip+value.Length;
+            foreach(string row in rows){
+                if(end<=row.Length)
+                    return end==row.Length||Char.IsWhiteSpace(row[end])?WebAddress(value):null;
+                end-=row.Length;
+            }
+            return null;
+        }
+    }
     async void Visit(Session t,Uri uri){
         if(uri==null||locked||t!=active||!tabs.Contains(t))return;
         int epoch=t.Epoch;
@@ -172,7 +209,19 @@ namespace Workstation {
             try{bytes=await Task.Run(()=>Sftp.Operation(t.Engine,15,".",((char)kind).ToString()));}
             finally{t.Files.Busy=false;}
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
-            if(kind==9){
+            if(kind==12){
+                Uri url=null;
+                try{
+                    var link=new PaneLink(bytes);
+                    url=link.Confirmed(await Query(t,epoch,Sftp.PaneUrl,link.Coordinates));
+                }catch(IOException){}
+                catch(InvalidDataException){}
+                catch(FormatException){}
+                catch(DecoderFallbackException){}
+                if(!Live(t,epoch)||active!=t||!w.IsEnabled||locked)return;
+                if(url!=null)Visit(t,url);
+                else Warn("無法核對完整網址。請放大 tmux 窗格後再點一次。");
+            }else if(kind==9){
                 string[] paths=Encoding.Unicode.GetString(bytes).Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries);
                 CheckDropSources(paths);
                 int revision=t.DirectoryRevision;

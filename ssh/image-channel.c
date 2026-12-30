@@ -384,7 +384,7 @@ static void start_query(WorkspaceTransfer *u)
     static const char pane[] =
 #include "ws-pane.inc"
         ;
-    const char *script = u->op == WS_LOCATE ? pane : studio;
+    const char *script = u->op == WS_STUDIO ? studio : pane;
     strbuf *cmd = strbuf_new();
     put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
     for (; *script; script++) {
@@ -398,6 +398,8 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" studio"));
     else if (u->op == WS_LOCATE)
         put_datapl(cmd, PTRLEN_LITERAL(" preview"));
+    else if (u->op == WS_PANE_URL)
+        put_datapl(cmd, PTRLEN_LITERAL(" url"));
     sshfwd_start_command(u->sc, true, cmd->s);
     strbuf_free(cmd);
 }
@@ -443,7 +445,7 @@ static void response(Channel *chan, bool ok)
     }
     if (u->op == WS_INSPECT || ws_query(u->op)) {
         u->state = IMG_INSPECT;
-        if (u->op == WS_STUDIO)
+        if (u->op == WS_STUDIO || u->op == WS_PANE_URL)
             sshfwd_write(u->sc, u->rx->s, u->rx->len);
         return;
     }
@@ -526,8 +528,10 @@ void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
     } else if (op == WS_PUT)
         put_data(u->payload, body.ptr, body.len);
     u->rx = strbuf_new_nm();
-    if (op == WS_STUDIO) {
-        put_data(u->rx, body.ptr, body.len);
+    if (op == WS_STUDIO || op == WS_PANE_URL) {
+        /* URL picks use the request's short string field for coordinates.
+         * Neither the clicked text nor any shell input is sent. */
+        put_datapl(u->rx, op == WS_STUDIO ? body : path);
         put_byte(u->rx, '\n');
     }
     u->file_done = cb;

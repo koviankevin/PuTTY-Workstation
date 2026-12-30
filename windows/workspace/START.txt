@@ -1,4 +1,4 @@
-PuTTY Workstation 1.14.5 · Windows x64
+PuTTY Workstation 1.14.6 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -44,6 +44,7 @@ Ctrl + Tab          切換連線。
 Ctrl + Shift + F    搜尋終端文字。
 Ctrl + Shift + J    工具 → 通知中心。可雙擊通知回到連線，或開啟勿擾。
 Ctrl + 左鍵          點網址，確認後開啟。自動折行可點任一段。localhost 可透過 SSH 轉送。
+                    tmux 左右分割也可點擊可見的跨行網址。無法核對時，放大窗格後再點。
 Ctrl + Shift + 左鍵  點 ls 輸出的檔名或目錄，預覽遠端檔案和資料夾。
                     支援 main.py:42 和 app.js#L8，行號定位最多掃描 8 MiB。
 拖入終端            先核對目前 Shell、tmux 窗格或標示的備用目錄，再確認上傳。可填入路徑，不按 Enter。

@@ -17,7 +17,7 @@ namespace Workstation {
     internal bool Scrolled;
     internal string Name,Hint;
     internal static string Token(string line,int index){
-        foreach(Match m in Regex.Matches(line,@"'([^']+)'|""([^""]+)""|[^\s│┃]+")){
+        foreach(Match m in Regex.Matches(line,@"'([^']+)'|""([^""]+)""|[^\s│┃║]+")){
             if(index<m.Index||index>=m.Index+m.Length)continue;
             string name=m.Groups[1].Success?m.Groups[1].Value:m.Groups[2].Success?m.Groups[2].Value:m.Value;
             if(name.Length>4096||Regex.IsMatch(name,@"[\p{Cc}\p{Cf}\\]")||name=="."||name=="..")break;
@@ -25,7 +25,7 @@ namespace Workstation {
         }
         return "";
     }
-    static int Number(byte[] data,int offset){
+    internal static int Number(byte[] data,int offset){
         return (data[offset]<<24)|(data[offset+1]<<16)|(data[offset+2]<<8)|data[offset+3];
     }
     // Offer an editable path for common code references. Never send tool

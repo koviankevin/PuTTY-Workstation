@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using ComData=System.Runtime.InteropServices.ComTypes.IDataObject;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -294,6 +295,26 @@ namespace Workstation {
                 Pump(220);
                 var token=FilePick.Decode(Sftp.Operation(t.Engine,15,".","\b")).Name;
                 Check(token==expected&&WebAddress(token)!=null,"native Ctrl-click soft wrap row "+(i+1)+" stops at CRLF");
+            }
+            File.WriteAllText("pane.request","1");
+            Until(()=>File.Exists("pane.ready"),"split link fixture");
+            Pump(300);
+            expected=File.ReadAllText("pane.ready");
+            Func<string,byte[]> answer=value=>Encoding.ASCII.GetBytes("PW-URL-1 "+
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(value))+"\n");
+            for(int i=0;i<3;i++){
+                var point=(IntPtr)(((115+21*i)<<16)|38);
+                PostMessage(t.Handle,513,(IntPtr)9,point);
+                PostMessage(t.Handle,514,(IntPtr)8,point);
+                Pump(220);
+                var link=new PaneLink(Sftp.Operation(t.Engine,15,".","\f"));
+                Check(link.Coordinates.All(c=>c==' '||Char.IsDigit(c))&&link.Confirmed(answer(expected)).AbsoluteUri==expected,
+                    "split row "+(i+1)+" verifies full URL using only numeric coordinates");
+                Check(link.Confirmed(answer(expected.Replace("example","changed")))==null&&
+                    link.Confirmed(answer("https://other.org/"))==null&&link.Confirmed(new byte[0])==null,
+                    "split link rejects changed, adjacent and unavailable replies");
+                if(i>0)Check(link.Confirmed(answer(expected.Substring(0,(expected.Length-13)/2)))==null,
+                    "hard break cannot extend into clicked continuation");
             }
         }finally{t.Files.Busy=false;}
     }
