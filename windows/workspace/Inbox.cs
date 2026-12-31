@@ -28,6 +28,7 @@ namespace Workstation {
     }
     void UpdateTitle(){
         string prefix=Unread==0?"":"● "+Unread+"    ";
+        if(active!=null&&active.Picks.Count>0)prefix+="已選取 "+active.Picks.Count+" 項    ";
         var s=active==null?null:active.Target;
         w.Title=prefix+(s==null?"PuTTY Workstation   —   "+number:
             (active.Retrying?"[重連中]  ":"")+(active.RemotePriority?"[遠端按鍵]  ":"")+

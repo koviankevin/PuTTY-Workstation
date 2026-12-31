@@ -47,6 +47,7 @@ namespace Workstation {
             "Shift + ←    "+(site.LegacyArrows?"傳統模式會失去 Shift，建議選 xterm":"保留 Shift，可在診斷檢查按鍵編碼"),
             "Shift + 拖曳／右鍵    暫時交給 PuTTY 選字或貼上","Ctrl + 左鍵    開網址、預覽檔案或資料夾，拖出下載",
             "Ctrl + Shift + 左鍵    檔案、行號、IP 與埠、PID",
+            "tmux    按住 Ctrl 逐一點選，拖出下載，Esc 清除",
             "Ctrl + V    圖片上傳（依站台設定）","SFTP    空白鍵預覽、F2 編輯、Shift + 拖曳到另一視窗的 SFTP",
             "Esc    關閉工具視窗"};
         foreach(var hint in hints)body.Children.Add(Info(hint));

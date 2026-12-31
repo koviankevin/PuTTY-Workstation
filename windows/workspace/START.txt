@@ -1,4 +1,4 @@
-PuTTY Workstation 1.14.12 · Windows x64
+PuTTY Workstation 1.14.13 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -45,6 +45,9 @@ Ctrl + Shift + F    搜尋終端文字。
 Ctrl + Shift + J    工具 → 通知中心。可雙擊通知回到連線，或開啟勿擾。
 Ctrl + 左鍵          點網址確認後開啟，點檔名或目錄預覽。localhost 可透過 SSH 轉送。
                     tmux 左右分割也可點擊可見的跨行網址。無法核對時，放大窗格後再點。
+tmux 多選           按住 Ctrl 逐一點檔案或資料夾，選一項放開 Ctrl 預覽，選多項則保留反白。
+                    可跨同一分頁的窗格，最多 32 項。重點已選項目可取消該項，Esc 清空。
+                    從反白項目拖出整批下載。同批同名自動編號，原有本機檔案由檔案總管處理。
 Ctrl + Shift + 左鍵  保留原本的預覽、手動確認路徑、PID 和 IP:Port 操作。
                     tmux 內的路徑自動折行時，讓完整路徑留在畫面上，點任一段即可。
                     支援 main.py:42 和 app.js#L8，行號定位最多掃描 8 MiB。

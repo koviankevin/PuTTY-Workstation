@@ -131,6 +131,25 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
             memmove(bytes+1, bytes+2, n);
         }
         file_result(b, WS_OK, make_ptrlen(bytes, n+1), NULL);
+    } else if (op == WS_PICK && !disabled && size >= 2 && size <= 8 &&
+               *(const char *)body.ptr == '#') {
+        /* Each Ctrl click owns a snapshot until the host consumes it.
+         * Never substitute a newer click while a pane lookup is running. */
+        const unsigned char *s = body.ptr;
+        unsigned id = 0;
+        for (size_t i = 1; i < size; i++) {
+            if (s[i] < '0' || s[i] > '9') { id = 0; break; }
+            id = id*10 + s[i]-'0';
+        }
+        unsigned slot = id % lenof(wgs->ws_queue);
+        strbuf *row = wgs->ws_queue[slot].data;
+        if (id && row && wgs->ws_queue[slot].id == id) {
+            wgs->ws_queue[slot].data = NULL;
+            file_result(b, WS_OK, ptrlen_from_strbuf(row), NULL);
+            strbuf_free(row);
+        } else {
+            file_result(b, WS_FAILED, make_ptrlen(NULL, 0), NULL);
+        }
     } else if (op == WS_PICK && !disabled && wgs->ws_pick &&
                size == 1 && *(const unsigned char *)body.ptr == wgs->ws_pick_kind) {
         strbuf *row = wgs->ws_pick;

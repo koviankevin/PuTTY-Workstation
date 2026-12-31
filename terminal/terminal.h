@@ -195,6 +195,10 @@ struct terminal_tag {
     char osc_string[OSC_STR_MAX + 1];
     char workstation_cwd[OSC_STR_MAX + 1];
     bool ws_enabled, ws_running, ws_local_mouse, ws_highlight;
+    /* Host-confirmed file names, in screen cells. Independent of selection
+     * and clipboard state, including applications using mouse reporting. */
+    int ws_nmarks;
+    struct ws_file_span { int row, left, right; } ws_file_marks[256];
     char ws_keywords[400];
     unsigned ws_head, ws_count;
 #define WS_RECORD_LIMIT 8

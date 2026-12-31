@@ -1031,6 +1031,9 @@ static void wgs_cleanup(WinGuiSeat *wgs)
 #ifdef PUTTY_WORKSTATION
     if (wgs->ws_file_press)
         strbuf_free(wgs->ws_file_press);
+    for (size_t i = 0; i < lenof(wgs->ws_queue); i++)
+        if (wgs->ws_queue[i].data)
+            strbuf_free(wgs->ws_queue[i].data);
     if (wgs->ws_previous)
         strbuf_free(wgs->ws_previous);
 #endif
@@ -2444,8 +2447,57 @@ enum {
     PICK_FILE = 7, PICK_URL = 8, PICK_PANE_URL = 12, PICK_PANE_FILE = 13,
     DRAG_FILE = 14, DRAG_PANE_FILE = 15,
     PICK_AUTO = 16, PICK_PANE_AUTO = 17,
-    DRAG_AUTO = 18, DRAG_PANE_AUTO = 19
+    DRAG_AUTO = 18, DRAG_PANE_AUTO = 19,
+    MULTI_PICK = 20, MULTI_RELEASE = 21, MULTI_CLEAR = 22, MULTI_DRAG = 23,
+    PRESS_SELECTED = 24
 };
+
+static void multi_event(WinGuiSeat *wgs, unsigned kind)
+{
+    PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                (wgs->ws_seq << 8) | kind, (LPARAM)wgs->term_hwnd);
+}
+
+static void clear_multi(WinGuiSeat *wgs, bool notify)
+{
+    if (!wgs || !wgs->ws_multi)
+        return;
+    wgs->ws_multi = wgs->ws_paint_marks = false;
+    for (size_t i = 0; i < lenof(wgs->ws_queue); i++) {
+        if (wgs->ws_queue[i].data)
+            strbuf_free(wgs->ws_queue[i].data);
+        wgs->ws_queue[i].data = NULL;
+    }
+    if (notify)
+        multi_event(wgs, MULTI_CLEAR);
+    wgs->term->ws_nmarks = 0;
+    term_update(wgs->term);
+}
+
+static void queue_multi(WinGuiSeat *wgs, unsigned kind, strbuf *data)
+{
+    wgs->ws_seq = wgs->ws_seq % 0x7fffff + 1;
+    unsigned slot = wgs->ws_seq % lenof(wgs->ws_queue);
+    if (data->len > WS_FRAME_BYTES || wgs->ws_queue[slot].data) {
+        strbuf_free(data);
+        clear_multi(wgs, true);
+        return;
+    }
+    wgs->ws_multi = true;
+    wgs->ws_queue[slot].data = data;
+    wgs->ws_queue[slot].id = wgs->ws_seq;
+    multi_event(wgs, kind);
+}
+
+static bool marked_cell(Terminal *t, int x, int y)
+{
+    for (int i = 0; i < t->ws_nmarks; i++) {
+        struct ws_file_span *m = &t->ws_file_marks[i];
+        if (y == m->row && x >= m->left && x < m->right)
+            return true;
+    }
+    return false;
+}
 
 static void begin_work_pick(WinGuiSeat *wgs, unsigned kind, LPARAM pos)
 {
@@ -2469,7 +2521,7 @@ static void cancel_file_press(WinGuiSeat *wgs)
         ReleaseCapture();
 }
 
-static void finish_work_pick(WinGuiSeat *wgs, bool drag)
+static void finish_work_pick(WinGuiSeat *wgs, bool drag, bool control)
 {
     strbuf *data = wgs->ws_file_press;
     unsigned kind = wgs->ws_press_kind;
@@ -2479,6 +2531,24 @@ static void finish_work_pick(WinGuiSeat *wgs, bool drag)
         ReleaseCapture();
     if (!data)
         return;
+    if (kind == PRESS_SELECTED && !drag) {
+        strbuf_free(data);
+        clear_multi(wgs, true);
+        return;
+    }
+    if (kind == PICK_PANE_AUTO || kind == PRESS_SELECTED) {
+        if (drag && wgs->ws_multi) {
+            queue_multi(wgs, MULTI_DRAG, data);
+            return;
+        }
+        if (!drag && (control || wgs->ws_multi)) {
+            queue_multi(wgs, MULTI_PICK, data);
+            if (!control && wgs->ws_multi)
+                multi_event(wgs, MULTI_RELEASE);
+            return;
+        }
+    }
+    clear_multi(wgs, true);
     if (drag) {
         switch (kind) {
           case PICK_FILE: kind = DRAG_FILE; break;
@@ -2505,6 +2575,41 @@ static size_t pick_length(strbuf *buf)
 {
     size_t n = buf->len / sizeof(wchar_t);
     return n && !((const wchar_t *)buf->u)[n-1] ? n-1 : n;
+}
+
+/* Convert confirmed UTF-16 offsets back to physical cells using the
+ * terminal's own copy code (including wide and combining characters). */
+static int mark_boundary(WinGuiSeat *wgs, int left, int row, unsigned units)
+{
+    Terminal *t = wgs->term;
+    int lo = left, hi = t->cols;
+    while (lo < hi) {
+        int mid = lo + (hi-lo)/2;
+        strbuf_clear(wgs->ws_history);
+        term_copy_cells(t, left, mid+1, row, row, WS_HISTORY_CLIP);
+        if (pick_length(wgs->ws_history) <= units)
+            lo = mid+1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+static void add_file_mark(WinGuiSeat *wgs, unsigned start, unsigned end)
+{
+    Terminal *t = wgs->term;
+    int left = wgs->ws_mark_left, row = wgs->ws_mark_row;
+    if (!wgs->ws_paint_marks || wgs->ws_history || t->disptop ||
+        row >= t->rows || left >= t->cols || end <= start ||
+        t->ws_nmarks >= (int)lenof(t->ws_file_marks))
+        return;
+    wgs->ws_history = strbuf_new_nm();
+    struct ws_file_span *m = &t->ws_file_marks[t->ws_nmarks++];
+    m->row = row;
+    m->left = mark_boundary(wgs, left, row, start);
+    m->right = mark_boundary(wgs, left, row, end);
+    strbuf_free(wgs->ws_history);
+    wgs->ws_history = NULL;
 }
 
 static bool work_url_at(WinGuiSeat *wgs, size_t hit)
@@ -2662,7 +2767,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         if (workstation_tab && wParam == 0x5454) {
             KillTimer(hwnd, 0x5454);
             POINT pt;
-            if (!wgs->ws_remote_keys && !wgs->ws_file_press &&
+            if (!wgs->ws_remote_keys && !wgs->ws_file_press && !wgs->ws_multi &&
                 GetFocus() == hwnd && (GetKeyState(VK_CONTROL) & 0x8000) &&
                 !is_alt_pressed() && !wgs->ws_history && !wgs->ws_pick &&
                 GetCursorPos(&pt) && WindowFromPoint(pt) == hwnd &&
@@ -2718,8 +2823,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         switch (wParam) {
           case 1:
             wgs->ws_remote_keys = lParam != 0;
-            if (wgs->ws_remote_keys)
+            if (wgs->ws_remote_keys) {
                 cancel_file_press(wgs);
+                clear_multi(wgs, true);
+            }
             wgs->ws_next_key = false;
             wgs->ws_zoom_delta = 0;
             break;
@@ -2740,6 +2847,25 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 backend_special(wgs->backend, SS_PING, 0);
             else if (wgs->ws_retries && wgs->session_closed && !wgs->backend)
                 SetTimer(hwnd, 0x5451, 1500, NULL);
+            break;
+          case 5: /* The last pending click was consumed. */
+            if (wgs->ws_seq == (unsigned)lParam)
+                clear_multi(wgs, false);
+            break;
+          case 6: /* Begin a set of confirmed token spans. */
+            wgs->ws_paint_marks = wgs->ws_multi && wgs->ws_seq == (unsigned)lParam;
+            if (wgs->ws_paint_marks) wgs->term->ws_nmarks = 0;
+            break;
+          case 7:
+            wgs->ws_mark_row = HIWORD(lParam);
+            wgs->ws_mark_left = LOWORD(lParam);
+            break;
+          case 8:
+            add_file_mark(wgs, LOWORD(lParam), HIWORD(lParam));
+            break;
+          case 9:
+            if (wgs->ws_paint_marks) term_update(wgs->term);
+            wgs->ws_paint_marks = false;
             break;
           default: return 0;
         }
@@ -3176,6 +3302,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_MBUTTONUP:
       case WM_RBUTTONUP:
 #ifdef PUTTY_WORKSTATION
+        if (message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN)
+            clear_multi(wgs, true);
         if (wgs->ws_file_press && message == WM_RBUTTONDOWN) {
             cancel_file_press(wgs);
             return 0;
@@ -3212,7 +3340,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                                 0, (LPARAM)hwnd);
                     cancel_file_press(wgs);
                     wgs->ws_picking = false;
-                    if ((wParam & MK_CONTROL) &&
+                    bool marked = wgs->ws_multi && !(wParam & (MK_CONTROL|MK_SHIFT)) &&
+                        marked_cell(wgs->term, TO_CHR_X(X_POS(lParam)), TO_CHR_Y(Y_POS(lParam)));
+                    if ((!marked && !(wParam & MK_CONTROL)) || (wParam & MK_SHIFT) || is_alt_pressed())
+                        clear_multi(wgs, true);
+                    if ((marked || (wParam & MK_CONTROL)) &&
                         (!wgs->ws_remote_keys || (wParam & MK_SHIFT)) &&
                         !is_alt_pressed() && !wgs->ws_history) {
                         Terminal *term = wgs->term;
@@ -3220,10 +3352,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                         if (x < 0 || x >= term->cols || y < 0 || y >= term->rows)
                             return 0;
                         wgs->ws_history = strbuf_new_nm();
-                        bool file = (wParam & MK_SHIFT) != 0;
+                        bool file = marked || (wParam & MK_SHIFT) != 0;
                         if (pane_pick(wgs, x, y, file)) {
-                            begin_work_pick(wgs, file ? PICK_PANE_FILE :
+                            begin_work_pick(wgs, marked ? PRESS_SELECTED : file ? PICK_PANE_FILE :
                                             PICK_PANE_URL, lParam);
+                            return 0;
+                        }
+                        if (marked) {
+                            strbuf_free(wgs->ws_history);
+                            wgs->ws_history = NULL;
+                            clear_multi(wgs, true);
                             return 0;
                         }
                         strbuf_clear(wgs->ws_history);
@@ -3272,7 +3410,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
               case WM_LBUTTONUP:
 #ifdef PUTTY_WORKSTATION
                 if (wgs->ws_picking) {
-                    finish_work_pick(wgs, false);
+                    finish_work_pick(wgs, false, (wParam & MK_CONTROL) != 0);
                     return 0;
                 }
 #endif
@@ -3369,7 +3507,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         return 0;
       case WM_MOUSEMOVE:
 #ifdef PUTTY_WORKSTATION
-        if (workstation_tab && !wgs->ws_remote_keys && !wgs->ws_file_press &&
+        if (workstation_tab && !wgs->ws_remote_keys && !wgs->ws_file_press && !wgs->ws_multi &&
             wParam == MK_CONTROL &&
             GetEnvironmentVariableA("PW_HOVER", NULL, 0))
             SetTimer(hwnd, 0x5454, 460, NULL);
@@ -3381,7 +3519,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                  GetSystemMetrics(SM_CXDRAG) ||
                  abs(Y_POS(lParam) - (int)wgs->ws_file_origin.y) >=
                  GetSystemMetrics(SM_CYDRAG)))
-                finish_work_pick(wgs, true);
+                finish_work_pick(wgs, true, false);
             return 0;
         }
 #endif
@@ -3621,6 +3759,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_KILLFOCUS:
 #ifdef PUTTY_WORKSTATION
         cancel_file_press(wgs);
+        clear_multi(wgs, true);
 #endif
         show_mouseptr(wgs, true);
         term_set_focus(wgs->term, false);
@@ -3749,6 +3888,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         sys_cursor_update(wgs);
         break;
       case WM_SIZE:
+#ifdef PUTTY_WORKSTATION
+        clear_multi(wgs, true);
+#endif
         resize_action = conf_get_int(wgs->conf, CONF_resize_action);
         term_notify_minimised(wgs->term, wParam == SIZE_MINIMIZED);
         {
@@ -3974,10 +4116,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_KEYUP:
       case WM_SYSKEYUP:
 #ifdef PUTTY_WORKSTATION
-        if (wgs->ws_file_press && message == WM_KEYDOWN && wParam == VK_ESCAPE) {
+        if (wgs->ws_multi && message == WM_KEYUP && wParam == VK_CONTROL &&
+            !wgs->ws_file_press)
+            multi_event(wgs, MULTI_RELEASE);
+        if ((wgs->ws_multi || wgs->ws_file_press) &&
+            message == WM_KEYDOWN && wParam == VK_ESCAPE) {
             cancel_file_press(wgs);
+            clear_multi(wgs, true);
             return 0;
         }
+        if (message == WM_KEYDOWN && wParam != VK_CONTROL)
+            clear_multi(wgs, true);
 #endif
         /*
          * Add the scan code and keypress timing to the random
@@ -4197,6 +4346,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             }
 
 #ifdef PUTTY_WORKSTATION
+            clear_multi(wgs, true);
             if (workstation_tab && message == WM_MOUSEWHEEL && control_pressed &&
                 !shift_pressed && !wgs->ws_remote_keys && !is_alt_pressed() &&
                 (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD)) {

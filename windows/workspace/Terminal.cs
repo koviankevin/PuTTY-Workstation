@@ -142,6 +142,7 @@ namespace Workstation {
     internal int DirectoryRevision;
     internal System.Threading.Tasks.TaskCompletionSource<bool> HoverRead;
     internal int HoverRevision;
+    internal readonly Workspace.PaneSelection Picks=new Workspace.PaneSelection();
     public readonly FileState Files=new FileState();
     public readonly System.Collections.Generic.List<Tunnel> Tunnels=new System.Collections.Generic.List<Tunnel>();
     public readonly System.Collections.Generic.List<string> Log=new System.Collections.Generic.List<string>();

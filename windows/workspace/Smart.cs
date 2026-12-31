@@ -27,7 +27,7 @@ namespace Workstation {
     abstract class PaneSnapshot {
         protected readonly string[] rows;
         protected readonly int row,column;
-        readonly int[] fields;
+        protected readonly int[] fields;
         protected PaneSnapshot(byte[] data){
             if(data.Length<=28||data.Length%2!=0)throw new InvalidDataException();
             fields=Enumerable.Range(0,7).Select(i=>FilePick.Number(data,i*4)).ToArray();
@@ -42,6 +42,7 @@ namespace Workstation {
         protected int LastRow {get{return fields[4]+rows.Length-1;}}
     }
     sealed class PaneFile : PaneSnapshot {
+        internal readonly List<int[]> Marks=new List<int[]>();
         internal PaneFile(byte[] data):base(data){}
         internal string Coordinates {get{return Request(LastRow);}}
         internal string Fragment {get{return FilePick.Reference(rows[row],column);}}
@@ -69,6 +70,16 @@ namespace Workstation {
                     break;
                 }
                 end-=rows[i].Length;
+            }
+            // Split the logical name back into the original physical rows.
+            // Offsets are UTF-16 units, converted to cells by the terminal.
+            Marks.Clear();
+            int start,size;
+            FilePick.Token(line,prefix+column,out start,out size);
+            for(int i=first,pos=0;i<rows.Length&&pos<start+size;i++){
+                int from=Math.Max(0,start-pos),to=Math.Min(rows[i].Length,start+size-pos);
+                if(from<to)Marks.Add(new[]{fields[4]+i,fields[2],from,to});
+                pos+=rows[i].Length;
             }
             return new FilePick{Name=FilePick.Reference(line,prefix+column),
                 PaneDirectory=PaneLocation.DirectoryName(m.Groups[4].Value)};
@@ -278,12 +289,15 @@ namespace Workstation {
         menu.Closed+=delegate{if(popup==menu)popup=null;};menu.IsOpen=true;
     }
     static RemoteEntry TerminalFile(Session t,byte[] bytes,bool inPane){
-        const string unresolved="無法核對來源，請讓完整路徑留在即時畫面，或從 SFTP 拖出檔案。";
         FilePick hit;
         if(inPane){
             var pane=new PaneFile(bytes);
             hit=pane.Confirmed(Sftp.Operation(t.Engine,Sftp.PaneFile,pane.Coordinates));
         }else hit=FilePick.Decode(bytes);
+        return ResolveHit(t,hit,inPane);
+    }
+    static RemoteEntry ResolveHit(Session t,FilePick hit,bool inPane){
+        const string unresolved="無法核對來源，請讓完整路徑留在即時畫面，或從 SFTP 拖出檔案。";
         if(hit==null||hit.Scrolled||String.IsNullOrWhiteSpace(hit.Name)||hit.Name.Contains("://"))
             throw new IOException(unresolved);
         string name=FilePick.Line(hit.Name)>0?FilePick.Suggest(hit.Name):hit.Name;
@@ -329,7 +343,7 @@ namespace Workstation {
         try{tip.IsOpen=true;return drag.Start();}
         finally{tip.IsOpen=false;drag.ShiftReleased=null;}
     }
-    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane,bool automatic){
+    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane,bool automatic,PaneItem[] batch=null){
         int button=System.Windows.Forms.SystemInformation.MouseButtonsSwapped?2:1;
         if(GetAsyncKeyState(button)>=0||GetAsyncKeyState(27)<0)return;
         var state=t.Files;int revision=t.DirectoryRevision;
@@ -338,8 +352,9 @@ namespace Workstation {
         Func<bool> current=()=>!locked&&!closing&&t==active&&!state.Cancel&&!t.Retrying&&
             epoch==t.Epoch&&revision==t.DirectoryRevision;
         try{
-            var source=Task.Run(()=>TerminalFile(t,bytes,inPane));
-            using(var drag=new RemoteDrag(t,source,current)){
+            var source=batch==null?Task.Run(()=>TerminalFile(t,bytes,inPane)):null;
+            using(var drag=batch==null?new RemoteDrag(t,source,current):
+                BatchDrag(t,batch,bytes,current)){
                 bool copied=false;Exception failure=null;
                 // OLE may return immediately on Escape. Keep the tab's
                 // bridge reserved until any outstanding metadata call ends.
@@ -352,7 +367,7 @@ namespace Workstation {
                 catch{
                     // Unresolved plain text is a normal miss in automatic mode.
                     // Errors after resolving a real item still reach the user.
-                    if(automatic&&source.IsFaulted){state.Note="未確認下載來源。";return;}
+                    if(automatic&&source!=null&&source.IsFaulted){state.Note="未確認下載來源。";return;}
                     if(!drag.UserCancelled&&current())throw;
                 }
                 if(interrupted&&current())throw new IOException(failure.Message,failure);
@@ -362,7 +377,8 @@ namespace Workstation {
                     return;
                 }
                 if(drag.Failed)throw new IOException("下載中斷，請核對本機檔案。");
-                state.Note=copied?"已交給檔案總管下載   ·   "+entries[0].Name+drag.Summary:"已取消拖曳。";
+                string label=batch==null?entries[0].Name:batch.Length+" 個項目";
+                state.Note=copied?"已交給檔案總管下載   ·   "+label+drag.Summary:"已取消拖曳。";
                 if(copied)LogTransfer(t,state.Note);
             }
         }catch(Exception ex){
@@ -383,6 +399,7 @@ namespace Workstation {
             if(active!=t)return;
             if(kind!=11){
                 t.HoverRevision++;
+                if(t.Picks.Tail!=null)await t.Picks.Tail;
                 if(t.HoverRead!=null)await t.HoverRead.Task;
                 if(!Live(t,epoch)||t!=active||!w.IsEnabled||locked)return;
             }

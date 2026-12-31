@@ -17,10 +17,16 @@ namespace Workstation {
     internal bool Scrolled;
     internal string Name,Hint,PaneDirectory;
     internal static string Token(string line,int index){
+        int start,length;
+        return Token(line,index,out start,out length);
+    }
+    internal static string Token(string line,int index,out int start,out int length){
+        start=length=0;
         foreach(Match m in Regex.Matches(line,@"'([^']+)'|""([^""]+)""|[^\s│┃║]+")){
             if(index<m.Index||index>=m.Index+m.Length)continue;
             string name=m.Groups[1].Success?m.Groups[1].Value:m.Groups[2].Success?m.Groups[2].Value:m.Value;
             if(name.Length>4096||Regex.IsMatch(name,@"[\p{Cc}\p{Cf}\\]")||name=="."||name=="..")break;
+            start=m.Index;length=m.Length;
             return name;
         }
         return "";

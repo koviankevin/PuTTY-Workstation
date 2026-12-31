@@ -24,6 +24,7 @@ $options+="/reference:$metadata"
 foreach($ref in 'System.Runtime','System.Runtime.WindowsRuntime','System.Runtime.InteropServices.WindowsRuntime'){
     $options+="/reference:$framework\$ref.dll"
 }
+$options+=(Join-Path $PSScriptRoot 'MultiPick.cs')
 if($TestBuild){
     $options+='/define:TEST_BUILD'
     $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')

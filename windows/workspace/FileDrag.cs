@@ -39,7 +39,10 @@ namespace Workstation {
     long[] offsets;
     decimal total,received;
     int count,completed;
-    internal string Summary {get{return "   ·   "+count+" 個檔案"+(Skipped==0?"":"，略過 "+Skipped+" 個連結或特殊項目");}}
+    bool started;
+    internal int Renamed,Roots;
+    internal string Summary {get{return "   ·   "+count+" 個檔案"+(Renamed==0?"":"，同名改名 "+Renamed+" 項")+
+        (Skipped==0?"":"，略過 "+Skipped+" 個連結或特殊項目");}}
     internal FolderDragProgress(FileState files,Func<bool> stop){
         state=files;cancelled=stop;
     }
@@ -48,9 +51,10 @@ namespace Workstation {
     }
     internal void Scanning(int items,string path){
         Check();
-        detail=path;caption="讀取資料夾   ·   "+items+" 個項目";
+        detail=path;caption=items==0?"核對下載來源":"掃描下載內容   ·   "+items+" 個項目";
         state.Progress=caption+"   "+detail;
-        if(items==1){
+        if(!started){
+            started=true;
             var thread=new System.Threading.Thread(Show){IsBackground=true};
             thread.SetApartmentState(System.Threading.ApartmentState.STA);thread.Start();
         }
@@ -81,7 +85,7 @@ namespace Workstation {
         try{
             using(var window=new Panel())
             using(var timer=new Forms.Timer{Interval=100}){
-                window.Text="下載資料夾";
+                window.Text=Roots>1?"下載 "+Roots+" 個項目":"下載資料夾";
                 window.FormBorderStyle=Forms.FormBorderStyle.FixedToolWindow;
                 window.ShowInTaskbar=false;window.TopMost=true;
                 window.BackColor=Drawing.Color.FromArgb(22,35,52);
@@ -183,6 +187,27 @@ namespace Workstation {
             meter.Ready(tree);
             return tree;
         });
+    }
+    internal RemoteDrag(Session owner,int count,Func<FolderDragProgress,RemoteEntry[]> resolve,Func<bool> current){
+        engine=owner.Engine;transfer=owner.Files;valid=current;
+        var meter=new FolderDragProgress(transfer,()=>Cancelled){Roots=count};
+        progress=meter;
+        Manifest=PrepareBatch(owner,count,resolve,meter);
+    }
+    // Propagate OperationCanceledException as a cancelled manifest, including
+    // a stop requested on the progress window's independent UI thread.
+    static async Task<RemoteEntry[]> PrepareBatch(Session owner,int count,
+        Func<FolderDragProgress,RemoteEntry[]> resolve,FolderDragProgress meter){
+        return await Task.Run(delegate{
+            meter.Scanning(0,"");
+            var roots=resolve(meter);
+            meter.Check();
+            if(roots.Length!=count||roots.Any(e=>e.Special||String.IsNullOrEmpty(e.Remote)||e.Relative!=null))
+                throw new IOException("無法確認整批下載來源。");
+            var tree=Workspace.RemoteTree(owner,roots,meter);
+            meter.Ready(tree);
+            return tree;
+        }).ConfigureAwait(false);
     }
     bool Cancelled {get{return disposed||UserCancelled||valid!=null&&!valid();}}
     internal void Cancel(){stopped=true;}

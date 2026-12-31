@@ -6273,6 +6273,16 @@ static void do_paint(Terminal *term)
                                 posPle_left(scrpos, term->selend));
             } else
                 selected = false;
+            if (!term->disptop && !in_preedit && term->ws_nmarks) {
+                for (int k = 0; k < term->ws_nmarks; k++) {
+                    struct ws_file_span *mark = &term->ws_file_marks[k];
+                    if (mark->row == i && scrpos.x >= mark->left &&
+                        scrpos.x < mark->right) {
+                        selected = true;
+                        break;
+                    }
+                }
+            }
             tattr = (tattr ^ rv
                      ^ (selected ? ATTR_REVERSE : 0));
 

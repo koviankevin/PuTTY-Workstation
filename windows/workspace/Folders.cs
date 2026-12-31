@@ -56,6 +56,20 @@ namespace Workstation {
         }
         return all.ToArray();
     }
+    // Only change Windows descriptor names. SFTP always reads the exact
+    // original path, including children of renamed folders.
+    static string DragName(HashSet<string> seen,string relative,string name,bool folder){
+        string display=Path.Combine(relative,name);
+        if(seen.Add(display))return display;
+        int dot=folder?-1:name.LastIndexOf('.');
+        string stem=dot>0?name.Substring(0,dot):name,ext=dot>0?name.Substring(dot):"";
+        for(int n=2;;n++){
+            string leaf=stem+" ("+n+")"+ext;
+            if(!RemoteDrag.ValidName(leaf))throw new IOException("同名項目改名後太長，請分批下載。");
+            display=Path.Combine(relative,leaf);
+            if(seen.Add(display))return display;
+        }
+    }
     static void RemoteBranch(Session t,List<RemoteEntry> all,HashSet<string> seen,string dir,string relative,RemoteEntry item,int depth,FolderDragProgress progress){
         if(progress!=null){
             progress.Check();
@@ -66,11 +80,16 @@ namespace Workstation {
             throw new IOException("含連結、特殊檔或不適用的 Windows 檔名。");
         string path=Sftp.Join(dir,item.Name);
         string display=Path.Combine(relative,item.Name);
+        if(progress!=null){
+            string unique=DragName(seen,relative,item.Name,item.Folder);
+            if(display!=unique)progress.Renamed++;
+            display=unique;
+        }else if(!seen.Add(display))throw new IOException("資料夾內有同名項目。");
         if(progress!=null&&display.Length>=260)throw new IOException("拖出路徑過長，請改由 SFTP 使用「下載」。");
-        if(display.Length>=32767||!seen.Add(display))throw new IOException("資料夾內有同名或路徑過長的項目。");
-        all.Add(new RemoteEntry{Name=item.Name,Remote=path,Relative=display,Folder=item.Folder,Size=item.Folder?0:item.Size});
+        if(display.Length>=32767)throw new IOException("資料夾內有路徑過長的項目。");
+        all.Add(new RemoteEntry{Name=Path.GetFileName(display),Remote=path,Relative=display,Folder=item.Folder,Size=item.Folder?0:item.Size});
+        if(progress!=null)progress.Scanning(all.Count,display);
         if(item.Folder){
-            if(progress!=null)progress.Scanning(all.Count,display);
             foreach(var child in Sftp.Run(t.Engine,Sftp.List,path,null,null,-1,true))
                 RemoteBranch(t,all,seen,path,display,child,depth+1,progress);
         }

@@ -407,7 +407,8 @@ namespace Workstation {
                 Check(start.Coordinates==pane.Coordinates&&start.Confirmed(Encoding.ASCII.GetBytes(report)).Name==expected,
                     "drag across split preserves pressed pane and wrapped row "+(i+1));
                 PostMessage(t.Handle,513,(IntPtr)9,point);
-                PostMessage(t.Handle,514,(IntPtr)8,point);
+                // Control released before the mouse: still a single click.
+                PostMessage(t.Handle,514,IntPtr.Zero,point);
                 Pump(150);
                 var autoClick=new PaneFile(Sftp.Operation(t.Engine,15,".","\u0011"));
                 Check(autoClick.Coordinates==pane.Coordinates&&autoClick.Confirmed(Encoding.ASCII.GetBytes(report)).Name==expected,
@@ -420,6 +421,14 @@ namespace Workstation {
                 Check(autoDrag.Coordinates==pane.Coordinates&&autoDrag.Confirmed(Encoding.ASCII.GetBytes(report)).PaneDirectory==directory,
                     "Ctrl-only drag keeps original pane row "+(i+1));
             }
+            var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Check(DragName(used,"","log.txt",false)=="log.txt"&&
+                DragName(used,"","LOG.TXT",false)=="LOG (2).TXT"&&
+                DragName(used,"","log.txt",false)=="log (3).txt","drag name conflicts preserve extension");
+            Check(DragName(used,"","log.txt",true)=="log.txt (2)"&&
+                DragName(used,"",".hidden",false)==".hidden"&&
+                DragName(used,"",".hidden",false)==".hidden (2)","folder and dotfile collision names");
+            Check(DragName(used,"sub","log.txt",false)=="sub\\log.txt","names scoped per output folder");
             var origin=(IntPtr)((136<<16)|38);
             PostMessage(t.Handle,513,(IntPtr)13,origin);
             PostMessage(t.Handle,512,(IntPtr)13,(IntPtr)((136<<16)|39));
@@ -573,6 +582,19 @@ namespace Workstation {
         try{
             ShellCopy(t,new[]{dragRoot},true);
             Check(t.Files.Directory=="/unrelated","folder drag never navigates SFTP");
+            var loose=new RemoteEntry{Name="third.bin",Remote="./demo/nested/third.bin",Size=123};
+            using(var drag=new RemoteDrag(t,2,m=>new[]{dragRoot,loose},()=>true)){
+                var entries=drag.Manifest.Result;
+                Check(entries.Length==6&&entries.Last().Remote==loose.Remote&&entries.Last().Relative==loose.Name,
+                    "batch descriptors include a loose file and a recursive folder");
+                Check(!drag.Requested&&drag.QueryContinueDrag(true,1)==0x40101&&drag.UserCancelled,
+                    "Esc cancels the whole batch before any stream");
+            }
+            using(var drag=new RemoteDrag(t,2,m=>{m.Stopped=true;m.Check();return null;},()=>true)){
+                try{drag.Manifest.Wait();}catch(AggregateException){}
+                Check(drag.UserCancelled&&drag.Manifest.IsCanceled&&!drag.Requested,
+                    "batch stop during validation is cancellation, not failure");
+            }
             using(var drag=new RemoteDrag(t,System.Threading.Tasks.Task.FromResult(dragRoot),()=>true)){
                 var entries=drag.Manifest.Result;
                 Check(entries.Any(f=>f.Relative==@"demo\nested\檔案.txt")&&!drag.Requested,

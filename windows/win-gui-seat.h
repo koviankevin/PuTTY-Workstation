@@ -66,6 +66,10 @@ struct WinGuiSeat {
     POINT ws_file_origin;
     unsigned ws_press_kind;
     bool ws_picking, ws_next_key, ws_remote_keys;
+    bool ws_multi, ws_paint_marks;
+    unsigned ws_seq;
+    int ws_mark_row, ws_mark_left;
+    struct { unsigned id; strbuf *data; } ws_queue[64];
     int ws_zoom, ws_line_pad, ws_zoom_delta;
     unsigned ws_pick_kind;
     bool ws_started;

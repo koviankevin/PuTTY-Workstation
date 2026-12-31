@@ -168,7 +168,12 @@ namespace Workstation {
         }catch(Exception e){Warn(e.Message);}
     }
     void TabEvent(Session t,int kind){
+        if(kind>0&&(kind&255)>=20&&(kind&255)<=23){
+            PaneGesture(t,kind&255,kind>>8);
+            return;
+        }
         if(kind==1||kind==2){
+            ClearPicks(t);
             if(kind==2){
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
             }
