@@ -50,6 +50,10 @@ static size_t files_input(struct handle *h, const void *data, size_t len, int er
     FileBridge *b = handle_get_privdata(h);
     if (err || !len || b->broken || b->busy) {
         b->broken = true;
+        /* An embedded tab has no independent UI after its WPF owner
+         * exits. Do not leave its SSH transport or retry timer alive. */
+        if ((err || !len) && GetEnvironmentVariableA("PW_EMBEDDED", NULL, 0))
+            PostQuitMessage(0);
         return 0;
     }
     strbuf *r = b->request;

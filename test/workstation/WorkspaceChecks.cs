@@ -976,6 +976,23 @@ namespace Workstation {
             state.Context="";Check(UnpackContext(state).Single()==null,"legacy workspace without location");
             Check(Deserialize<Archive>(PortableSettings()).Windows.Single().Context==""&&Saved().Single().Context!="",
                 "portable settings omit Windows account context without modifying the saved layout");
+            SnapshotTick();
+            Check(snapshot!=null&&snapshot.Read<List<WindowLayout>>().Single().Selected==1&&
+                !Encoding.UTF8.GetString(File.ReadAllBytes(snapshot.FileName)).Contains("WindowLayout"),"crash snapshot encrypted independently");
+            bool busy=false;
+            try{using(var ignored=new LocalRecord(CrashDir,snapshot.FileName)){}}
+            catch(IOException){busy=true;}
+            Check(busy,"other instance cannot open live recovery state");
+            string crash=snapshot.FileName;FinishRecovery();
+            Check(!File.Exists(crash),"orderly exit discards only crash state");
+            var draftNote=new EditJournal(first,"/demo/草稿.txt",new string('a',64));
+            draftNote.Store(Encoding.UTF8.GetBytes("僅本機"));draftNote.Dispose();
+            using(var file=new LocalRecord(DraftDir,LocalRecord.List(DraftDir).First())){
+                var restoredDraft=ReadDraft(file,first);
+                Check(LocalText(restoredDraft.Content)=="僅本機"&&restoredDraft.Path=="/demo/草稿.txt","draft recovery round trip");
+                bool wrong=false;try{ReadDraft(file,second);}catch(InvalidDataException){wrong=true;}
+                Check(wrong,"other host cannot restore draft");file.Delete();
+            }
             Check(layout.Count==1&&layout[0].Selected==1&&layout[0].First==0&&layout[0].Second==1&&layout[0].Stacked&&Math.Abs(layout[0].Ratio-.4)<.01,"persist split, active tab, order and ratio");
             var safe=File.ReadAllBytes(db.LayoutPath);
             File.WriteAllText(db.LayoutPath,"<!DOCTYPE x [<!ENTITY x 'x'>]><x/>");

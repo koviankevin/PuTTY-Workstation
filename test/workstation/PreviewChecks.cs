@@ -332,6 +332,28 @@ namespace Workstation {
             Check(ChildrenOf<TextBox>(d).Any(x=>x.Text.Contains("FF FE")),"binary fallback over SFTP");
             return true;
         });
+        var one=a.OpenRemote(a.w,t,t.Epoch,path+"core.sv");
+        Until(()=>a.documents.Count==1&&!t.Files.Busy,"modeless source preview");
+        var sourceDoc=a.currentDocument;
+        Check(sourceDoc.Header.Visibility==Visibility.Collapsed&&a.w.IsEnabled,"one preview keeps terminal interactive without tab strip");
+        var two=a.OpenRemote(a.w,t,t.Epoch,path+"follow.log");
+        Until(()=>a.documents.Count==2&&!t.Files.Busy,"second preview reveals tabs");
+        var logDoc=a.currentDocument;
+        Check(!sourceDoc.View.IsVisible&&logDoc.Header.Visibility==Visibility.Visible,"only active preview visible");
+        Click(logDoc.View,"篩選");
+        ChildrenOf<TextBox>(logDoc.View).First(x=>x.IsVisible&&!x.IsReadOnly).Text="absent";
+        Pump(300);
+        Check(ChildrenOf<ListBox>(logDoc.View).Single().Items.Count==0,"filter hides nonmatching lines");
+        Click(logDoc.View,"清除篩選");
+        logDoc.View.UpdateLayout();Pump(200);
+        Check(ChildrenOf<ListBox>(logDoc.View).Single().Items.Count==1&&LogError.IsMatch("fatal: demo")&&
+            !LogError.IsMatch("errorless"),"reset filter and error classification");
+        a.SelectDocument(sourceDoc);Pump(150);
+        Check(sourceDoc.View.IsVisible&&!logDoc.View.IsVisible,"switch back to source document");
+        sourceDoc.View.Close();Pump(160);
+        Check(logDoc.View.IsVisible&&logDoc.Header.Visibility==Visibility.Collapsed,"close active document returns to log");
+        logDoc.View.Close();
+        Until(()=>one.IsCompleted&&two.IsCompleted&&a.documents.Count==0,"all preview resources released");
         var sample=TextSlice.Read(t,path+"build.log",5UL*1024*1024*1024,Slice.Tail,0);
         Check(sample.Text.Count(c=>c=='\n')==500&&sample.Start>4294967296L&&sample.End==sample.Size,"last 500 lines above 4 GiB");
         var part=TextSlice.Read(t,path+"unicode.txt",270000,Slice.First,0);

@@ -48,9 +48,13 @@ namespace Workstation {
         yield return new JumpResult{Type="站台",Title="匯入 SSH 站台",Detail="PuTTY · OpenSSH config",Run=ImportSites};
         if(recentClosed.Count>0)yield return new JumpResult{Type="分頁",Title="重開剛關閉的分頁",Detail=recentClosed[0].Endpoint,Run=Reopen};
         yield return new JumpResult{Type="工具",Title="專案工作區",Detail="工作區與連線組合",Run=()=>Projects(w)};
+        if(HasSnapshot())yield return new JumpResult{Type="工作區",Title="找回異常關閉的工作區",Detail="上次未正常結束",Run=()=>OfferSnapshot()};
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="遠端檔案搜尋",Detail="檔名與內容",Keywords="grep find rg",Run=()=>SearchRemote(current,"",null)};
+        yield return new JumpResult{Type="工具",Title="找回編輯草稿",Detail=current.Target.Endpoint,Run=()=>RecoverDrafts(current)};
+        yield return new JumpResult{Type="工具",Title="跨主機比較",Detail="檔案或目錄",Keywords="diff",Run=()=>CompareHosts(current,current.Files.Directory)};
         yield return new JumpResult{Type="分頁",Title="複製連線到新分頁",Detail=current.Target.Endpoint,Run=()=>DuplicateTab(current)};
         if(!current.Target.NativeConfig)yield return new JumpResult{Type="分頁",Title="重新連線",Detail=current.Target.Endpoint,Run=()=>Reconnect(current)};
         yield return new JumpResult{Type="工具",Title="連線診斷",Detail=current.Target.Endpoint,Keywords="TCP DNS SSH 跳板 驗證",Run=()=>ConnectionInfo(current)};
@@ -76,7 +80,10 @@ namespace Workstation {
         DockPanel.SetDock(bar,Dock.Top);root.Children.Add(bar);
         var scan=PeekAction("搜尋內容",delegate{});scan.IsEnabled=tabsNow.Length>0;
         DockPanel.SetDock(scan,Dock.Right);bar.Children.Add(scan);
+        var files=PeekAction("遠端檔案",delegate{});files.Visibility=Vis(active!=null);
+        DockPanel.SetDock(files,Dock.Right);bar.Children.Add(files);
         var search=new TextBox{FontSize=17,Height=40,MaxLength=140,Margin=new Thickness(0,0,10,0)};
+        files.Click+=delegate{if(active!=null&&scan.IsEnabled){d.Close();SearchRemote(active,search.Text,null);}};
         bar.Children.Add(search);
         var line=Label("","#9FB6CF",12);line.Margin=new Thickness(0,14,0,0);
         DockPanel.SetDock(line,Dock.Bottom);root.Children.Add(line);

@@ -34,7 +34,7 @@ namespace Workstation {
         timer.Tick+=delegate{
             var dialog=a.w.OwnedWindows.Cast<System.Windows.Window>().FirstOrDefault(x=>x.IsVisible);
             if(dialog==null)return;
-            var box=dialog.Content as System.Windows.Controls.TextBox;
+            var box=ChildrenOf<System.Windows.Controls.TextBox>(dialog).FirstOrDefault();
             seen=dialog.Title.EndsWith(model)&&box!=null&&box.Text.Contains("TFL3");
             timer.Stop();dialog.Close();
         };

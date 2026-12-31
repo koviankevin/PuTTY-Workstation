@@ -270,6 +270,11 @@ namespace Workstation {
             var menu=new ContextMenu();PaneMenu(menu,active);ShowPopup(menu,active);
         };
         var context=new ContextMenu();
+        Menu(context,"搜尋此目錄…",()=>{if(active!=null)SearchRemote(active,"",active.Files.Directory);});
+        Menu(context,"跨主機比較…",delegate{
+            if(active!=null)CompareHosts(active,Chosen==null?active.Files.Directory:Sftp.Join(active.Files.Directory,Chosen.Name));
+        });
+        Menu(context,"找回編輯草稿…",()=>{if(active!=null)RecoverDrafts(active);});
         Menu(context,"本機編輯器同步…",delegate{
             if(active!=null&&!active.Files.Busy&&Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Folder&&!Chosen.Special)
                 EditRemote(w,active,Sftp.Join(active.Files.Directory,Chosen.Name),true);

@@ -18,9 +18,15 @@ using System.Windows.Threading;
 namespace Workstation {
 #pragma warning disable 0649
  [DataContract] internal sealed class StudioRow {
+    [DataMember] public TreeHit[] hits;
     [DataMember] public string text,detail,key,path,error;
     [DataMember] public int version;
     [DataMember] public long stamp;
+ }
+ [DataContract] internal sealed class TreeHit {
+    [DataMember] public string name,kind,value;
+    [DataMember] public long size;
+    [DataMember] public int line;
  }
 #pragma warning restore 0649
  internal partial class Workspace {

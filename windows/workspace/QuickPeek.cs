@@ -184,11 +184,11 @@ namespace Workstation {
         }finally{t.Files.Busy=false;}
         if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active))return;
         if(folder!=null)ShowFolder(owner,t,epoch,path,folder);
-        else if(model!=null)ShowModel(owner,t,epoch,path,file,model);
-        else if(special!=null)ShowHex(owner,name,special);
-        else if(image!=null)ShowBitmap(owner,t,file,image,dir);
-        else if(pdf!=null)ShowPdf(owner,t,epoch,path,name,pdf);
-        else ShowText(owner,t,epoch,path,dir,name,text);
+        else if(model!=null)await ShowModel(owner,t,epoch,path,file,model);
+        else if(special!=null)await ShowHex(owner,t,path,name,special);
+        else if(image!=null)await ShowBitmap(owner,t,file,image,dir);
+        else if(pdf!=null)await ShowPdf(owner,t,epoch,path,name,pdf);
+        else await ShowText(owner,t,epoch,path,dir,name,text);
     }
     void ShowFolder(Window owner,Session t,int epoch,string path,List<RemoteEntry> files){
         var d=Sheet("資料夾預覽   ·   "+path,740,540);d.Owner=owner;

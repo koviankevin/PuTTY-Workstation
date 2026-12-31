@@ -26,7 +26,13 @@ namespace Workstation {
     static double RowHeight(TextBox text){
         return text==null||text.LineCount<=0?1:Math.Max(1,text.ExtentHeight/text.LineCount);
     }
-    void ShowText(Window owner,Session t,int epoch,string path,string dir,string name,TextSlice initial){
+    static readonly Regex LogError=new Regex(@"\b(ERROR|FATAL|FAIL(?:ED|URE)?|PANIC|EXCEPTION)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static bool NewLog(TextSlice previous,TextSlice current){
+        if(current.Size<previous.Size)return true;
+        if(previous.End!=previous.Size||current.End!=current.Size||current.Start!=previous.Start)return false;
+        return !current.Text.StartsWith(previous.Text,StringComparison.Ordinal);
+    }
+    Task ShowText(Window owner,Session t,int epoch,string path,string dir,string name,TextSlice initial){
         bool csv=Regex.IsMatch(name,@"(?i)\.(csv|tsv)$"),md=Regex.IsMatch(name,@"(?i)\.(md|markdown)$");
         bool hash=Regex.IsMatch(name,@"(?i)\.(py|sh|bash|ps1|toml|yaml|yml|tcl|pl|rb|ini|conf)$");
         Func<bool> dismiss=null;
@@ -36,6 +42,11 @@ namespace Workstation {
         DockPanel.SetDock(info,Dock.Bottom);root.Children.Add(info);
         var find=new WrapPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,9)};
         DockPanel.SetDock(find,Dock.Top);root.Children.Add(find);
+        var filterBar=new WrapPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,9)};
+        DockPanel.SetDock(filterBar,Dock.Top);root.Children.Add(filterBar);
+        var filter=new TextBox{Height=32,Width=222,MaxLength=140,ToolTip="目前載入的記錄，忽略大小寫"};
+        var errors=new CheckBox{Content="只看錯誤",Foreground=ColorOf("#FFB8A8"),Margin=new Thickness(12,6,12,0)};
+        filterBar.Children.Add(filter);filterBar.Children.Add(errors);
         var query=new TextBox{Width=260,Height=32,MaxLength=160,ToolTip="搜尋整份檔案",Margin=new Thickness(0,0,8,0)};
         find.Children.Add(query);
         var hit=Label("","#A3C0D9",13);
@@ -57,7 +68,9 @@ namespace Workstation {
         if(initial.FocusLine>0)csv=md=false;
         bool continuous=!csv&&!md,paused=false;
         int revision=0,layout=0;
-        string summary="";
+        string summary="",eventNote="";
+        bool log=Regex.IsMatch(name,@"(?i)(\.log(?:\.\d+)?|\.out|\.err|\.trace)$");
+        string login=Receipt.SiteKey(t);
         ScrollViewer scroll=null;
         Slice? pending=null;
         bool atTail=initial.FocusLine==0&&StartsAtTail(name,(ulong)initial.Size);
@@ -79,7 +92,7 @@ namespace Workstation {
             tail.Visibility=Vis(!find.IsVisible&&continuous&&(partial||lines.Count>500||raw||paused));
         };
         Action status=delegate{
-            info.Text=summary+(paused?"    ·    已暫停，捲到底部恢復追蹤":
+            info.Text=summary+eventNote+(paused?"    ·    已暫停，捲到底部恢復追蹤":
                 tracking?"    ·    追蹤中    "+DateTime.Now.ToString("HH:mm:ss"):"");
             info.ToolTip=info.Text;
         };
@@ -114,12 +127,22 @@ namespace Workstation {
                 }else{
                     string[] rows=value.Split('\n');
                     int n=rows.Length-(value.EndsWith("\n",StringComparison.Ordinal)?1:0);
-                    for(int i=0;i<n;i++)lines.Add(new CodeRow{Number=page.FirstNumber+i,Value=rows[i],Hash=hash});
+                    bool filtering=filterBar.Visibility==Visibility.Visible;
+                    int count=0;
+                    for(int i=0;i<n;i++){
+                        bool error=(log||tracking||filtering)&&LogError.IsMatch(rows[i]);
+                        if(filtering&&((errors.IsChecked==true&&!error)||rows[i].IndexOf(filter.Text,StringComparison.OrdinalIgnoreCase)<0))continue;
+                        if(error)count++;
+                        lines.Add(new CodeRow{Number=page.FirstNumber+i,Value=rows[i],Hash=hash,Error=error});
+                    }
                     code=CodeList();code.ItemsSource=lines;ScrollViewer.SetCanContentScroll(code,true);view.Content=code;
                     message+="    ·    "+n+" 行"+(page.Start>0&&!page.Numbered?"，行號從本段起算":"");
+                    if(filtering)message+="    ·    篩選後 "+lines.Count+" 行";
+                    if(count>0)message+="    ·    "+count+" 筆錯誤";
                 }
             }else if(page.Start!=0)raw=true;
             if(raw){
+                filterBar.Visibility=Visibility.Collapsed;
                 plain=ReadOnlyText();plain.Text=value;plain.IsInactiveSelectionHighlightEnabled=true;view.Content=plain;
             }
             if(page.Limited)message+="    ·    尾端僅讀取 2 MiB";
@@ -141,12 +164,32 @@ namespace Workstation {
                 if(!closed&&drawId==layout)scroll=viewer;
             }));
         };
+        Action resetFilter=delegate{
+            if(filterBar.Visibility!=Visibility.Visible)return;
+            filterBar.Visibility=Visibility.Collapsed;filter.Clear();errors.IsChecked=false;draw(null);
+        };
+        var filterDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
+        filterDelay.Tick+=delegate{filterDelay.Stop();if(!closed&&filterBar.IsVisible)draw(null);};
+        filter.TextChanged+=delegate{filterDelay.Stop();if(filterBar.IsVisible)filterDelay.Start();};
+        errors.Click+=delegate{draw(null);};
+        filterBar.Children.Add(PeekAction("清除篩選",resetFilter));
+        if(continuous)bar.Children.Insert(bar.Children.Count-1,PeekAction("篩選",delegate{
+            if(filterBar.IsVisible){resetFilter();return;}
+            if(find.IsVisible&&dismiss!=null)dismiss();
+            raw=false;filterBar.Visibility=Visibility.Visible;draw(null);filter.Focus();
+        }));
         int inFlight=0;
         Action<Slice,bool> read=null;
         read=async (mode,poll)=>{
             if(closed||locked)return;
             if(reading){if(!poll&&inFlight!=revision)pending=mode;return;}
-            if(!Live(t,epoch)){track(false,false);info.Text="連線已變更，請重新開啟預覽。";return;}
+            if(!Live(t,epoch)){
+                if(tracking&&t.Retrying){info.Text="已暫停讀取，等待原分頁重新登入…";return;}
+                if(tracking&&Live(t,t.Epoch)&&Phase(t)==7&&Receipt.SiteKey(t)==login&&!String.IsNullOrEmpty(t.Target.User)){
+                    epoch=t.Epoch;revision++;misses=0;mode=Slice.Tail;
+                    eventNote="    ·    已重新連線";poll=false;
+                }else{track(false,false);info.Text="連線已變更，請核對帳號後重新開啟預覽。";return;}
+            }
             if(t.Files.Busy){if(!poll)info.Text="此分頁忙碌中，請稍後重試。";return;}
             bool join=continuous&&!find.IsVisible&&page.Text.IndexOf('\n')>=0&&(mode==Slice.Previous||mode==Slice.Next);
             var snapshot=page;
@@ -167,6 +210,8 @@ namespace Workstation {
                 });
                 if(closed||!Live(t,epoch)||inFlight!=revision)return;
                 if(poll&&misses==0&&result.Size==page.Size&&result.Text==page.Text){status();return;}
+                if(tracking&&mode==Slice.Tail&&NewLog(snapshot,result))
+                    eventNote="    ·    檔案已輪替或重寫 "+DateTime.Now.ToString("HH:mm:ss");
                 misses=0;
                 if(join){
                     int shift;
@@ -178,7 +223,7 @@ namespace Workstation {
                 }
             }catch(Exception ex){
                 if(!closed&&Live(t,epoch)&&inFlight==revision){
-                    if(poll&&tracking&&++misses<3)info.Text="暫時無法讀取，將重新嘗試。";
+                    if(poll&&tracking&&++misses<15)info.Text="等待日誌重新出現…  "+misses+" / 15";
                     else{track(false,false);info.Text="已停止讀取。"+ex.Message;}
                     info.ToolTip=info.Text;
                 }
@@ -221,10 +266,11 @@ namespace Workstation {
         tail.Click+=delegate{track(tracking,false);read(Slice.Tail,false);};
         follow.Click+=delegate{
             track(!tracking,false);
-            if(tracking){query.Clear();find.Visibility=Visibility.Collapsed;read(Slice.Tail,false);}
+            if(tracking){query.Clear();find.Visibility=Visibility.Collapsed;eventNote="";read(Slice.Tail,false);}
             else info.Text="已停止追蹤";
         };
         timer.Tick+=delegate{if(tracking&&!paused&&d.IsVisible)read(Slice.Tail,true);};
+        d.IsVisibleChanged+=delegate{if(!closed&&d.IsVisible&&tracking&&!paused)read(Slice.Tail,true);};
         var delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
         var previousHit=PeekAction("上一筆",delegate{});
         var nextHit=PeekAction("下一筆",delegate{});
@@ -355,6 +401,7 @@ namespace Workstation {
             }
         };
         dismiss=delegate{
+            if(filterBar.IsVisible){resetFilter();return true;}
             if(!find.IsVisible)return false;
             find.Visibility=Visibility.Collapsed;query.Clear();controls();return true;
         };
@@ -362,6 +409,7 @@ namespace Workstation {
         nextHit.Click+=delegate{jump(1);};
         hide.Click+=delegate{dismiss();};
         Action showFind=delegate{
+            resetFilter();
             if(!find.IsVisible){
                 pending=null;revision++;
                 if(tracking){track(false,false);info.Text="搜尋期間已停止追蹤";}
@@ -383,7 +431,7 @@ namespace Workstation {
                 e.Handled=true;if(find.IsVisible)jump(Keyboard.Modifiers==ModifierKeys.Shift?-1:1);else showFind();
             }
         };
-        d.Closed+=delegate{closed=true;timer.Stop();delay.Stop();if(running!=null)running.Cancel();view.Content=null;};
+        d.Closed+=delegate{closed=true;timer.Stop();filterDelay.Stop();delay.Stop();if(running!=null)running.Cancel();view.Content=null;};
         d.ContentRendered+=delegate{
             int initialRow=(int)(initial.FocusLine-initial.FirstNumber);
             if(initialRow>=0&&code!=null&&initialRow<lines.Count){
@@ -391,7 +439,7 @@ namespace Workstation {
             }else if(initialRow>=0&&plain!=null&&initialRow<plain.LineCount)plain.ScrollToLine(initialRow);
             else if(code!=null&&atTail&&lines.Count!=0)code.ScrollIntoView(lines.Last());
         };
-        draw(null);d.ShowDialog();
+        draw(null);return ShowDocument(d,t,path);
     }
  }
 }

@@ -22,7 +22,7 @@ namespace Workstation {
         internal long Number;
         internal int ActiveMatch=-1;
         internal string Value,Search;
-        internal bool Hash,RevealMatch;
+        internal bool Hash,RevealMatch,Error;
     }
     public sealed class CodeLine:TextBlock {
         public CodeLine(){
@@ -30,7 +30,7 @@ namespace Workstation {
             DataContextChanged+=delegate{Paint(DataContext as CodeRow);};
         }
         void Paint(CodeRow row){
-            Inlines.Clear();if(row==null)return;
+            Inlines.Clear();Background=row!=null&&row.Error?ColorOf("#4D252C"):Brushes.Transparent;if(row==null)return;
             Inlines.Add(new Run(row.Number.ToString().PadLeft(6)+"   "){Foreground=previewGray});
             string s=row.Value;
             if(!String.IsNullOrEmpty(row.Search)){

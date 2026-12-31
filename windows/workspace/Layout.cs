@@ -167,6 +167,7 @@ namespace Workstation {
         active=t;Present();return true;
     }
     void Removed(Session t){
+        foreach(var doc in documents.Where(x=>x.Tab==t).ToArray())doc.View.Close();
         tabs.Remove(t);
         if(t==side.Active||t==pane.Active){
             if(t==pane.Active)pane.Active=side.Active??tabs.LastOrDefault();

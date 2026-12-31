@@ -18,14 +18,20 @@ namespace Workstation {
     [DataContract] sealed class Receipt {
         [DataMember] internal string From,To,Source,Dest,Part,Digest;
         [DataMember] internal long Size;
+        [DataMember] internal string Parent;
+        [DataMember] internal bool DirectoryJob;
+        [DataMember] internal long Order;
+        static long sequence;
         internal static string SiteKey(Session t){
             return t==null?"":t.Target.LoginId+"\n"+t.Target.Profile;
         }
         internal static string Root{get{return Path.Combine(HomePath,"Transfers");}}
         static readonly byte[] purpose=Encoding.UTF8.GetBytes("PuTTY Workstation transfer 1");
         internal static FileStream Save(FileTask q,long length){
+            if(q.Order==0)q.Order=sequence=Math.Max(DateTime.UtcNow.Ticks,sequence+1);
             var record=new Receipt{From=q.FromKey,To=q.ToKey,Source=q.Source,Dest=q.Dest,
-                Digest=q.Digest,Size=length,Part=q.Part};
+                Digest=length<0?null:q.Digest,Size=length,Part=q.Part,Order=q.Order,
+                DirectoryJob=q.NewFolder,Parent=q.Parent==null?null:q.Parent.Part};
             byte[] bytes;
             using(var ms=new MemoryStream()){
                 new DataContractJsonSerializer(typeof(Receipt)).WriteObject(ms,record);
@@ -33,7 +39,7 @@ namespace Workstation {
             }
             if(bytes.Length>131072)throw new IOException("傳輸紀錄過大。");
             Directory.CreateDirectory(Root);
-            var file=new FileStream(Path.Combine(Root,q.Part+".dat"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+            var file=new FileStream(Path.Combine(Root,q.Part+(length<0?".wait":".dat")),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
             try{file.Write(bytes,0,bytes.Length);file.Flush(true);return file;}
             catch{Release(file,true);throw;}
         }
@@ -49,9 +55,11 @@ namespace Workstation {
             var data=new BinaryReader(file).ReadBytes((int)file.Length);
             using(var ms=new MemoryStream(ProtectedData.Unprotect(data,purpose,DataProtectionScope.CurrentUser))){
                 var r=(Receipt)new DataContractJsonSerializer(typeof(Receipt)).ReadObject(ms);
-                if(r==null||r.From==null||r.To==null||r.From+r.To==""||r.Size<0||
+                if(r==null||r.From==null||r.To==null||r.From+r.To==""||r.Size< -1||
                    !Regex.IsMatch(r.Part??"",@"\A\.pw-[a-f0-9]{32}\.part\z")||
-                   Path.GetFileName(file.Name)!=r.Part+".dat"||!ValidDigest(r.Digest)||
+                   Path.GetFileName(file.Name)!=r.Part+(r.Size<0?".wait":".dat")||
+                   (r.Size<0?r.Digest!=null:r.DirectoryJob||!ValidDigest(r.Digest))||
+                   (r.Parent!=null&&!Regex.IsMatch(r.Parent,@"\A\.pw-[a-f0-9]{32}\.part\z"))||
                    String.IsNullOrEmpty(r.Source)||String.IsNullOrEmpty(r.Dest))throw new InvalidDataException();
                 return r;
             }
@@ -65,7 +73,7 @@ namespace Workstation {
         }
         internal FileTask Bind(Session active){
             var job=new FileTask{From=Match(From,active),To=Match(To,active),Source=Source,
-                Dest=Dest,Part=Part,Digest=Digest,ExpectedSize=Size};
+                Dest=Dest,Part=Part,Digest=Digest,ExpectedSize=Size,Order=Order,NewFolder=DirectoryJob};
             if(job.From==job.To)throw new IOException("無法區分來源與目的分頁。");
             return job;
         }
@@ -99,43 +107,68 @@ namespace Workstation {
     void RecoverFiles(Window owner,Session activeTab){
         var d=Sheet("找回中斷傳輸",790,480);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
-        var note=Info("僅列出這個 Windows 使用者尚未完成的傳輸。先登入原站台，核對路徑後才會續傳。");
+        var note=Info("選取同一批的目錄與檔案。核對後才開始傳送，已開始的檔案會驗證雜湊。");
         DockPanel.SetDock(note,Dock.Top);root.Children.Add(note);
-        var list=StudioList();root.Children.Add(list);
-        try{
-            if(Directory.Exists(Receipt.Root))
-                foreach(string file in Directory.EnumerateFiles(Receipt.Root,".pw-*.part.dat").Take(1000)){
-                    try{
-                        if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)continue;
-                        using(var f=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.None)){
-                            var r=Receipt.Read(f);
-                            list.Items.Add(StudioItem(file,r.Label.Replace("\n","   "),r.Size+" bytes   ·   "+r.Part));
-                        }
-                    }catch(Exception){continue;} // Active in another process, or unreadable.
-                }
-        }catch(Exception e){note.Text=e.Message;}
-        if(list.Items.Count==0){note.Text="沒有可找回的傳輸。使用中的項目請看原佇列。";}
-        else list.SelectedIndex=0;
-        Action<bool> take=forget=>{
-            var row=list.SelectedItem as ListBoxItem;if(row==null||locked)return;
-            FileStream f=null;
+        var list=StudioList();list.SelectionMode=SelectionMode.Extended;root.Children.Add(list);
+        Action render=delegate{
+            list.Items.Clear();
             try{
-                f=new FileStream((string)row.Tag,FileMode.Open,FileAccess.Read,FileShare.None);
-                var r=Receipt.Read(f);
-                var job=forget?null:r.Bind(activeTab);
-                if(!Confirm(d,forget?"移除紀錄":"確認續傳",r.Label+"\n\n"+
-                    (forget?"只移除這筆紀錄。暫存檔將保留。\n"+r.Part:
-                    "請核對主機與登入帳號。將重新驗證來源與已傳內容，不覆寫現有檔案。")))return;
-                if(forget)Receipt.Release(f,true);
-                else{
-                    if(!job.Hosts.All(t=>Live(t,t.Epoch)))throw new IOException("請重新登入原站台。");
-                    EnqueueFile(job);job.Lease=f;
+                var records=new List<Receipt>();
+                if(Directory.Exists(Receipt.Root))foreach(string path in Directory.EnumerateFiles(Receipt.Root,".pw-*.part.*").Take(2000)){
+                    try{
+                        if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)continue;
+                        if(path.EndsWith(".wait")&&File.Exists(Path.ChangeExtension(path,"dat")))continue;
+                        using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None))records.Add(Receipt.Read(f));
+                    }catch(Exception){continue;}
                 }
-                f=null;list.Items.Remove(row);
-                note.Text=forget?"已移除紀錄。":"已加入佇列。";
-            }catch(Exception e){note.Text=e.Message;}
-            finally{if(f!=null)f.Dispose();}
+                foreach(var item in records.OrderBy(r=>r.Order)){
+                    var row=StudioItem(item,item.Label.Replace("\n","   "),item.DirectoryJob?"建立資料夾":
+                        item.Size<0?"尚未傳送，使用目前來源內容":"可續傳   ·   "+item.Size+" bytes");
+                    row.ToolTip=item.Label;list.Items.Add(row);
+                }
+                if(list.Items.Count>0)list.SelectedIndex=0;
+                else note.Text="沒有可找回的傳輸。使用中的項目請看原佇列。";
+            }catch(Exception ex){note.Text=ex.Message;}
         };
+        render();
+        Action<bool> take=forget=>{
+            var records=list.SelectedItems.Cast<ListBoxItem>().Select(x=>(Receipt)x.Tag).OrderBy(x=>x.Order).ToList();
+            if(records.Count==0||locked)return;
+            var opened=new List<FileStream>();var batch=new List<FileTask>();
+            try{
+                if(!forget&&records.Count+queue.Count>100)throw new IOException("選取後超過 100 筆，請分批處理。");
+                foreach(var row in records){
+                    var path=Path.Combine(Receipt.Root,row.Part+(row.Size<0?".wait":".dat"));
+                    var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None);opened.Add(file);
+                    var r=Receipt.Read(file);
+                    if(row.Label!=r.Label||row.From!=r.From||row.To!=r.To||row.Digest!=r.Digest||
+                       r.Size<0&&File.Exists(Path.ChangeExtension(path,"dat")))throw new IOException("紀錄已更新，請重新開啟佇列。");
+                    if(forget)continue;
+                    var job=r.Bind(activeTab);
+                    if(r.Parent!=null){
+                        job.Parent=batch.Concat(queue).FirstOrDefault(q=>q.Part==r.Parent&&q.NewFolder);
+                        if(job.Parent==null&&File.Exists(Path.Combine(Receipt.Root,r.Parent+".wait")))
+                            throw new IOException("請一併選取上層資料夾。");
+                    }
+                    if(r.Size<0)job.Waiting=file;else job.Lease=file;
+                    batch.Add(job);
+                }
+                var confirm=Sheet(forget?"移除紀錄":"確認傳輸",780,500);confirm.Owner=d;
+                var content=Body(confirm);var buttons=Footer(content);
+                var text=ReadOnlyText();text.Text=String.Join("\r\n\r\n",records.Select(x=>x.Label));content.Children.Add(text);
+                var msg=Info(forget?"只刪除選取的紀錄，暫存檔保留。":"請核對主機、帳號和兩端路徑。尚未開始的項目會使用目前來源。現有檔案不會覆寫。");
+                DockPanel.SetDock(msg,Dock.Top);content.Children.Insert(0,msg);
+                buttons.Children.Add(Link("取消",()=>confirm.Close()));
+                buttons.Children.Add(Link((forget?"移除 ":"開始傳輸 ")+records.Count+" 項",()=>confirm.DialogResult=true,true));
+                if(confirm.ShowDialog()!=true||locked)return;
+                if(!forget&&batch.Any(q=>q.Hosts.Any(t=>!Live(t,t.Epoch)||Phase(t)!=7)))throw new IOException("請重新登入原站台。");
+                if(forget)foreach(var file in opened)Receipt.Release(file,true);
+                else foreach(var job in batch)EnqueueFile(job);
+                opened.Clear();note.Text=forget?"已移除紀錄。":"已加入佇列。";render();
+            }catch(Exception ex){note.Text=ex.Message;}
+            finally{foreach(var file in opened)file.Dispose();}
+        };
+        foot.Children.Add(PeekAction("全選",()=>list.SelectAll()));
         foot.Children.Add(PeekAction("移除紀錄",()=>take(true)));
         foot.Children.Add(Link("關閉",()=>d.Close()));
         foot.Children.Add(Link("核對並續傳",()=>take(false),true));
@@ -149,12 +182,14 @@ namespace Workstation {
     internal sealed partial class FileTask {
         internal bool Queued;
         internal long ExpectedSize=-1,ResumedAt;
-        internal FileStream Lease;
+        internal FileStream Lease,Waiting;
+        internal long Order;
         internal string FromKey,ToKey;
         internal int Retries;
         internal DateTime Due;
         internal void Release(bool forget){
             var file=Lease;Lease=null;Receipt.Release(file,forget);
+            file=Waiting;Waiting=null;Receipt.Release(file,forget);
         }
         internal bool SameRoute {get{return Receipt.SiteKey(From)==FromKey&&Receipt.SiteKey(To)==ToKey;}}
         internal bool SameLogin {get{return (From==null||From.Epoch==FromEpoch)&&(To==null||To.Epoch==ToEpoch);}}

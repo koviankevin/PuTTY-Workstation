@@ -13,6 +13,9 @@ import fcntl
 import re
 import stat
 import uuid
+import fnmatch
+import time
+import unicodedata
 
 
 
@@ -225,8 +228,113 @@ def grep_index(path, term, size):
                     text="\n".join(",".join(map(str, block)) for block in blocks))
 
 
+def tree_report(op, path, pattern="", term=""):
+    """Search or fingerprint on the server. Never expand a shell command."""
+    root = absolute(path)
+    check(os.path.realpath(root) == root and len(pattern) <= 256 and
+          len(term) <= 256 and not re.search(r"[\r\n\x00]", term + pattern))
+    compare = op == "manifest"
+    if compare and os.path.isfile(root):
+        report = transfer("stage", root)
+        report.update(text="file", path=root)
+        return report
+    check(os.path.isdir(root))
+    if not compare:
+        check(pattern or term)
+    hits, skipped, scanned, used, output = [], 0, 0, 0, 0
+    stop = time.monotonic() + 17
+    mask = pattern.casefold() or "*"
+    if not any(c in mask for c in "*?["):
+        mask = "*" + mask + "*"
+    def add(name, size, kind, line=0, snippet=""):
+        nonlocal output
+        result = dict(name=name, size=size, kind=kind, line=line, value=snippet)
+        output += len(json.dumps(result, ensure_ascii=False).encode()) + 2
+        if len(hits) >= (400 if compare else 200) or output > 230000:
+            raise OverflowError()
+        hits.append(result)
+    def visit(folder, depth):
+        nonlocal skipped, scanned, used
+        if depth > 40:
+            raise OverflowError()
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                scanned += 1
+                if scanned > 30000 or time.monotonic() > stop:
+                    raise OverflowError()
+                if not compare and entry.name in (".git", ".hg", ".svn"):
+                    continue
+                rel = os.path.relpath(entry.path, root)
+                if ("\\" in rel or any(unicodedata.category(c) in ("Cc", "Cf", "Cs") for c in rel)
+                        or len(os.fsencode(entry.path)) > 4096):
+                    skipped += 1
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(st.st_mode):
+                        if compare:
+                            add(rel, 0, "dir")
+                        if os.path.realpath(entry.path) != entry.path:
+                            raise OSError()
+                        visit(entry.path, depth + 1)
+                    elif not stat.S_ISREG(st.st_mode):
+                        skipped += 1
+                    elif compare:
+                        used += st.st_size
+                        if used > 256*1024*1024:
+                            raise OverflowError()
+                        data = transfer("stage", entry.path)
+                        add(rel, data["stamp"], "file", 0, data["key"])
+                    elif fnmatch.fnmatchcase((rel if "/" in mask else entry.name).casefold(), mask):
+                        if not term:
+                            add(rel, st.st_size, "file")
+                            continue
+                        if st.st_size > 8*1024*1024:
+                            skipped += 1
+                            continue
+                        used += st.st_size
+                        if used > 256*1024*1024:
+                            raise OverflowError()
+                        fd = os.open(entry.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                        with os.fdopen(fd, "rb") as source:
+                            live = os.fstat(fd)
+                            if not stat.S_ISREG(live.st_mode) or live.st_size != st.st_size:
+                                raise OSError()
+                            block = source.read(st.st_size)
+                        if b"\0" in block:
+                            continue
+                        if os.access("/usr/bin/grep", os.X_OK):
+                            result = subprocess.run(
+                                ["/usr/bin/grep", "-inF", "-m", "201", "--", term], input=block,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
+                            if result.returncode not in (0, 1):
+                                raise OSError()
+                            rows = (row.partition(b":") for row in result.stdout.split(b"\n") if row)
+                            matches = ((int(n), v.decode("utf-8", "replace")) for n, _, v in rows)
+                        else:
+                            matches = ((n, v) for n, v in enumerate(block.decode().split("\n"), 1)
+                                       if term.casefold() in v.casefold())
+                        for n, value in matches:
+                            pos = max(0, value.casefold().find(term.casefold()) - 60)
+                            add(rel, st.st_size, "file", n, value[pos:pos+240].strip())
+                except (OSError, UnicodeError, subprocess.TimeoutExpired):
+                    if compare:
+                        raise
+                    skipped += 1
+    limited = False
+    try:
+        visit(root, 0)
+    except OverflowError:
+        check(not compare, "large")
+        limited = True
+    return dict(text="directory", path=root, hits=hits, stamp=skipped,
+                detail="partial" if limited else "complete")
+
+
 def studio(request):
     op, *args = request
+    if op in ("search", "manifest"):
+        return tree_report(op, *args)
     if op in ("folder", "make", "discard"):
         dest = absolute(args[0])
         parent, name = os.path.split(dest)

@@ -174,9 +174,9 @@ namespace Workstation {
         }catch(Exception ex){state.Error=true;state.Note="無法預覽。"+ex.Message;}
         finally{FinishRequest(t);}
         if(src==null||locked||t!=active||!tabs.Contains(t)||epoch!=t.Epoch)return;
-        ShowBitmap(w,t,e,src,state.Directory);
+        await ShowBitmap(w,t,e,src,state.Directory);
     }
-    void ShowBitmap(Window owner,Session t,RemoteEntry e,BitmapSource src,string dir=null){
+    Task ShowBitmap(Window owner,Session t,RemoteEntry e,BitmapSource src,string dir=null){
         var d=Sheet("圖片預覽   ·   "+e.Name,840,590);d.Owner=owner;
         var root=Body(d);var footer=Footer(root);
         var caption=Info(e.Name+"    ·    "+src.PixelWidth+" × "+src.PixelHeight+"    ·    "+t.Target.Endpoint);
@@ -212,6 +212,8 @@ namespace Workstation {
                 e=next;src=frame;img.Source=frame;img.Width=img.Height=Double.NaN;
                 scroll.VerticalScrollBarVisibility=scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
                 toggle.Content="原尺寸";d.Title="圖片預覽   ·   "+e.Name;
+                var doc=documents.Find(x=>x.View==d);
+                if(doc!=null){doc.Path=Sftp.Join(dir,e.Name);RenderDocuments();}
                 caption.Text=e.Name+"    ·    "+src.PixelWidth+" × "+src.PixelHeight+"    ·    "+t.Target.Endpoint;
             }catch(Exception ex){caption.Text=ex.Message;}finally{t.Files.Busy=false;}
         };
@@ -219,7 +221,9 @@ namespace Workstation {
             footer.Children.Add(PeekAction("←",()=>browse(-1)));footer.Children.Add(PeekAction("→",()=>browse(1)));
             d.PreviewKeyDown+=(o,k)=>{if(k.Key==Key.Left||k.Key==Key.Right){k.Handled=true;browse(k.Key==Key.Left?-1:1);}};
         }
-        footer.Children.Add(toggle);footer.Children.Add(Link("關閉",()=>d.Close(),true));d.ShowDialog();img.Source=null;
+        footer.Children.Add(toggle);footer.Children.Add(Link("關閉",()=>d.Close(),true));
+        d.Closed+=delegate{img.Source=null;};
+        return ShowDocument(d,t,dir==null?e.Name:Sftp.Join(dir,e.Name));
     }
  }
 }

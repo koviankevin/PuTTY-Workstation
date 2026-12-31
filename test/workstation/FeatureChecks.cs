@@ -224,7 +224,7 @@ namespace Workstation {
         Check(budget.Pause&&budget.Retries==0,"explicit pause has no scheduled retry");
         budget.Pause=false;
         for(int j=0;j<4;j++)budget.RetryLater(new RetryTransfer("timeout"));
-        Check(budget.Retries==3&&budget.Failed,"three retries then manual intervention");queue.Remove(budget);
+        Check(budget.Retries==3&&budget.Failed,"three retries then manual intervention");budget.Release(true);queue.Remove(budget);
         PanelCheck(a,"傳輸佇列",()=>a.QueuePanel(first),d=>{Screen(d,"queue");return true;});
         queue.Clear();
         var local=Directory.CreateDirectory("compare17");File.WriteAllBytes(Path.Combine(local.FullName,"sample"),payload);
@@ -252,7 +252,22 @@ namespace Workstation {
         };
         var upload=plan(root,true,false);
         Check(upload.Jobs.Count==4&&Sftp.Run(t.Engine,Sftp.List,target,null).Count==0,"recursive preview has no side effects");
+        AddBatch(upload.Jobs);
+        var waiting=upload.Jobs.Select(q=>q.Waiting.Name).ToArray();
+        foreach(var q in upload.Jobs)q.Release(false);
+        queue.Clear();
+        var pending=new List<FileTask>();
+        foreach(string name in waiting){
+            var stream=new FileStream(name,FileMode.Open,FileAccess.Read,FileShare.None);
+            var data=Receipt.Read(stream);var job=data.Bind(t);job.Waiting=stream;
+            if(data.Parent!=null)job.Parent=pending.Single(x=>x.Part==data.Parent);
+            pending.Add(job);
+        }
+        Check(pending.Count(x=>x.NewFolder)==2&&pending.Any(x=>x.Parent!=null&&x.Parent.NewFolder)&&
+            pending.All(x=>x.ExpectedSize<0&&x.Digest==null),"restore untouched queue, empty directories and dependency order");
+        upload.Jobs=pending;
         run(upload);
+        Check(!waiting.Any(File.Exists),"queue recovery cleared completed waiting tickets");
         var unchanged=plan(root,true,false);
         Check(unchanged.Same==2&&unchanged.Jobs.Count==0,"same SHA-256 produces no transfers");
         File.WriteAllText(file,"other");

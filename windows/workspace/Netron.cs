@@ -155,7 +155,7 @@ namespace Workstation {
         }
         return data;
     }
-    void ShowModel(Window owner,Session t,int epoch,string path,RemoteEntry file,byte[] head){
+    Task ShowModel(Window owner,Session t,int epoch,string path,RemoteEntry file,byte[] head){
         var d=Sheet("TFLite 模型預覽",640,294);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page("TensorFlow Lite",file.Name+"    ·    "+file.DisplaySize);
@@ -163,7 +163,7 @@ namespace Workstation {
             "透過 SFTP 讀取完整模型，在本機瀏覽器顯示 Netron。請只開啟信任的模型，使用後關閉瀏覽器分頁。");
         page.Children.Add(status);root.Children.Add(Scroll(page));
         var open=Link("用 Netron 預覽",delegate{},true);
-        var hex=Link("十六進位",delegate{d.Close();ShowHex(owner,file.Name,HexDump(head));});
+        var hex=Link("十六進位",async delegate{d.Close();await ShowHex(owner,t,path,file.Name,HexDump(head));});
         open.IsEnabled=file.Size<=ModelLimit;open.IsDefault=true;
         var cancel=new CancellationTokenSource();
         d.Closed+=delegate{cancel.Cancel();};
@@ -187,11 +187,11 @@ namespace Workstation {
             finally{t.Files.Busy=false;hex.IsEnabled=open.IsEnabled=true;}
         };
         foot.Children.Add(Link("關閉",d.Close));foot.Children.Add(hex);foot.Children.Add(open);
-        d.ShowDialog();
+        return ShowDocument(d,t,path);
     }
-    void ShowHex(Window owner,string name,string special){
+    Task ShowHex(Window owner,Session t,string path,string name,string special){
         var pane=Sheet("資料預覽   ·   "+name,940,610);pane.Owner=owner;
-        var box=ReadOnlyText();box.Text=special;pane.Content=box;pane.ShowDialog();
+        var box=ReadOnlyText();box.Text=special;pane.Content=box;return ShowDocument(pane,t,path);
     }
  }
 }

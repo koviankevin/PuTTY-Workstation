@@ -105,7 +105,12 @@ namespace Workstation {
     }
     static void AddBatch(IList<FileTask> items){
         if(items.Count+queue.Count>100)throw new IOException("傳輸佇列最多 100 筆，請先清除已完成項目。");
-        foreach(var job in items)EnqueueFile(job);
+        int start=queue.Count;
+        try{foreach(var job in items)EnqueueFile(job);}
+        catch{
+            foreach(var job in queue.Skip(start))job.Release(true);
+            queue.RemoveRange(start,queue.Count-start);throw;
+        }
     }
     void SyncFolder(Window owner,Session t,int epoch){
         if(!Live(t,epoch)||t.Files.Busy)return;

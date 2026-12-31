@@ -70,6 +70,8 @@ namespace Workstation {
             menu.Items.Add(targets);
         }
         if(chosen.Length==1){
+            Menu(menu,"跨主機比較…",()=>{if(ready())CompareHosts(t,entry.Remote);});
+            if(entry.Folder)Menu(menu,"搜尋此目錄…",()=>{if(ready())SearchRemote(t,"",entry.Remote);});
             Menu(menu,"在 SFTP 中顯示",delegate{
                 if(!ready())return;
                 t.Files.Open=true;t.Files.Reveal=entry.Name;

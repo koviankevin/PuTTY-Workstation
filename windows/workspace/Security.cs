@@ -93,7 +93,7 @@ namespace Workstation {
     static void Atomic(string path,byte[] bytes){
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{using(var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,0,bytes.Length);
+        try{using(var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){file.Write(bytes,0,bytes.Length);file.Flush(true);}
             if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }

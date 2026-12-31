@@ -21,6 +21,26 @@ with tempfile.TemporaryDirectory() as tmp:
     root.mkdir()
     f=root/"main.py"
     f.write_text("print(2)\n")
+    folder=root/"子目錄"
+    folder.mkdir()
+    test_file=folder/"-a ;$中文.log"
+    test_file.write_text("one\nERROR [a].\nthree\n")
+    (folder/"ignored").symlink_to(f)
+    (folder/"image.bin").write_bytes(b"ERROR\0")
+    hits=run("search",str(root),"*.log","[a].")
+    assert hits["hits"][0]["line"]==2 and hits["hits"][0]["name"]=="子目錄/"+test_file.name
+    assert len(run("search",str(root),"","error")["hits"])==1
+    assert len(run("search",str(root),"中文","")["hits"])==1
+    assert run("search",str(root),"","--help")["hits"]==[]
+    assert run("search",str(root),"","\";$(false)")["hits"]==[]
+    run("search",str(root),"","",error="invalid")
+    manifest=run("manifest",str(root))
+    assert manifest["stamp"]==1 and len(manifest["hits"])==4
+    assert run("manifest",str(f))["key"]==run("stage",str(f))["key"]
+    test_file.write_text("hit\n"*1000)
+    hits=run("search",str(root),"*.log","hit")
+    assert len(hits["hits"])==200 and hits["detail"]=="partial"
+    print("PASS remote search, wildcards, literal text, nested Unicode paths, link skip, manifest and limit")
     relative=run("open","./"+root.name+"/main.py")
     assert relative["path"]==str(f)
     key=relative["key"]

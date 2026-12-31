@@ -78,6 +78,7 @@ namespace Workstation {
         page.Children.Add(note);
         var local=Input(page,"本機暫存副本","",4096);local.IsReadOnly=true;
         Draft draft=null;bool writing=false,stopped=false;int unavailable=0;
+        var journal=new EditJournal(t,path,data.key);
         string synced="等待本機儲存。完成編輯後請按「結束同步」。";
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(700)};
         var stop=Link("關閉",()=>d.Close());
@@ -111,8 +112,10 @@ namespace Workstation {
             if(bytes==null){note.Text=synced;return;}
             writing=true;stop.IsEnabled=false;note.Text="正在核對原檔並同步…";
             try{
+                journal.Store(bytes,draft.FileName,draft.Key);
                 var key=await SaveChecked(t,epoch,path,draft.Key,bytes);
                 draft.Acknowledge(bytes,key);
+                if(!stopped)journal.Store(bytes,draft.FileName,key);
                 note.Text=synced=DateTime.Now.ToString("HH:mm:ss")+"  已同步並核對 SHA-256。完成編輯後請按「結束同步」。";
             }catch(Exception ex){fail(ex.Message);}
             finally{writing=false;stop.IsEnabled=true;}
@@ -121,6 +124,7 @@ namespace Workstation {
             if(draft!=null||!Live(t,epoch)){note.Text="請重新開啟檔案。";return;}
             try{
                 draft=new Draft(path,data);local.Text=draft.FileName;
+                journal.Store(draft.Saved,draft.FileName,draft.Key);
                 var useCode=code!=null&&choice.SelectedIndex==0;
                 var exe=useCode?code:Path.Combine(Environment.SystemDirectory,"notepad.exe");
                 var args=(useCode?"--new-window --disable-extensions ":"")+"\""+draft.FileName+"\"";
@@ -130,7 +134,7 @@ namespace Workstation {
                 note.Text="等待本機儲存…";timer.Start();
             }catch(Exception ex){
                 if(draft!=null)try{File.Delete(draft.FileName);}catch(Exception){}
-                draft=null;local.Text="";note.Text=ex.Message;
+                journal.DisposeRecord(true);draft=null;local.Text="";note.Text=ex.Message;
             }
         };
         bool cleanup=false;
@@ -146,7 +150,10 @@ namespace Workstation {
         };
         d.Closed+=delegate{
             timer.Stop();stopped=true;
-            if(cleanup&&draft!=null&&draft.Clean())
+            bool clean=cleanup&&draft!=null&&draft.Clean();
+            if(!clean&&draft!=null)try{journal.Store(draft.Read(),draft.FileName,draft.Key);}catch(Exception){}
+            journal.DisposeRecord(clean);
+            if(clean)
                 try{File.Delete(draft.FileName);}catch(Exception){if(!locked)Warn("暫存副本仍在 "+draft.FileName);}
         };
         d.Show();

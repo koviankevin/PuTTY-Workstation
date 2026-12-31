@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.17.0.0")]
+[assembly:AssemblyVersion("1.18.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -456,11 +456,10 @@ namespace Workstation {
             }catch(System.Net.NetworkInformation.NetworkInformationException){}
             db=new Catalog(DataRoot());
             db.Load();RefreshProfiles();LoadOptions();var home=OpenWindow();
-            if(options.Resume&&File.Exists(db.LayoutPath))
-                home.w.Dispatcher.BeginInvoke(new Action(delegate{
-                    if(!locked&&!home.closing&&home.tabs.Count==0&&home.w.IsVisible)home.Restore();
-                }),DispatcherPriority.ApplicationIdle);
-            return app.Run();
+            home.StartRecovery();
+            int result=app.Run();
+            FinishRecovery();
+            return result;
 #endif
         }catch(Exception e){
 #if TEST_BUILD

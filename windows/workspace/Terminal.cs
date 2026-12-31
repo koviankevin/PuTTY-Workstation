@@ -99,6 +99,7 @@ namespace Workstation {
             string args=s==null?"--ws-config":s.Linked?(edit?"--ws-config":"--ws-profile"):
                 edit||create!=null?(edit?"--ws-edit ":"--ws-save ")+s.Arguments().Substring(4):s.Arguments();
             var info=new ProcessStartInfo(path,args);
+            info.EnvironmentVariables["PW_EMBEDDED"]="1";
             info.EnvironmentVariables.Remove("PW_RETURN");
             info.EnvironmentVariables.Remove("PW_REMEMBER");
             info.WorkingDirectory=Path.GetDirectoryName(path);

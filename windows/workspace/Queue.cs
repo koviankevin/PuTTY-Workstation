@@ -67,7 +67,10 @@ namespace Workstation {
                     (File.Exists(tmp)&&(File.GetAttributes(tmp)&FileAttributes.ReparsePoint)!=0)))throw new IOException("目的檔已存在或無效。");
                 var stage=To==null?null:Inspect(To,"stage",Dest,Part);
                 Check();
-                if(Queued&&Lease==null)Lease=Receipt.Save(this,total);
+                if(Queued&&Lease==null){
+                    Lease=Receipt.Save(this,total);
+                    Receipt.Release(Waiting,true);Waiting=null;
+                }
                 using(var output=To==null?new FileStream(tmp,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None):null)
                 using(var input=From==null?null:new Sftp.Reader(From.Engine,Source)){
                     long offset=output!=null?output.Length:stage.stamp;
@@ -142,6 +145,7 @@ namespace Workstation {
     static void EnqueueFile(FileTask job){
         if(job.From==job.To||job.Hosts.Length==0||queue.Count>=100)throw new IOException("請使用不同連線，佇列最多 100 筆。");
         job.FromKey=Receipt.SiteKey(job.From);job.ToKey=Receipt.SiteKey(job.To);
+        if(job.Waiting==null&&job.Lease==null)job.Waiting=Receipt.Save(job,-1);
         job.Queued=true;job.Refresh();
         queue.Add(job);
     }
@@ -152,9 +156,10 @@ namespace Workstation {
             return;
         }
         if(locked||queue.Count==0)return;
-        foreach(var job in queue.Where(q=>!q.Running&&!q.Done&&(!q.Failed||q.Lease!=null)&&q.Hosts.Any(h=>!windows.Any(v=>v.tabs.Contains(h))))){
-            job.Release(false);job.Failed=true;job.Progress="分頁已關閉。已開始的檔案可從「找回中斷傳輸」恢復。";
+        foreach(var job in queue.Where(q=>!q.Running&&!q.Done&&(q.Waiting!=null||q.Lease!=null)&&q.Hosts.Any(h=>!windows.Any(v=>v.tabs.Contains(h))))){
+            job.Release(false);job.Failed=true;job.Progress="分頁已關閉。請在原站台找回佇列。";
         }
+        queue.RemoveAll(q=>q.Failed&&!q.Running&&q.Lease==null&&q.Waiting==null);
         var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&q.Due<=DateTime.UtcNow&&
             (q.Parent==null||q.Parent.Done)&&q.Hosts.All(t=>!t.Files.Busy&&Live(t,t.Epoch)));
         if(task==null)return;
@@ -202,7 +207,7 @@ namespace Workstation {
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var bar=new WrapPanel();page.Children.Add(bar);
         if(paneRuns.Count>0)bar.Children.Add(PeekAction("窗格複製  "+paneRuns.Count,()=>{d.Close();ShowPaneJobs();}));
-        var note=Info("重開後請登入原站台並找回已開始的檔案。路徑及進度紀錄由 Windows 加密，暫存檔保留於目的地。");page.Children.Add(note);
+        var note=Info("重開後請登入原站台，從「找回中斷傳輸」核對待傳檔案、目錄和續傳進度。");page.Children.Add(note);
         var list=StudioList();root.Children.Add(list);
         Func<FileTask> pick=()=>list.SelectedItem==null?null:(FileTask)((ListBoxItem)list.SelectedItem).Tag;
         string last=null;
@@ -229,7 +234,7 @@ namespace Workstation {
             if(open.ShowDialog(d)!=true||!Live(t,epoch))return;
             try{
                 if(queue.Count+open.FileNames.Length>100)throw new IOException("超過佇列上限。");
-                foreach(string file in open.FileNames)EnqueueFile(new FileTask{Source=file,To=t,Dest=Sftp.Join(t.Files.Directory,Path.GetFileName(file))});
+                AddBatch(open.FileNames.Select(file=>new FileTask{Source=file,To=t,Dest=Sftp.Join(t.Files.Directory,Path.GetFileName(file))}).ToArray());
                 render();
             }catch(Exception ex){note.Text=ex.Message;}
         }));
@@ -240,7 +245,7 @@ namespace Workstation {
                 if(dir.ShowDialog()!=System.Windows.Forms.DialogResult.OK||!Live(t,epoch))return;
                 try{
                     if(queue.Count+selected.Length>100||selected.Any(x=>!RemoteDrag.ValidName(x.Name)))throw new IOException("檔名不適用於 Windows 或超過佇列上限。");
-                    foreach(var entry in selected)EnqueueFile(new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,entry.Name),Dest=Path.Combine(dir.SelectedPath,entry.Name)});
+                    AddBatch(selected.Select(entry=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,entry.Name),Dest=Path.Combine(dir.SelectedPath,entry.Name)}).ToArray());
                     render();
                 }catch(Exception ex){note.Text=ex.Message;}
             }
@@ -279,6 +284,7 @@ namespace Workstation {
                     var pending=new HashSet<FileTask>{q};
                     foreach(var child in queue)if(child.Parent!=null&&pending.Contains(child.Parent))pending.Add(child);
                     if(pending.Count>1&&!Confirm(d,"移除子項目","同時移除尚未執行的 "+(pending.Count-1)+" 個子項目？"))return;
+                    foreach(var child in pending)child.Release(true);
                     queue.RemoveAll(pending.Contains);
                 }else{q.Release(true);queue.Remove(q);}
                 render();

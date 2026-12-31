@@ -65,7 +65,7 @@ namespace Workstation {
             }
         }catch(Exception ex){if(owner.IsVisible&&!locked)MessageBox.Show(owner,ex.Message,"遠端編輯");}
     }
-    void EditBuffer(Window owner,Session t,int epoch,string path,StudioRow data){
+    bool EditBuffer(Window owner,Session t,int epoch,string path,StudioRow data,string restored=null){
         if(!ObjectId(data.key))throw new InvalidDataException();
         var raw=Convert.FromBase64String(data.text);string original=StrictText.GetString(raw),initial=LocalText(raw);
         var d=Sheet("遠端編輯",1060,674);d.Owner=owner;
@@ -99,7 +99,21 @@ namespace Workstation {
         };
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(220)};
         timer.Tick+=delegate{timer.Stop();if(d.IsVisible)paint();};d.Closed+=delegate{timer.Stop();};
-        edit.TextChanged+=delegate{dirty=edit.Text!=initial;timer.Stop();if(color)timer.Start();};
+        var journal=new EditJournal(t,path,data.key);
+        var checkpointDraft=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
+        Func<bool> keep=delegate{
+            checkpointDraft.Stop();
+            try{
+                if(dirty&&!saved)journal.Store(Edited(edit.Text,original));else journal.Clear();
+                return true;
+            }catch(Exception ex){note.Text="未能備份草稿。"+ex.Message;return false;}
+        };
+        checkpointDraft.Tick+=delegate{keep();};
+        edit.TextChanged+=delegate{
+            dirty=edit.Text!=initial;timer.Stop();if(color)timer.Start();
+            if(!checkpointDraft.IsEnabled)checkpointDraft.Start();
+        };
+        if(restored!=null)edit.Text=restored;
         edit.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((sender,e)=>number()));
         edit.SelectionChanged+=delegate{if(color){timer.Stop();timer.Start();}};
         Action next=delegate{
@@ -141,7 +155,7 @@ namespace Workstation {
                 if(!d.IsVisible||String.IsNullOrEmpty(diff.text)||!ReviewPatch(d,"確認遠端變更",t.Target.Endpoint+"    ·    "+path,diff.text,true))return;
                 await SaveChecked(t,epoch,path,data.key,changed);
                 t.Files.Loaded=false;saved=true;busy(false);d.Close();
-                if(owner!=w&&owner.IsVisible)owner.Close();
+                if(restored==null&&owner!=w&&owner.IsVisible)owner.Close();
                 if(t==active&&t.Files.Open)Request(t,Sftp.List,t.Files.Directory,null);
             }catch(Exception ex){note.Text=ex.Message;}finally{busy(false);}
         };
@@ -156,10 +170,24 @@ namespace Workstation {
             if(e.Key==Key.F){search.Focus();search.SelectAll();e.Handled=true;}
             if(e.Key==Key.S){save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));e.Handled=true;}
         };
+        bool discard=false;
         d.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){
-            if(!locked&&!saved&&(waiting||dirty&&!Confirm(d,"關閉編輯器","放棄尚未寫回的內容？")))e.Cancel=true;
+            if(saved||!dirty&&!waiting)return;
+            if(waiting&&!locked){e.Cancel=true;return;}
+            if(!locked){
+                var answer=MessageBox.Show(d,"保留草稿以便稍後繼續？\n「否」放棄這次修改。","關閉編輯器",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.Yes);
+                if(answer==MessageBoxResult.Cancel){e.Cancel=true;return;}
+                discard=answer==MessageBoxResult.No;
+            }
+            if(!discard&&!keep()&&!locked)e.Cancel=true;
+        };
+        d.Closed+=delegate{
+            checkpointDraft.Stop();
+            if(!saved&&dirty&&!discard&&keep())RecordNotice("已保留編輯草稿","從快速搜尋選「找回編輯草稿」。",t);
+            journal.DisposeRecord(saved||discard||!dirty);
         };
         d.ContentRendered+=delegate{edit.Focus();number();};d.ShowDialog();
+        return saved;
     }
  }
 }

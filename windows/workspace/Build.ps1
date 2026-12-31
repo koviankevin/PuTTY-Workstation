@@ -31,6 +31,9 @@ $options+=(Join-Path $PSScriptRoot 'PaneMenu.cs')
 $options+=(Join-Path $PSScriptRoot 'LiveEdit.cs')
 $options+=(Join-Path $PSScriptRoot 'Recovery.cs')
 $options+=(Join-Path $PSScriptRoot 'WorkspaceReturn.cs')
+foreach($unit in 'RestoreState','DraftRecovery','RemoteSearch','PreviewTabs','CompareHosts'){
+    $options+=(Join-Path $PSScriptRoot "$unit.cs")
+}
 if($TestBuild){
     $options+='/define:TEST_BUILD'
     $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')
