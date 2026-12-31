@@ -348,7 +348,7 @@ namespace Workstation {
         try{tip.IsOpen=true;return drag.Start();}
         finally{tip.IsOpen=false;drag.ShiftReleased=null;}
     }
-    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane,bool automatic,PaneItem[] batch=null){
+    async Task DragTerminalFile(Session t,int epoch,byte[] bytes,bool inPane,bool automatic,PaneItem[] batch=null,bool insert=false){
         int button=System.Windows.Forms.SystemInformation.MouseButtonsSwapped?2:1;
         if(GetAsyncKeyState(button)>=0||GetAsyncKeyState(27)<0)return;
         var state=t.Files;int revision=t.DirectoryRevision;
@@ -361,6 +361,7 @@ namespace Workstation {
             using(var route=inPane?new PaneRoute(t,w,bytes):null)
             using(var drag=!inPane?new RemoteDrag(t,source,current):
                 RoutedDrag(t,route,batch,bytes,current)){
+                if(route!=null)route.Insert=insert;
                 bool copied=false;Exception failure=null;
                 // OLE may return immediately on Escape. Keep the tab's
                 // bridge reserved until any outstanding metadata call ends.
@@ -368,7 +369,7 @@ namespace Workstation {
                 catch(Exception ex){failure=ex;}
                 finally{if(route!=null)route.Hide();}
                 if(route!=null){
-                    await route.Lookup;
+                    await route.Drain();
                     if(route.Inside&&failure==null&&current()&&!drag.UserCancelled&&!drag.Requested){
                         if(drag.Manifest!=null){
                             drag.Cancel();
@@ -434,7 +435,11 @@ namespace Workstation {
             try{bytes=await Task.Run(()=>Sftp.Operation(t.Engine,15,".",((char)kind).ToString()));}
             finally{t.Files.Busy=false;}
             if(!Live(t,epoch)||t!=active||!w.IsEnabled)return;
-            if(kind==14||kind==15||kind==18||kind==19){
+            if(kind==26){
+                await DragTerminalFile(t,epoch,bytes,true,false,null,true);
+            }else if(kind==25||kind==28){
+                await TerminalMenu(t,epoch,bytes,kind==25);
+            }else if(kind==14||kind==15||kind==18||kind==19){
                 await DragTerminalFile(t,epoch,bytes,kind==15||kind==19,automatic);
             }else if(kind==13||kind==17){
                 int revision=t.DirectoryRevision;

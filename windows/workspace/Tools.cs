@@ -168,7 +168,7 @@ namespace Workstation {
         }catch(Exception e){Warn(e.Message);}
     }
     void TabEvent(Session t,int kind){
-        if(kind>0&&(kind&255)>=20&&(kind&255)<=23){
+        if(kind>0&&((kind&255)>=20&&(kind&255)<=23||(kind&255)==27)){
             PaneGesture(t,kind&255,kind>>8);
             return;
         }
@@ -195,7 +195,7 @@ namespace Workstation {
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
         }else if(kind==4&&t==active&&!locked&&w.IsEnabled)Picture(t);
-        else if(kind>=7&&kind<=19&&!locked&&w.IsEnabled)SmartAction(t,kind);
+        else if((kind>=7&&kind<=19||kind==25||kind==26||kind==28)&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6){
             LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
             if(kind==5)TrackPicture(t);

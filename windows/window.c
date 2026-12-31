@@ -2449,7 +2449,8 @@ enum {
     PICK_AUTO = 16, PICK_PANE_AUTO = 17,
     DRAG_AUTO = 18, DRAG_PANE_AUTO = 19,
     MULTI_PICK = 20, MULTI_RELEASE = 21, MULTI_CLEAR = 22, MULTI_DRAG = 23,
-    PRESS_SELECTED = 24
+    PRESS_SELECTED = 24, PANE_MENU = 25, INSERT_PATH = 26,
+    MULTI_INSERT = 27, PLAIN_MENU = 28, HOVER_FOLDER = 29
 };
 
 static void multi_event(WinGuiSeat *wgs, unsigned kind)
@@ -2531,6 +2532,15 @@ static void finish_work_pick(WinGuiSeat *wgs, bool drag, bool control)
         ReleaseCapture();
     if (!data)
         return;
+    if (kind == INSERT_PATH) {
+        if (!drag)
+            strbuf_free(data);
+        else if (wgs->ws_multi)
+            queue_multi(wgs, MULTI_INSERT, data);
+        else
+            work_pick(wgs, INSERT_PATH, data);
+        return;
+    }
     if (kind == PRESS_SELECTED && !drag) {
         strbuf_free(data);
         clear_multi(wgs, true);
@@ -2688,6 +2698,42 @@ static bool pane_pick(WinGuiSeat *wgs, int x, int y, bool file)
                     WS_HISTORY_CLIP);
     return true;
 }
+
+static bool work_text_cell(WinGuiSeat *wgs, int x, int y)
+{
+    termline *line = term_get_line(wgs->term, y);
+    unsigned c = line->chars[x].chr;
+    term_release_line(line);
+    return !pane_bar(c) && c != ' ' && c != (CSET_ASCII | ' ');
+}
+
+static strbuf *work_line_snapshot(WinGuiSeat *wgs, int x, int y, bool *url)
+{
+    Terminal *term = wgs->term;
+    if (!wgs->ws_history)
+        wgs->ws_history = strbuf_new_nm();
+    strbuf_clear(wgs->ws_history);
+    term_copy_logical_line(term, y, x + 1, false, WS_HISTORY_CLIP);
+    size_t n = pick_length(wgs->ws_history);
+    strbuf_clear(wgs->ws_history);
+    term_copy_logical_line(term, y, term->cols, true, WS_HISTORY_CLIP);
+    if (url) *url = work_url_at(wgs, n);
+    strbuf *line = wgs->ws_history;
+    wgs->ws_history = strbuf_new_nm();
+    put_uint32(wgs->ws_history, n);
+    put_uint32(wgs->ws_history, x);
+    put_uint32(wgs->ws_history, y);
+    put_uint32(wgs->ws_history, term->cols);
+    put_uint32(wgs->ws_history, term->rows);
+    put_uint32(wgs->ws_history, term->disptop != 0);
+    put_stringz(wgs->ws_history, term->workstation_cwd);
+    put_datapl(wgs->ws_history, ptrlen_from_strbuf(line));
+    strbuf_free(line);
+    strbuf *snap = wgs->ws_history;
+    wgs->ws_history = NULL;
+    return snap;
+}
+
 #endif
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
@@ -2873,6 +2919,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             return MAKELONG(wgs->term->cols, wgs->term->rows);
           case 11: return MAKELONG(wgs->font_width, wgs->font_height);
           case 12: return MAKELONG(wgs->offset_width, wgs->offset_height);
+          case 13: {
+            int x = LOWORD(lParam), y = HIWORD(lParam);
+            if (wgs->session_closed || wgs->ws_history || wgs->ws_pick ||
+                x >= wgs->term->cols || y >= wgs->term->rows) return 0;
+            wgs->ws_history = strbuf_new_nm();
+            bool valid = pane_pick(wgs, x, y, true);
+            strbuf *snap = wgs->ws_history;
+            wgs->ws_history = NULL;
+            if (!valid) { strbuf_free(snap); return 0; }
+            wgs->ws_pick = snap;
+            wgs->ws_pick_kind = HOVER_FOLDER;
+            SetTimer(hwnd, 0x5453, 15000, NULL);
+            return 1;
+          }
           default: return 0;
         }
         return 1;
@@ -3308,6 +3368,36 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
       case WM_MBUTTONUP:
       case WM_RBUTTONUP:
 #ifdef PUTTY_WORKSTATION
+        if (message == WM_RBUTTONUP && wgs->ws_file_menu) {
+            wgs->ws_file_menu = false;
+            return 0;
+        }
+        if (message == WM_RBUTTONDOWN)
+            wgs->ws_file_menu = false;
+        if (message == WM_RBUTTONDOWN && (wParam & MK_CONTROL) &&
+            !(wParam & (MK_SHIFT | MK_LBUTTON)) && workstation_tab &&
+            (GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD) &&
+            !is_alt_pressed() && !wgs->ws_remote_keys && !wgs->ws_history &&
+            !wgs->term->disptop && !wgs->ws_file_press) {
+            int x = TO_CHR_X(X_POS(lParam)), y = TO_CHR_Y(Y_POS(lParam));
+            if (x >= 0 && y >= 0 && x < wgs->term->cols && y < wgs->term->rows &&
+                work_text_cell(wgs, x, y)) {
+                KillTimer(hwnd, 0x5454);
+                SetFocus(hwnd);
+                PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_ACTIVE, 0, (LPARAM)hwnd);
+                wgs->ws_history = strbuf_new_nm();
+                bool pane = pane_pick(wgs, x, y, true);
+                strbuf *snap = wgs->ws_history;
+                wgs->ws_history = NULL;
+                if (!pane) {
+                    strbuf_free(snap);
+                    snap = work_line_snapshot(wgs, x, y, NULL);
+                }
+                wgs->ws_file_menu = true;
+                work_pick(wgs, pane ? PANE_MENU : PLAIN_MENU, snap);
+                return 0;
+            }
+        }
         if (message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN)
             clear_multi(wgs, true);
         if (wgs->ws_file_press && message == WM_RBUTTONDOWN) {
@@ -3348,6 +3438,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                     wgs->ws_picking = false;
                     bool marked = wgs->ws_multi && !(wParam & (MK_CONTROL|MK_SHIFT)) &&
                         marked_cell(wgs->term, TO_CHR_X(X_POS(lParam)), TO_CHR_Y(Y_POS(lParam)));
+                    if (is_alt_pressed() && !(wParam & MK_SHIFT) && !wgs->ws_remote_keys &&
+                        !wgs->ws_history && !wgs->term->disptop) {
+                        int x = TO_CHR_X(X_POS(lParam)), y = TO_CHR_Y(Y_POS(lParam));
+                        if (x >= 0 && y >= 0 && x < wgs->term->cols && y < wgs->term->rows) {
+                            if (!marked_cell(wgs->term, x, y))
+                                clear_multi(wgs, true);
+                            wgs->ws_history = strbuf_new_nm();
+                            if (pane_pick(wgs, x, y, true)) {
+                                begin_work_pick(wgs, INSERT_PATH, lParam);
+                                return 0;
+                            }
+                            strbuf_free(wgs->ws_history);
+                            wgs->ws_history = NULL;
+                        }
+                    }
                     if ((!marked && !(wParam & MK_CONTROL)) || (wParam & MK_SHIFT) || is_alt_pressed())
                         clear_multi(wgs, true);
                     if ((marked || (wParam & MK_CONTROL)) &&
@@ -3370,30 +3475,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                             clear_multi(wgs, true);
                             return 0;
                         }
-                        strbuf_clear(wgs->ws_history);
-                        term_copy_logical_line(term, y, x + 1, false, WS_HISTORY_CLIP);
-                        size_t n = pick_length(wgs->ws_history);
-                        strbuf_clear(wgs->ws_history);
-                        term_copy_logical_line(term, y, term->cols, true, WS_HISTORY_CLIP);
+                        bool url = false;
+                        strbuf *snap = work_line_snapshot(wgs, x, y, file ? NULL : &url);
                         unsigned kind = file ? PICK_FILE : PICK_URL;
-                        if (!file && !work_url_at(wgs, n)) {
+                        if (!file && !url) {
+                            wgs->ws_history = strbuf_new_nm();
                             if (pane_pick(wgs, x, y, true)) {
+                                strbuf_free(snap);
                                 begin_work_pick(wgs, PICK_PANE_AUTO, lParam);
                                 return 0;
                             }
+                            strbuf_free(wgs->ws_history);
                             kind = PICK_AUTO;
                         }
-                        strbuf *line = wgs->ws_history;
-                        wgs->ws_history = strbuf_new_nm();
-                        put_uint32(wgs->ws_history, n);
-                        put_uint32(wgs->ws_history, x);
-                        put_uint32(wgs->ws_history, y);
-                        put_uint32(wgs->ws_history, term->cols);
-                        put_uint32(wgs->ws_history, term->rows);
-                        put_uint32(wgs->ws_history, term->disptop != 0);
-                        put_stringz(wgs->ws_history, term->workstation_cwd);
-                        put_datapl(wgs->ws_history, ptrlen_from_strbuf(line));
-                        strbuf_free(line);
+                        wgs->ws_history = snap;
                         begin_work_pick(wgs, kind, lParam);
                         return 0;
                     }
@@ -4131,7 +4226,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             clear_multi(wgs, true);
             return 0;
         }
-        if (message == WM_KEYDOWN && wParam != VK_CONTROL)
+        if (message == WM_KEYDOWN && wParam != VK_CONTROL && wParam != VK_MENU)
             clear_multi(wgs, true);
 #endif
         /*

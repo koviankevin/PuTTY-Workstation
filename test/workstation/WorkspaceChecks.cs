@@ -393,6 +393,12 @@ namespace Workstation {
                 var report="PW-FILE-1 "+(width*i)+" "+expected.Length+" "+digest+" "+
                     Convert.ToBase64String(Encoding.UTF8.GetBytes(directory))+"\n";
                 var verified=pane.Confirmed(Encoding.ASCII.GetBytes(report));
+                PostMessage(t.Handle,516,(IntPtr)10,point);
+                PostMessage(t.Handle,517,(IntPtr)8,point);
+                Pump(175);
+                var context=new PaneFile(Sftp.Operation(t.Engine,15,".",((char)25).ToString()));
+                Check(context.Coordinates==pane.Coordinates&&context.Confirmed(Encoding.ASCII.GetBytes(report)).Name==expected,
+                    "Ctrl right-click uses the exact wrapped file row "+(i+1));
                 Check(pane.Coordinates.All(c=>c==' '||Char.IsDigit(c))&&verified.Name==expected&&
                     verified.PaneDirectory==directory&&FilePick.Line(verified.Name)==123&&
                     RemotePath(directory,FilePick.Suggest(verified.Name))==directory+"/"+expected.Split(':')[0],
@@ -422,6 +428,13 @@ namespace Workstation {
                     "Ctrl-only drag keeps original pane row "+(i+1));
             }
             const string mapHeader="PW-MAP-1 1 2 @0 80 24\n";
+            var singlePane=new PaneGrid(Encoding.ASCII.GetBytes(mapHeader+"%3 0 0 80 23 L2M=\n"));
+            Check(singlePane.At(40,10).Directory=="/c","single pane relay target");
+            string pairs=CompareLines("a\nb\nc","a\nadd\nb\nc");
+            Check(pairs.Contains("+ 2   add")&&!pairs.Contains("- "),"compare aligns inserted lines");
+            Check(CompareLines("same\none","same\ntwo").Contains("- 2   one"),"compare shows original line numbers");
+            Check(CompareLines("one\r\ntwo","one\ntwo").Contains("文字相同"),"compare normalizes line breaks");
+            Check(CompareLines(new string('\n',3000),new string('\n',3001)).Contains("依行號"),"compare bounds alignment memory");
             const string leftBox="%1 0 0 39 23 L2E=\n";
             var layout=new PaneGrid(Encoding.ASCII.GetBytes(mapHeader+leftBox+"%2 40 0 40 23 L2I=\n"));
             Check(layout.At(0,0).Directory=="/a"&&layout.At(38,22).Id=="%1"&&

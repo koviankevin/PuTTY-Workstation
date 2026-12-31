@@ -202,6 +202,7 @@ namespace Workstation {
                         Func<FolderDragProgress,RemoteEntry[]> resolve,Func<bool> current){
         engine=owner.Engine;transfer=owner.Files;valid=current;Route=route;
         deferred=delegate{
+            route.External=true;
             var meter=new FolderDragProgress(transfer,()=>Cancelled){Roots=count};
             progress=meter;
             return PrepareBatch(owner,count,resolve,meter);
@@ -248,7 +249,7 @@ namespace Workstation {
         if(Cancelled||Manifest!=null&&(Manifest.IsFaulted||Manifest.IsCanceled))return 0x40101;
         if((keys&4)==0&&ShiftReleased!=null){ShiftReleased();ShiftReleased=null;}
         if((keys&1)!=0)return 0;
-        if(Route!=null&&Route.Release())return 0x40101;
+        if(Route!=null&&(Route.Release()||Route.Insert))return 0x40101;
         released=true;return 0x40100;
     }
     public int GiveFeedback(uint effect){
@@ -269,7 +270,7 @@ namespace Workstation {
         Marshal.ThrowExceptionForHR(SHCreateStdEnumFmtEtc(formats.Length,formats,out result));return result;
     }
     public int QueryGetData(ref FORMATETC f){
-        if(Cancelled||f.dwAspect!=DVASPECT.DVASPECT_CONTENT)return Unsupported;
+        if(Cancelled||Route!=null&&Route.Insert||f.dwAspect!=DVASPECT.DVASPECT_CONTENT)return Unsupported;
         if(f.cfFormat==Contents&&(f.tymed&TYMED.TYMED_ISTREAM)!=0&&f.lindex>=-1&&
            f.lindex<(files==null?1:files.Length))return 0;
         if((f.cfFormat==Descriptor||f.cfFormat==Preferred)&&(f.tymed&TYMED.TYMED_HGLOBAL)!=0)return 0;

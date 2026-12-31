@@ -1,6 +1,7 @@
 # ws-copy-v1. Appended only to the fixed ws-pane query for a confirmed
 # remote copy. Request data and flow control use stdin, never shell syntax.
 import contextlib
+import shlex
 import stat
 import time
 
@@ -46,6 +47,7 @@ class RemoteCopy:
         self.count = self.total = self.sent = self.done = 0
         self.skipped = self.renamed = self.replaced = 0
         self.next_report = 0
+        self.used = set()
 
     def progress(self, phase, force=False):
         if force or time.monotonic() >= self.next_report:
@@ -54,16 +56,68 @@ class RemoteCopy:
                 raise CopyStop('cancel')
             self.next_report = time.monotonic() + .12
 
+    def checksum(self, parent, name, before):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        digest = hashlib.sha256()
+        with os.fdopen(fd, 'rb') as stream:
+            if stamp(os.fstat(fd)) != stamp(before):
+                raise CopyStop('changed')
+            for chunk in iter(lambda: stream.read(1024*1024), b''):
+                self.progress('scan')
+                digest.update(chunk)
+            if stamp(os.fstat(fd)) != stamp(before) or stamp(info(parent, name)) != stamp(before):
+                raise CopyStop('changed')
+        return digest.digest()
+
+    def smart_target(self, parent, name, dest, before):
+        # Only merge real directories. Never replace a differing file.
+        folder, leaf = os.path.split(dest)
+        if folder not in self.parents:
+            return dest  # the new parent will be created exclusively
+        with directory(folder) as out:
+            if stamp(os.fstat(out))[:2] != self.parents[folder]:
+                raise CopyStop('changed')
+            old = info(out, leaf)
+            if old is not None and dest not in self.used:
+                if stat.S_ISDIR(before.st_mode) and stat.S_ISDIR(old.st_mode):
+                    self.parents[dest] = stamp(old)[:2]
+                    self.used.add(dest)
+                    return dest
+            stem, ext = (leaf, b'') if stat.S_ISDIR(before.st_mode) else os.path.splitext(leaf)
+            n = 1
+            digest = None
+            while old is not None or dest in self.used:
+                self.progress('scan')
+                if (old is not None and stat.S_ISREG(before.st_mode)
+                        and stat.S_ISREG(old.st_mode) and before.st_size == old.st_size):
+                    if digest is None:
+                        digest = self.checksum(parent, name, before)
+                    if digest == self.checksum(out, leaf, old):
+                        self.skipped += 1
+                        return None
+                n += 1
+                leaf = stem + b' (%d)' % n + ext
+                dest = os.path.join(folder, leaf)
+                old = info(out, leaf)
+            self.renamed += int(n > 1)
+            self.used.add(dest)
+            return dest
+
     def scan(self, parent, name, source, dest, before, old=None, depth=0):
         self.count += 1
         if self.count > 10000 or depth > 50:
             raise CopyStop('limit')
         self.progress('scan')
+        if self.smart and (stat.S_ISREG(before.st_mode) or stat.S_ISDIR(before.st_mode)):
+            dest = self.smart_target(parent, name, dest, before)
+            if dest is None:
+                return
         if stat.S_ISREG(before.st_mode):
             self.total += before.st_size
             self.plan.append((source, dest, before, old))
         elif stat.S_ISDIR(before.st_mode):
-            self.plan.append((source, dest, before, None))
+            if dest not in self.parents:
+                self.plan.append((source, dest, before, None))
             fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
             try:
                 if stamp(os.fstat(fd)) != stamp(before):
@@ -79,6 +133,7 @@ class RemoteCopy:
             self.skipped += 1
 
     def prepare(self, target, roots, policy):
+        self.smart = policy == 'smart'
         used = set()
         checked = {}
         originals = set()
@@ -103,6 +158,9 @@ class RemoteCopy:
                         raise CopyStop('changed')
                     if stamp(os.fstat(fd))[:2] == self.parents[target]:
                         self.skipped += 1
+                        continue
+                    if self.smart:
+                        self.scan(fd, name, source, os.path.join(target, name), src)
                         continue
                     dest = name
                     old = info(out, dest)
@@ -189,7 +247,10 @@ class RemoteCopy:
         if not request.endswith(b'\n'):
             raise CopyStop('path')
         digest, dest, policy, *args = request.decode('ascii').split()
-        if policy not in ('rename', 'skip', 'replace') or not 1 <= len(args) <= 32:
+        folder = None
+        if args and args[0].startswith('to:'):
+            folder = base64.b64decode(args.pop(0)[3:], validate=True)
+        if policy not in ('rename', 'skip', 'replace', 'smart', 'insert') or not 1 <= len(args) <= 32:
             raise CopyStop('path')
         view = pane_map()
         if hashlib.sha256(view.encode('ascii')).hexdigest() != digest:
@@ -207,7 +268,17 @@ class RemoteCopy:
                     any(unicodedata.category(c) in ('Cc', 'Cf') for c in source.decode('utf-8'))):
                 raise CopyStop('path')
             roots.append((source, size))
-        self.prepare(panes[dest], roots, policy)
+        if policy == 'insert':
+            # Literal text goes only to the still-bound pane, with no Enter.
+            text = ' '.join(shlex.quote(p.decode('utf-8')) for p, _ in roots)
+            if folder or len(text.encode('utf-8')) > 8192 or view != pane_map():
+                raise CopyStop('pane')
+            tm('send-keys', '-t', dest, '-l', '--', text)
+            return
+        target = folder if folder is not None else panes[dest]
+        if not target.startswith(b'/') or len(target) > 4096 or b'\x00' in target:
+            raise CopyStop('path')
+        self.prepare(target, roots, policy)
         if view != pane_map():
             raise CopyStop('pane')
         self.execute()

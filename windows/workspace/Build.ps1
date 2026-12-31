@@ -26,6 +26,8 @@ foreach($ref in 'System.Runtime','System.Runtime.WindowsRuntime','System.Runtime
 }
 $options+=(Join-Path $PSScriptRoot 'MultiPick.cs')
 $options+=(Join-Path $PSScriptRoot 'PaneCopy.cs')
+$options+=(Join-Path $PSScriptRoot 'PaneRelay.cs')
+$options+=(Join-Path $PSScriptRoot 'PaneMenu.cs')
 if($TestBuild){
     $options+='/define:TEST_BUILD'
     $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')

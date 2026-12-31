@@ -79,6 +79,41 @@ class Copies(unittest.TestCase):
             self.assertTrue((y/'keep').exists())
         self.assertTrue((self.b/'dir (2)').is_dir())
 
+    def test_smart_merge(self):
+        x, y = self.a/'nested', self.b/'nested'
+        for folder in x, y:
+            folder.mkdir()
+            (folder/'same.txt').write_text('unchanged')
+            (folder/'changed.txt').write_text(folder.parent.name)
+        (x/'new').mkdir()
+        (y/'keep').touch()
+        (y/'link').symlink_to(self.c)
+        (x/'link').mkdir()
+        job = Job()
+        job.prepare(self.out, roots(x), 'smart')
+        job.execute()
+        self.assertEqual(job.skipped, 1)
+        self.assertEqual(job.renamed, 2)
+        self.assertEqual((y/'changed.txt').read_text(), 'b')
+        self.assertEqual((y/'changed (2).txt').read_text(), 'a')
+        self.assertTrue((y/'keep').exists() and (y/'new').is_dir())
+        self.assertFalse((y/'same (2).txt').exists())
+        self.assertTrue((y/'link').is_symlink() and (y/'link (2)').is_dir())
+        again = Job()
+        again.prepare(path(y), roots(x/'changed.txt'), 'smart')
+        again.execute()
+        self.assertEqual(again.skipped, 1)
+        self.assertFalse((y/'changed (3).txt').exists())
+
+    def test_smart_cancel_no_writes(self):
+        for folder in self.a, self.b:
+            (folder/'item.txt').write_bytes(b'1'*2097152)
+        job = Job()
+        job.cancel = 'scan'
+        with self.assertRaisesRegex(CopyStop, 'cancel'):
+            job.prepare(self.out, roots(self.a/'item.txt'), 'smart')
+        self.assertEqual(list(self.b.iterdir()), [self.b/'item.txt'])
+
     def test_replace_preserves_selected_sources(self):
         for paths in ((self.a/'item.txt', self.b/'item.txt'), (self.a/'item.txt',)):
             job = Job()

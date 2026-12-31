@@ -52,6 +52,7 @@ namespace Workstation {
     static RemoteDrag RoutedDrag(Session t,PaneRoute route,PaneItem[] items,byte[] start,Func<bool> current){
         return new RemoteDrag(t,route,items==null?1:items.Length,meter=>{
             route.Lookup.Wait();meter.Check();
+            if(route.Probe!=null)route.Probe.Wait();
             if(items==null)return new[]{TerminalFile(t,start,true)};
             // A stale rectangle or a changed cwd invalidates the whole drop.
             // Validate before exposing even one descriptor to Explorer.
@@ -111,10 +112,10 @@ namespace Workstation {
                 if(picks.Revision==version)ClearPicks(t);
                 return;
             }
-            if(kind==23){
+            if(kind==23||kind==27){
                 var batch=picks.Items.ToArray();
                 ClearPicks(t);
-                if(batch.Length!=0)await DragTerminalFile(t,epoch,bytes,true,false,batch);
+                if(batch.Length!=0)await DragTerminalFile(t,epoch,bytes,true,false,batch,kind==27);
                 return;
             }
             if(item!=null){

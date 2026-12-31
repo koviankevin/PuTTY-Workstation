@@ -202,6 +202,23 @@ def grep_index(path, term, size):
 
 def studio(request):
     op, *args = request
+    if op in ("folder", "make", "discard"):
+        dest = absolute(args[0])
+        parent, name = os.path.split(dest)
+        check(parent == os.path.realpath(parent))
+        with directory_fd(parent) as fd:
+            if op == "discard":
+                part = args[1]
+                check(re.fullmatch(r"\.pw-[a-f0-9]{32}\.part", part))
+                st = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                check(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid()
+                      and st.st_nlink == 1 and not st.st_mode & 0o077)
+                os.unlink(part, dir_fd=fd)
+            else:
+                if op == "make":
+                    os.mkdir(name, 0o700, dir_fd=fd)
+                check(stat.S_ISDIR(os.stat(name or ".", dir_fd=fd, follow_symlinks=False).st_mode))
+        return dict(text="ok")
     if op == "grep":
         return grep_index(*args)
     if op == "process":

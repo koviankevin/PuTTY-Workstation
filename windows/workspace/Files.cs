@@ -30,6 +30,7 @@ namespace Workstation {
  }
  internal class FileState {
     public string Directory=".", Note="";
+    internal string Reveal;
     public bool Open, Busy, Error, Loaded, PendingOpen;
     public volatile bool Cancel;
     public volatile string Progress="";
@@ -342,6 +343,11 @@ namespace Workstation {
         Field("Remote").IsEnabled=Entries.IsEnabled=!state.Busy;
         Entries.ItemsSource=null;
         Entries.ItemsSource=state.Entries;
+        if(!state.Busy&&state.Reveal!=null){
+            var row=state.Error?null:state.Entries.FirstOrDefault(e=>e.Name==state.Reveal);
+            state.Reveal=null;
+            if(row!=null){Entries.SelectedItem=row;Entries.ScrollIntoView(row);}
+        }
     }
 
     void Upload(){

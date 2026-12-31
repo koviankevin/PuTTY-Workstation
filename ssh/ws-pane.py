@@ -102,7 +102,7 @@ def pane_map():
     if not worker or not os.environ.get('SSH_CONNECTION'):
         raise ValueError()
     client, panes = pane_view(worker)
-    if not 2 <= len(panes) <= 128:
+    if not 1 <= len(panes) <= 128:
         raise ValueError()
     head = b' '.join((client[0], client[1], client[3], client[4], client[5]))
     lines = ['PW-MAP-1 ' + head.decode('ascii')]

@@ -171,6 +171,7 @@ namespace Workstation {
             "    ·    "+t.Files.Directory+"\n支援檔案續傳及 SHA-256 校驗。遠端需 Python 3。請保持分頁開啟，關閉程式將清空佇列並保留未完成的 .part。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var bar=new WrapPanel();page.Children.Add(bar);
+        if(paneRuns.Count>0)bar.Children.Add(PeekAction("窗格複製  "+paneRuns.Count,()=>{d.Close();ShowPaneJobs();}));
         var note=Info("下載前先在 SFTP 選取檔案。跨主機可按 Shift 拖曳至另一個視窗的 SFTP。");page.Children.Add(note);
         var list=StudioList();root.Children.Add(list);
         Func<FileTask> pick=()=>list.SelectedItem==null?null:(FileTask)((ListBoxItem)list.SelectedItem).Tag;

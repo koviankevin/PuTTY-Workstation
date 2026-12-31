@@ -148,15 +148,17 @@ namespace Workstation {
         }
         LogTransfer(t,state.Note);FinishRequest(t);
     }
-    static void TransferTree(Session t,IList<RemoteEntry> all,string destination,DropProgress drop=null){
+    static void TransferTree(Session t,IList<RemoteEntry> all,string destination,DropProgress drop=null,FolderDragProgress meter=null){
         decimal completed=0;
         for(int i=0;i<all.Count;i++){
             var item=all[i];
+            if(meter!=null)meter.Check();
             if(t.Files.Cancel)throw new OperationCanceledException();
             string label="  "+(i+1)+" / "+all.Count+"  "+item.Name;
             if(drop==null)t.Files.Progress=label;
             else drop.Report(i,all.Count,item.Name,completed,false);
             Action<long,long> progress=(sent,total)=>{
+                if(meter!=null){meter.Check();meter.Update(i,item,sent);}
                 if(t.Files.Cancel)throw new OperationCanceledException();
                 if(drop!=null){
                     if((ulong)total!=item.Size)throw new IOException("本機檔案大小已變更。");

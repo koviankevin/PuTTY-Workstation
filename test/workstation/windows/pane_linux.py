@@ -156,7 +156,8 @@ SetEnv TMUX_TMPDIR={root}
         tm('set-option','-t','a','status-position','top')
         # Two selected files with the same name, dropped onto a third,
         # unfocused pane in a mixed horizontal/vertical layout.
-        tm('split-window','-d','-v','-t','a:0.1','-c',str(dirs[2]),'exec sleep 180')
+        typed=dirs[2]/'received'
+        tm('split-window','-d','-v','-t','a:0.1','-c',str(dirs[2]),'stty raw -echo; exec cat >received')
         view=channel('a',command+' map')
         assert len(view.splitlines())==4 and view.startswith(b'PW-MAP-1 '),view[:64]
         target=tm('display-message','-p','-t','a:0.2','#{pane_id}').strip()
@@ -172,6 +173,21 @@ SetEnv TMUX_TMPDIR={root}
         result=copy_to_third('a')
         assert result[-1]==b'PW-COPY-1 ok 2 0 1 0',result
         assert (dirs[2]/'same.txt').read_text()=='0' and (dirs[2]/'same (2).txt').read_text()=='1'
+        sub=dirs[2]/'sub folder'
+        sub.mkdir()
+        def send_request(op, args):
+            line=b' '.join([hashlib.sha256(view).hexdigest().encode(),target,op]+args)+b'\n'
+            return sp.check_output(ssh('a')+['-T','127.0.0.1',copy_command],
+                input=line+b'+\n'*32,timeout=12,env=env).splitlines()[-1]
+        params=[b'to:'+base64.b64encode(os.fsencode(sub)),inputs[0]]
+        assert send_request(b'smart',params)==b'PW-COPY-1 ok 1 0 0 0'
+        assert send_request(b'smart',params)==b'PW-COPY-1 ok 0 1 0 0'
+        assert (sub/'same.txt').read_text()=='0'
+        assert send_request(b'insert',inputs)==b'PW-COPY-1 ok 0 0 0 0'
+        expected=' '.join(shlex.quote(str(d/'same.txt')) for d in dirs[:2]).encode()
+        wait(lambda:typed.exists() and typed.read_bytes()==expected)
+        assert check('a',dirs[1])==first
+        print('PASS named folder, duplicate skip and literal paths to inactive pane without Enter')
         assert check('a',dirs[1])==first and check('b',dirs[2])==other
         assert not copy_to_third('b')[-1].startswith(b'PW-COPY-1 ok ')
         tm('kill-pane','-t','a:0.2')

@@ -96,7 +96,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.14.14'
+$tag = 'v1.15.0'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -122,6 +122,13 @@ tmux 多選測試使用同一分頁的兩個窗格，各自放入同名且內容
 
 在 Linux 執行 `python3 -B test/workstation/windows/remote_copy.py`，核對檔案、目錄、同名、變更偵測、取消及暫存清理。另用 `pane_linux.py` 測試不同 SSH 用戶端、三窗格、同名來源與失效配置。Windows 上從任一反白項目拖到同分頁另一個 tmux 窗格，確認外框、路徑及預設自動改名，測試略過、覆寫、取消及放在分隔線上，核對來源、目的地與焦點。再拖到檔案總管確認仍可下載。
 
+1.15 另以兩個可見的 SSH 工作階段測試。記下兩端目錄及測試檔雜湊，再依序核對下列操作。
+
+- 在資料夾名稱上短暫移過、停留半秒及移走。確認提示只在辨識成功後改為子目錄，重新分割後不沿用舊位置。
+- 用 Alt 拖曳含空白與單引號的檔名及多選項目。目的窗格應只收到路徑文字，不能多送換行或變更焦點。
+- Ctrl + 右鍵比較兩個檔案，涵蓋不同文字、兩張圖片與相同的二進位檔。普通右鍵及 Ctrl + 左鍵預覽仍應可用。
+- 跨連線複製同名目錄，核對智慧複製、略過及自動編號。送入背景，從佇列取消傳輸，確認未完成的暫存檔已清理、原檔完整，接著再次傳輸並檢查通知。
+
 PickChecks 在一般終端測試 OSC 7，並用 Ctrl + 左鍵及 Ctrl + Shift + 左鍵從三行路徑拖到相鄰窗格，檢查起點的座標與內容。測試點擊網址只在放開時觸發，拖過網址不開連結，點無法辨識的普通文字不開手動路徑框。另測按下時不預覽、輕微移動後放開預覽及取消捕捉。StreamingChecks 透過 Windows Shell 的 IDropTarget 測試放開修飾鍵、延遲讀取、取消和帶空格的大檔 SHA-256。
 
 手動複測時，在兩個不同目錄中放置同名、不同內容的檔案，開啟 tmux 滑鼠模式，各執行一次 `ls`。從未取得焦點的窗格按 Ctrl + 左鍵拖出，保持按住 Ctrl，跨過另一個窗格後放到檔案總管。再用 Ctrl + Shift + 左鍵拖出，起拖後放開 Ctrl + Shift。核對檔案內容與焦點。重複測試中文檔名、跨行路徑、Esc 取消及按住 Shift 時放開左鍵。後者在檔案總管可能不接受複製。
@@ -132,11 +139,11 @@ PickChecks 在一般終端測試 OSC 7，並用 Ctrl + 左鍵及 Ctrl + Shift + 
 
 PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送兩個資料夾及單一檔案。測試站獨立核對子目錄、空目錄、隱藏檔、中文檔名、空檔和同名衝突。另測掃描後取消及連線更換。手動複測時，請用合成檔案拖到不同工作目錄的左右、上下窗格，核對確認框與遠端結果。試著在確認前切換焦點，確認上傳位置保留且不回填。大檔傳輸途中按取消，確認後續項目未建立且同一連線仍能繼續傳輸。
 
-## 1.14.14 升級與輸入測試
+## 1.15.0 升級與輸入測試
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + 左鍵的 SGR 按下與放開報告各出現一次、Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.14.13 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.13 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.14.14 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.14 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -155,7 +162,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.14.14.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.15.0.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 
