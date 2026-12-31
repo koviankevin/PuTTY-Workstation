@@ -1382,8 +1382,10 @@ bool ssh_workspace_file(Backend *be, unsigned op, ptrlen path, ptrlen body,
     if (!cl || !(op == WS_LIST || op == WS_GET || op == WS_PUT || op == WS_RESUME ||
                  op == WS_MKDIR || op == WS_CLEAN || op == WS_INSPECT ||
                  ws_query(op)) ||
-        (ws_query(op) && op != WS_STUDIO && body.len) ||
-        (op == WS_STUDIO && (!body.len || body.len >= WS_FRAME_BYTES)) ||
+        (ws_query(op) && op != WS_STUDIO && op != WS_PANE_COPY && body.len) ||
+        ((op == WS_STUDIO || op == WS_PANE_COPY) &&
+         (!body.len || body.len >= WS_FRAME_BYTES)) ||
+        (op == WS_PANE_COPY && memchr(body.ptr, '\n', body.len)) ||
         !path.len || path.len > 4096 ||
         memchr(path.ptr, 0, path.len) || body.len > WS_FRAME_BYTES ||
         (op == WS_LIST && body.len) ||

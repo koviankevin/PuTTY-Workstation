@@ -49,8 +49,10 @@ namespace Workstation {
             original.Entry.Remote==now.Entry.Remote&&original.Entry.Folder==now.Entry.Folder&&
             (original.Entry.Folder||original.Entry.Size==now.Entry.Size);
     }
-    static RemoteDrag BatchDrag(Session t,PaneItem[] items,byte[] start,Func<bool> current){
-        return new RemoteDrag(t,items.Length,meter=>{
+    static RemoteDrag RoutedDrag(Session t,PaneRoute route,PaneItem[] items,byte[] start,Func<bool> current){
+        return new RemoteDrag(t,route,items==null?1:items.Length,meter=>{
+            route.Lookup.Wait();meter.Check();
+            if(items==null)return new[]{TerminalFile(t,start,true)};
             // A stale rectangle or a changed cwd invalidates the whole drop.
             // Validate before exposing even one descriptor to Explorer.
             var origin=ReadPaneItem(t,start);

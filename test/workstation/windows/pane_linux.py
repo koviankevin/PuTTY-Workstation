@@ -154,6 +154,30 @@ SetEnv TMUX_TMPDIR={root}
             verify_file(i,2+last,quoted,'')
         assert check('a',dirs[1])==first
         tm('set-option','-t','a','status-position','top')
+        # Two selected files with the same name, dropped onto a third,
+        # unfocused pane in a mixed horizontal/vertical layout.
+        tm('split-window','-d','-v','-t','a:0.1','-c',str(dirs[2]),'exec sleep 180')
+        view=channel('a',command+' map')
+        assert len(view.splitlines())==4 and view.startswith(b'PW-MAP-1 '),view[:64]
+        target=tm('display-message','-p','-t','a:0.2','#{pane_id}').strip()
+        assert any(line.startswith(target+b' ') and line.endswith(base64.b64encode(os.fsencode(dirs[2])))
+                   for line in view.splitlines()[1:])
+        script=source.read_text()+'\n'+source.with_name('ws-copy.py').read_text()
+        copy_command='python3 -I -c '+shlex.quote(script)+' copy'
+        inputs=[b'1:'+base64.b64encode(os.fsencode(d/'same.txt')) for d in dirs[:2]]
+        request_line=b' '.join([hashlib.sha256(view).hexdigest().encode(),target,b'rename']+inputs)+b'\n'
+        def copy_to_third(name):
+            return sp.check_output(ssh(name)+['-T','127.0.0.1',copy_command],
+                input=request_line+b'+\n'*16,timeout=12,env=env).splitlines()
+        result=copy_to_third('a')
+        assert result[-1]==b'PW-COPY-1 ok 2 0 1 0',result
+        assert (dirs[2]/'same.txt').read_text()=='0' and (dirs[2]/'same (2).txt').read_text()=='1'
+        assert check('a',dirs[1])==first and check('b',dirs[2])==other
+        assert not copy_to_third('b')[-1].startswith(b'PW-COPY-1 ok ')
+        tm('kill-pane','-t','a:0.2')
+        assert copy_to_third('a')==[b'PW-COPY-1 pane 0 0 0 0']
+        assert not (dirs[2]/'same (3).txt').exists()
+        print('PASS two-source remote copy to inactive third pane, focus, stale layout and client isolation')
         request=verify_file(0,0,'same.txt','',1)
         assert not read_file(request,'b').startswith(b'PW-FILE-1 ')
         def drop(x,y,columns=cols,name='a'):

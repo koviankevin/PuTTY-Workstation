@@ -24,7 +24,7 @@ namespace Workstation {
         return uri;
     }
     // Physical cells stay local. Only numeric coordinates go over SSH.
-    abstract class PaneSnapshot {
+    internal abstract class PaneSnapshot {
         protected readonly string[] rows;
         protected readonly int row,column;
         protected readonly int[] fields;
@@ -41,7 +41,12 @@ namespace Workstation {
         }
         protected int LastRow {get{return fields[4]+rows.Length-1;}}
     }
-    sealed class PaneFile : PaneSnapshot {
+    internal sealed class PaneFile : PaneSnapshot {
+        internal int Cols {get{return fields[0];}}
+        internal int Height {get{return fields[1];}}
+        internal int Left {get{return fields[2];}}
+        internal int Width {get{return fields[3];}}
+        internal int Row {get{return fields[5];}}
         internal readonly List<int[]> Marks=new List<int[]>();
         internal PaneFile(byte[] data):base(data){}
         internal string Coordinates {get{return Request(LastRow);}}
@@ -352,14 +357,32 @@ namespace Workstation {
         Func<bool> current=()=>!locked&&!closing&&t==active&&!state.Cancel&&!t.Retrying&&
             epoch==t.Epoch&&revision==t.DirectoryRevision;
         try{
-            var source=batch==null?Task.Run(()=>TerminalFile(t,bytes,inPane)):null;
-            using(var drag=batch==null?new RemoteDrag(t,source,current):
-                BatchDrag(t,batch,bytes,current)){
+            var source=!inPane?Task.Run(()=>TerminalFile(t,bytes,false)):null;
+            using(var route=inPane?new PaneRoute(t,w,bytes):null)
+            using(var drag=!inPane?new RemoteDrag(t,source,current):
+                RoutedDrag(t,route,batch,bytes,current)){
                 bool copied=false;Exception failure=null;
                 // OLE may return immediately on Escape. Keep the tab's
                 // bridge reserved until any outstanding metadata call ends.
                 try{copied=StartTerminalDrag(drag);}
                 catch(Exception ex){failure=ex;}
+                finally{if(route!=null)route.Hide();}
+                if(route!=null){
+                    await route.Lookup;
+                    if(route.Inside&&failure==null&&current()&&!drag.UserCancelled&&!drag.Requested){
+                        if(drag.Manifest!=null){
+                            drag.Cancel();
+                            try{await drag.Manifest;}catch(Exception){}
+                            if(!current())return;
+                        }
+                        await CopyBetweenPanes(t,epoch,route,bytes,batch,current);
+                        return;
+                    }
+                    if(drag.Manifest==null){
+                        if(failure!=null)throw failure;
+                        state.Note="已取消拖曳。";return;
+                    }
+                }
                 bool interrupted=failure!=null&&!drag.UserCancelled;
                 if(!copied&&!drag.Manifest.IsCompleted)drag.Cancel();
                 RemoteEntry[] entries=null;

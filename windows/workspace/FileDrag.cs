@@ -145,7 +145,9 @@ namespace Workstation {
     RemoteEntry[] files;
     string[] paths;
     readonly Process engine;
-    internal readonly Task<RemoteEntry[]> Manifest;
+    internal Task<RemoteEntry[]> Manifest;
+    internal Workspace.PaneRoute Route;
+    Func<Task<RemoteEntry[]>> deferred;
     volatile FolderDragProgress progress;
     internal string Summary {get{return progress==null?"":progress.Summary;}}
     readonly Func<bool> valid;
@@ -194,6 +196,17 @@ namespace Workstation {
         progress=meter;
         Manifest=PrepareBatch(owner,count,resolve,meter);
     }
+    // A drop back into the terminal must not build a Windows directory
+    // tree. Only an external target asking for descriptors needs one.
+    internal RemoteDrag(Session owner,Workspace.PaneRoute route,int count,
+                        Func<FolderDragProgress,RemoteEntry[]> resolve,Func<bool> current){
+        engine=owner.Engine;transfer=owner.Files;valid=current;Route=route;
+        deferred=delegate{
+            var meter=new FolderDragProgress(transfer,()=>Cancelled){Roots=count};
+            progress=meter;
+            return PrepareBatch(owner,count,resolve,meter);
+        };
+    }
     // Propagate OperationCanceledException as a cancelled manifest, including
     // a stop requested on the progress window's independent UI thread.
     static async Task<RemoteEntry[]> PrepareBatch(Session owner,int count,
@@ -212,6 +225,7 @@ namespace Workstation {
     bool Cancelled {get{return disposed||UserCancelled||valid!=null&&!valid();}}
     internal void Cancel(){stopped=true;}
     void Resolve(){
+        if(deferred!=null){Manifest=deferred();deferred=null;}
         if(Manifest==null||files!=null)return;
         RemoteEntry[] entries;
         try{entries=Manifest.GetAwaiter().GetResult();}
@@ -234,9 +248,16 @@ namespace Workstation {
         if(Cancelled||Manifest!=null&&(Manifest.IsFaulted||Manifest.IsCanceled))return 0x40101;
         if((keys&4)==0&&ShiftReleased!=null){ShiftReleased();ShiftReleased=null;}
         if((keys&1)!=0)return 0;
+        if(Route!=null&&Route.Release())return 0x40101;
         released=true;return 0x40100;
     }
-    public int GiveFeedback(uint effect){return 0x40102;}
+    public int GiveFeedback(uint effect){
+        if(Route!=null&&Route.Hover()){
+            Forms.Cursor.Current=Forms.Cursors.Hand;
+            return 0;
+        }
+        return 0x40102;
+    }
     internal static FORMATETC Format(short id,int index=-1){
         return new FORMATETC{cfFormat=id,dwAspect=DVASPECT.DVASPECT_CONTENT,lindex=index,
             tymed=id==Contents?TYMED.TYMED_ISTREAM:TYMED.TYMED_HGLOBAL};

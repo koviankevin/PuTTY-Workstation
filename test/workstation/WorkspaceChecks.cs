@@ -421,6 +421,29 @@ namespace Workstation {
                 Check(autoDrag.Coordinates==pane.Coordinates&&autoDrag.Confirmed(Encoding.ASCII.GetBytes(report)).PaneDirectory==directory,
                     "Ctrl-only drag keeps original pane row "+(i+1));
             }
+            const string mapHeader="PW-MAP-1 1 2 @0 80 24\n";
+            const string leftBox="%1 0 0 39 23 L2E=\n";
+            var layout=new PaneGrid(Encoding.ASCII.GetBytes(mapHeader+leftBox+"%2 40 0 40 23 L2I=\n"));
+            Check(layout.At(0,0).Directory=="/a"&&layout.At(38,22).Id=="%1"&&
+                layout.At(40,0).Id=="%2"&&layout.At(79,22).Directory=="/b","remote copy pane edges");
+            Check(layout.At(39,0)==null&&layout.At(42,23)==null&&layout.At(80,2)==null,
+                "remote copy ignores divider, status and outside");
+            var stacked=new PaneGrid(Encoding.ASCII.GetBytes(mapHeader+"%1 0 1 80 10 L2E=\n%2 0 12 80 12 L2I=\n"));
+            Check(stacked.At(2,0)==null&&stacked.At(2,10).Id=="%1"&&stacked.At(2,11)==null&&
+                stacked.At(2,23).Id=="%2"&&stacked.Digest!=layout.Digest,"remote copy stacked panes with top status");
+            foreach(var invalidBox in new[]{"%2 38 0 40 23 L2I=", "%1 40 0 40 23 L2I=", "%2 40 0 41 23 L2I="}){
+                bool refused=false;
+                try{new PaneGrid(Encoding.ASCII.GetBytes(mapHeader+leftBox+invalidBox));}
+                catch(InvalidDataException){refused=true;}
+                Check(refused,"remote copy rejects invalid layout "+invalidBox);
+            }
+            var job=new PaneJob(layout,layout.At(40,0),new PaneItem[0]);
+            job.Report("PW-MORE-1 scan 3 0 0 0");
+            Check(job.Percent<0,"remote copy scan indicator");
+            job.Report("PW-MORE-1 copy 3 1 1048576 4194304");
+            Check(job.Percent==25&&job.Status.Contains("25%"),"remote copy byte progress");
+            job.Report("PW-MORE-1 copy 4 3 0 0");
+            Check(job.Percent==75,"remote copy empty directory progress");
             var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Check(DragName(used,"","log.txt",false)=="log.txt"&&
                 DragName(used,"","LOG.TXT",false)=="LOG (2).TXT"&&

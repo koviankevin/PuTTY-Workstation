@@ -99,7 +99,8 @@ static void transmit(WorkspaceTransfer *u, strbuf *p)
 static void pause_file(WorkspaceTransfer *u)
 {
     u->state = IMG_PAUSED;
-    ptrlen block = make_ptrlen(u->payload->s, u->op == WS_GET ? u->payload->len : 0);
+    ptrlen block = make_ptrlen(u->payload->s,
+        u->op == WS_GET || u->op == WS_PANE_COPY ? u->payload->len : 0);
     u->file_done(u->ctx, WS_MORE, block, u);
     strbuf_clear(u->payload);
     u->offset = 0;
@@ -155,6 +156,17 @@ void file_channel_resume(void *stream, ptrlen block, bool cancel)
 {
     WorkspaceTransfer *u = stream;
     assert(u->state == IMG_PAUSED);
+    if (u->op == WS_PANE_COPY) {
+        if (cancel || block.len != 1 ||
+            (*(const char *)block.ptr != '+' && *(const char *)block.ptr != '-')) {
+            stop_upload(u, "Remote copy cancelled.");
+            return;
+        }
+        u->state = IMG_INSPECT;
+        refresh_timeout(u);
+        sshfwd_write(u->sc, *(const char *)block.ptr == '+' ? "+\n" : "-\n", 2);
+        return;
+    }
     if (cancel || block.len > WS_FRAME_BYTES || (u->op == WS_GET && block.len)) {
         stop_upload(u, "File transfer cancelled.");
         return;
@@ -333,15 +345,26 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
 {
     WorkspaceTransfer *u = upload(chan);
     const unsigned char *in = data;
-    if (err)
+    if (err || u->state == IMG_FINISHED)
         return 0;
+    if (u->op == WS_PANE_COPY && u->state != IMG_INSPECT) {
+        stop_upload(u, "Unexpected copy response.");
+        return 0;
+    }
     if (u->state == IMG_INSPECT) {
         size_t limit = (ws_query(u->op)) ?
             WS_FRAME_BYTES : 65536;
         if (len > limit - u->payload->len)
             stop_upload(u, "Too much status output.");
-        else
+        else {
             put_data(u->payload, data, len);
+            /* The worker waits for acknowledgement after each progress
+             * record. Never assume an SSH packet is a whole line. */
+            if (u->op == WS_PANE_COPY && u->payload->len >= 10 &&
+                !memcmp(u->payload->s, "PW-MORE-1 ", 10) &&
+                u->payload->s[u->payload->len-1] == '\n')
+                pause_file(u);
+        }
         return 0;
     }
     /* SSH may split or coalesce SFTP packets at any byte boundary. */
@@ -369,6 +392,16 @@ static size_t receive_data(Channel *chan, bool err, const void *data, size_t len
     return 0;
 }
 
+static void append_query(strbuf *cmd, const char *script)
+{
+    for (; *script; script++) {
+        if (*script == '\'')
+            put_datapl(cmd, PTRLEN_LITERAL("'\\''"));
+        else
+            put_byte(cmd, *script);
+    }
+}
+
 static void start_query(WorkspaceTransfer *u)
 {
     static const char health[] =
@@ -384,14 +417,15 @@ static void start_query(WorkspaceTransfer *u)
     static const char pane[] =
 #include "ws-pane.inc"
         ;
-    const char *script = u->op == WS_STUDIO ? studio : pane;
+    static const char copy[] =
+#include "ws-copy.inc"
+        ;
     strbuf *cmd = strbuf_new();
     put_datapl(cmd, PTRLEN_LITERAL("python3 -I -c '"));
-    for (; *script; script++) {
-        if (*script == '\'')
-            put_datapl(cmd, PTRLEN_LITERAL("'\\''"));
-        else
-            put_byte(cmd, *script);
+    append_query(cmd, u->op == WS_STUDIO ? studio : pane);
+    if (u->op == WS_PANE_COPY) {
+        put_byte(cmd, '\n');
+        append_query(cmd, copy);
     }
     put_byte(cmd, '\'');
     if (u->op == WS_STUDIO)
@@ -404,6 +438,10 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" file"));
     else if (u->op == WS_PANE_DROP)
         put_datapl(cmd, PTRLEN_LITERAL(" drop"));
+    else if (u->op == WS_PANE_MAP)
+        put_datapl(cmd, PTRLEN_LITERAL(" map"));
+    else if (u->op == WS_PANE_COPY)
+        put_datapl(cmd, PTRLEN_LITERAL(" copy"));
     sshfwd_start_command(u->sc, true, cmd->s);
     strbuf_free(cmd);
 }
@@ -449,7 +487,7 @@ static void response(Channel *chan, bool ok)
     }
     if (u->op == WS_INSPECT || ws_query(u->op)) {
         u->state = IMG_INSPECT;
-        if (u->op == WS_STUDIO || ws_pane_pick(u->op))
+        if (u->op == WS_STUDIO || u->op == WS_PANE_COPY || ws_pane_pick(u->op))
             sshfwd_write(u->sc, u->rx->s, u->rx->len);
         return;
     }
@@ -532,10 +570,10 @@ void file_channel_start(ConnectionLayer *cl, unsigned op, ptrlen path,
     } else if (op == WS_PUT)
         put_data(u->payload, body.ptr, body.len);
     u->rx = strbuf_new_nm();
-    if (op == WS_STUDIO || ws_pane_pick(op)) {
+    if (op == WS_STUDIO || op == WS_PANE_COPY || ws_pane_pick(op)) {
         /* Pane picks use the request's short string field for coordinates.
          * Neither the clicked text nor any shell input is sent. */
-        put_datapl(u->rx, op == WS_STUDIO ? body : path);
+        put_datapl(u->rx, ws_pane_pick(op) ? path : body);
         put_byte(u->rx, '\n');
     }
     u->file_done = cb;

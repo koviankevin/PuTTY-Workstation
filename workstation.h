@@ -13,7 +13,7 @@ enum { WS_LIST = 1, WS_GET, WS_PUT, WS_NEXT, WS_ABORT, WS_MKDIR, WS_CLEAN, WS_PA
        WS_SCREEN = 20, WS_HEALTH = 24, WS_STUDIO = 28, WS_KEYTEST,
        WS_READY, WS_RESUME, WS_PREVIOUS, WS_IMAGEPATH = 34, WS_CONTEXT,
        WS_NEXT_KEY, WS_RECORD, WS_LOCATE = 39, WS_PANE_URL = 40,
-       WS_PANE_FILE = 41, WS_PANE_DROP = 42 };
+       WS_PANE_FILE = 41, WS_PANE_DROP = 42, WS_PANE_MAP = 43, WS_PANE_COPY = 44 };
 static inline bool ws_pane_pick(unsigned op)
 {
     return op == WS_PANE_URL || op == WS_PANE_FILE || op == WS_PANE_DROP;
@@ -21,7 +21,7 @@ static inline bool ws_pane_pick(unsigned op)
 static inline bool ws_query(unsigned op)
 {
     return op == WS_HEALTH || op == WS_STUDIO || op == WS_LOCATE ||
-        ws_pane_pick(op);
+        ws_pane_pick(op) || op == WS_PANE_MAP || op == WS_PANE_COPY;
 }
 
 int ssh_workspace_forward(Backend *, ptrlen, ptrlen);

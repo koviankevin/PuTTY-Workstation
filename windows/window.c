@@ -2867,6 +2867,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             if (wgs->ws_paint_marks) term_update(wgs->term);
             wgs->ws_paint_marks = false;
             break;
+          case 10: /* OLE hit testing uses the same grid as WM_DROPFILES. */
+            if (wgs->term->disptop || wgs->session_closed)
+                return 0;
+            return MAKELONG(wgs->term->cols, wgs->term->rows);
+          case 11: return MAKELONG(wgs->font_width, wgs->font_height);
+          case 12: return MAKELONG(wgs->offset_width, wgs->offset_height);
           default: return 0;
         }
         return 1;

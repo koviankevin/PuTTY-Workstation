@@ -74,7 +74,22 @@ namespace Workstation {
         int i=dir.LastIndexOf('/');return i<0?".":i==0?"/":dir.Substring(0,i);
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
-    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41,PaneDrop=42;
+    internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41,PaneDrop=42,PaneMap=43,PaneCopy=44;
+    internal static string CopyStream(Process engine,string request,Func<bool> stop,Action<string> progress){
+        byte[] data=utf8.GetBytes(request);
+        if(data.Length==0||data.Length>=Frame)throw new InvalidDataException("路徑清單太長，請分批複製。");
+        int op=PaneCopy;bool more=false;
+        try{
+            for(;;){
+                var reply=Exchange(engine,op,op==PaneCopy?".":"",data,data.Length,out more);
+                string text=utf8.GetString(reply).TrimEnd('\n');
+                if(!more)return text;
+                progress(text);
+                op=Continue;
+                data=new[]{(byte)(stop()?'-':'+')};
+            }
+        }finally{if(more)Cancel(engine);}
+    }
     internal static byte[] Operation(Process engine,int op,string path=".",string text=""){
         Validate(path);bool extra;var body=utf8.GetBytes(text);
         if(body.Length>(op==Studio?Frame-1:8192))throw new InvalidDataException();

@@ -54,11 +54,13 @@ def attached(worker, geometry=False):
     return matches
 
 
-def clicked_pane(worker, cols, rows, left, width, first, clicked):
+def pane_view(worker, cols=None, rows=None):
     clients = attached(worker, True)
     if len(clients) != 1:
         raise ValueError()
     server, client, active, window, cw, ch, ww, wh, position, zoom, status = clients[0]
+    if cols is None:
+        cols, rows = int(cw), int(ch)
     bars = {b'on': 1, b'off': 0}.get(status)
     if bars is None and re.fullmatch(rb'[0-5]', status):
         bars = int(status)
@@ -71,22 +73,46 @@ def clicked_pane(worker, cols, rows, left, width, first, clicked):
     panes = tm('list-panes', '-t', window.decode('ascii'), '-F',
                '#{pid} #{window_id} #{pane_id} #{pane_left} #{pane_top} '
                '#{pane_width} #{pane_height} #{pane_in_mode}')
-    matches = []
+    visible = []
     for entry in panes.splitlines():
         pid, win, pane, x, y, w, h, mode = entry.split()
         top = int(y) + offset
+        if (pid == server and win == window and re.fullmatch(rb'%\d+', pane)
+                and (zoom == b'0' or pane == active) and mode == b'0'):
+            visible.append((pane.decode('ascii'), int(x), top, int(w), int(h)))
+    return clients[0], visible
+
+
+def clicked_pane(worker, cols, rows, left, width, first, clicked):
+    client, visible = pane_view(worker, cols, rows)
+    matches = []
+    for pane, x, top, w, h in visible:
         # A file drop has a point, including over empty cells. Text picks
         # additionally require an exact match for the captured rectangle.
-        horizontal = (int(x) <= left < int(x)+int(w) if width is None
-                      else (int(x), int(w)) == (left, width))
-        if (pid == server and win == window and re.fullmatch(rb'%\d+', pane)
-                and (zoom == b'0' or pane == active)
-                and mode == b'0' and horizontal
-                and top <= first <= clicked < top+int(h)):
-            matches.append((pane.decode('ascii'), top, int(h)))
+        horizontal = (x <= left < x+w if width is None else (x, w) == (left, width))
+        if horizontal and top <= first <= clicked < top+h:
+            matches.append((pane, top, h))
     if len(matches) != 1:
         raise ValueError()
-    return clients[0], matches[0]
+    return client, matches[0]
+
+
+def pane_map():
+    worker = login(os.getpid())
+    if not worker or not os.environ.get('SSH_CONNECTION'):
+        raise ValueError()
+    client, panes = pane_view(worker)
+    if not 2 <= len(panes) <= 128:
+        raise ValueError()
+    head = b' '.join((client[0], client[1], client[3], client[4], client[5]))
+    lines = ['PW-MAP-1 ' + head.decode('ascii')]
+    for pane, x, top, w, h in panes:
+        path = pane_path(client[0], pane.encode('ascii'))
+        lines.append('%s %d %d %d %d %s' % (pane, x, top, w, h,
+                     base64.b64encode(path).decode('ascii')))
+    if pane_view(worker) != (client, panes):
+        raise ValueError()
+    return '\n'.join(lines) + '\n'
 
 
 def pick_coordinates():
@@ -254,19 +280,27 @@ def lookup():
                     (server, client, pane, base64.b64encode(path)))
 
 
-try:
-    if sys.argv[1:] == ['file']:
-        print('PW-FILE-1 ' + file_lookup())
-        sys.exit(0)
-    if sys.argv[1:] == ['url']:
-        print('PW-URL-1 ' + url_lookup())
-        sys.exit(0)
-    answer = lookup()
-except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-    answer = 'unavailable'
-if answer.startswith('shell '):
-    print('PW-CWD-1 ' + answer[6:])
-elif answer.startswith('drop '):
-    print('PW-DROP-1 ' + answer[5:])
-else:
-    print('PW-PANE-1 ' + answer)
+def pane_main():
+    try:
+        if sys.argv[1:] == ['map']:
+            print(pane_map(), end='')
+            return
+        if sys.argv[1:] == ['file']:
+            print('PW-FILE-1 ' + file_lookup())
+            return
+        if sys.argv[1:] == ['url']:
+            print('PW-URL-1 ' + url_lookup())
+            return
+        answer = lookup()
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        answer = 'unavailable'
+    if answer.startswith('shell '):
+        print('PW-CWD-1 ' + answer[6:])
+    elif answer.startswith('drop '):
+        print('PW-DROP-1 ' + answer[5:])
+    else:
+        print('PW-PANE-1 ' + answer)
+
+
+if sys.argv[1:] != ['copy']:
+    pane_main()
