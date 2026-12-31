@@ -138,6 +138,11 @@ class Fixture(p.ServerInterface):
                             data=dict(key='grep-v1',stamp=1,text='invalid range')
                         else:
                             data=dict(error='unsupported')
+                    elif op in ('prefix','unchanged'):
+                        dest,empty,token,count=args
+                        raw=self.files[dest].data
+                        assert not empty and token=="f"*64 and 0<=int(count)<=len(raw)
+                        data=dict(stamp=int(count),detail=token,key=hashlib.sha256(raw[:int(count)]).hexdigest())
                     elif op in ('stage','publish'):
                         dest=args[0]
                         name=(dest.rsplit('/',1)[0]+'/'+args[1]) if len(args)>1 else dest
@@ -189,6 +194,11 @@ class File(p.SFTPHandle):
         assert len(self.data)==off
         self.data.extend(block);return p.SFTP_OK
     def read(self,off,size):
+        if self.path=='./relay17.bin':
+            assert off>=61532, "a verified prefix must not be downloaded again"
+        if self.path=='./retry16.bin' and off>=262144 and not getattr(self.owner,'broken16',False):
+            self.owner.broken16=True
+            return p.SFTP_FAILURE
         if self.path=='./reports/large-search.log':
             self.owner.grep_reads+=len(self.data[off:off+size])
         if self.path=='./reports/cancel.log' and off==0:

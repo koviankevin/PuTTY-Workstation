@@ -1,4 +1,4 @@
-PuTTY Workstation 1.15.0 · Windows x64
+PuTTY Workstation 1.16.0 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -29,6 +29,9 @@ PuTTY Workstation 1.15.0 · Windows x64
       要刪除 PuTTY 原生站台，選取後按「刪除 PuTTY 站台」，確認後兩邊都會移除。
       若只想移除工作台偏好，請用右鍵選單。
       在 SFTP 開傳輸佇列可暫停與續傳。Shift 拖到另一視窗的 SFTP 可跨主機傳檔。
+      從本機按 Shift 拖入 SFTP，或拖入終端勾「可續傳上傳」。下載用檔案選單的「可續傳下載」。
+      佇列遇暫時性錯誤最多重試三次，完成後可重新驗證 SHA-256。需遠端 Python 3。
+      重開後登入原站台 → 傳輸佇列 → 找回中斷傳輸。只恢復已開始的檔案，請保留 .pw-*.part。
       自動重連與轉送復原需在站台設定啟用。自動重試沿用原程序的連線設定。
 
 直接開啟 PuTTY-Workstation.exe。每條 SSH 連線都會另外啟動同一支程式。
@@ -38,6 +41,9 @@ PuTTY Workstation 1.15.0 · Windows x64
 
 Ctrl + Shift + E    切換 SFTP。可在進階設定把這組按鍵交給遠端。
 F2                  在 SFTP 或文字預覽進入遠端編輯，Ctrl + S 先看差異，確認後才寫回。
+                    SFTP 右鍵或終端 Ctrl + 右鍵 → 本機編輯器同步，可用記事本或 VS Code。
+                    每檔啟用後儲存會自動寫回。支援 112 KiB 內的 UTF-8。結束前請等候顯示已同步。
+                    遠端有變更會停止同步並保留本機副本，請按「比對遠端」再合併。
 Ctrl + Shift + P    常用操作，亦可在視窗標題列按右鍵選「工作台選單」。
 Ctrl + Shift + B    收起或展開分頁、工具列和站台欄。
 Ctrl + Tab          切換連線。

@@ -15,7 +15,7 @@ namespace Workstation {
 
  internal partial class Workspace {
 
-    internal sealed class FileTask {
+    internal sealed partial class FileTask {
         internal Session From,To;
         internal string Source,Dest,Part=".pw-"+Guid.NewGuid().ToString("N")+".part",Digest;
         internal volatile bool Pause;
@@ -31,11 +31,13 @@ namespace Workstation {
         internal string Caption{get{return Route(false);}}
         internal void Check(){
             if(Pause||locked||Hosts.Any(x=>x.Files.Cancel))throw new OperationCanceledException();
-            if((From!=null&&From.Epoch!=FromEpoch)||(To!=null&&To.Epoch!=ToEpoch))throw new IOException("連線已變更，請核對後重試。");
+            if(!SameLogin||Hosts.Any(x=>x.Retrying))throw new RetryTransfer("連線已變更，等待重新登入。");
         }
         internal static StudioRow Inspect(Session t,params string[] args){
             var response=ReadReport<StudioRow>(Sftp.Operation(t.Engine,Sftp.Studio,".",EncodeArgs(args)));
-            if(response==null||response.version!=1||response.error!=null)throw new IOException("驗證失敗，請檢查檔案、權限和遠端 Python 3。");
+            if(response!=null&&(response.error=="exists"||response.error=="conflict"))
+                throw new InvalidDataException(response.error=="exists"?"目的檔已存在，不會覆寫。":"檔案已變更，請重新核對。");
+            if(response==null||response.version!=1||response.error!=null)throw new InvalidDataException("驗證失敗，請檢查檔案、權限和遠端 Python 3。");
             return response;
         }
         static string Hex(byte[] hash){return BitConverter.ToString(hash).Replace("-","").ToLowerInvariant();}
@@ -56,34 +58,47 @@ namespace Workstation {
             Progress="核對來源 SHA-256";
             using(var local=From==null?new FileStream(LocalIO(Source),FileMode.Open,FileAccess.Read,FileShare.Read):null){
                 var info=From==null?new StudioRow{stamp=local.Length,key=Hash(local)}:Inspect(From,"stage",Source);
-                if(!ObjectId(info.key)||info.stamp<0||(Digest!=null&&info.key!=Digest))throw new IOException("來源已變更，請重新排程。");
-                Digest=info.key;long total=info.stamp;
+                if(!ValidDigest(info.key)||info.stamp<0||(Digest!=null&&info.key!=Digest)||
+                   (ExpectedSize>=0&&ExpectedSize!=info.stamp)||(From!=null&&!ValidDigest(info.detail)))
+                    throw new InvalidDataException("來源已變更，請重新排程。");
+                Digest=info.key;long total=ExpectedSize=info.stamp;
                 string tmp=To==null?LocalIO(Path.Combine(Path.GetDirectoryName(Dest),Part)):null;
                 if(To==null&&(File.Exists(LocalIO(Dest))||Directory.Exists(LocalIO(Dest))||Dest.IndexOf(':',2)>=0||
                     (File.Exists(tmp)&&(File.GetAttributes(tmp)&FileAttributes.ReparsePoint)!=0)))throw new IOException("目的檔已存在或無效。");
                 var stage=To==null?null:Inspect(To,"stage",Dest,Part);
+                Check();
+                if(Queued&&Lease==null)Lease=Receipt.Save(this,total);
                 using(var output=To==null?new FileStream(tmp,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None):null)
                 using(var input=From==null?null:new Sftp.Reader(From.Engine,Source)){
                     long offset=output!=null?output.Length:stage.stamp;
-                    if(offset<0||offset>total)throw new IOException("暫存檔長度不符。");
+                    if(offset<0||offset>total)throw new InvalidDataException("暫存檔長度不符。");
+                    if(offset==0&&total>0&&stage!=null&&stage.key!=null){
+                        Inspect(To,"discard",Dest,Part,stage.detail);
+                    }
                     if(local!=null)local.Position=0;
                     Check();
                     if(offset>0){
                         Progress="核對已傳內容";
                         string prefix=output==null?stage.key:Hash(output);
-                        using(var h=SHA256.Create()){
+                        if(input!=null){
+                            var remote=Inspect(From,"prefix",Source,"",info.detail,offset.ToString());
+                            if(remote.stamp!=offset||!ValidDigest(prefix)||remote.key!=prefix||remote.detail!=info.detail)
+                                throw new InvalidDataException("暫存檔與來源不同，已停止續傳。");
+                            input.Seek(offset);
+                        }else using(var h=SHA256.Create()){
                             var block=new byte[Sftp.Frame];long left=offset;
                             while(left>0){
                                 Check();
                                 int count=(int)Math.Min(left,block.Length);
-                                int n=input==null?local.Read(block,0,count):input.Read(block,count);
+                                int n=local.Read(block,0,count);
                                 if(n<=0)throw new EndOfStreamException();
                                 h.TransformBlock(block,0,n,block,0);left-=n;
                             }
                             h.TransformFinalBlock(block,0,0);
-                            if(prefix!=Hex(h.Hash))throw new IOException("暫存檔與來源不同，已停止續傳。");
+                            if(prefix!=Hex(h.Hash))throw new InvalidDataException("暫存檔與來源不同，已停止續傳。");
                         }
                     }
+                    ResumedAt=offset;
                     long sent=offset;var buffer=new byte[Sftp.Frame];
                     Func<byte[],int,int> next=(bytes,skip)=>{
                         Check();
@@ -104,11 +119,16 @@ namespace Workstation {
                         Sftp.ResumeWrite(To.Engine,remote,offset,next);
                     }
                     Check();Progress="驗證 SHA-256";
+                    if(input!=null){
+                        input.Dispose();
+                        var current=Inspect(From,"unchanged",Source,"",info.detail,total.ToString());
+                        if(current.detail!=info.detail||current.stamp!=total)throw new InvalidDataException("傳輸期間來源已變更。");
+                    }
                     if(output!=null){
-                        if(output.Length!=total||Hash(output)!=Digest)throw new IOException("下載校驗失敗。");
+                        if(output.Length!=total||Hash(output)!=Digest)throw new InvalidDataException("下載校驗失敗。");
                     }else{
                         var final=Inspect(To,"stage",Dest,Part);
-                        if(final.key!=Digest||final.stamp!=total||!ObjectId(final.detail))throw new IOException("上傳校驗失敗。");
+                        if(final.key!=Digest||final.stamp!=total||!ValidDigest(final.detail))throw new InvalidDataException("上傳校驗失敗。");
                         Check();
                         if(Inspect(To,"publish",Dest,Part,final.detail,total.ToString()).text!="saved")throw new IOException("未確認檔案已完成。");
                     }
@@ -121,7 +141,8 @@ namespace Workstation {
     static bool pumping;
     static void EnqueueFile(FileTask job){
         if(job.From==job.To||job.Hosts.Length==0||queue.Count>=100)throw new IOException("請使用不同連線，佇列最多 100 筆。");
-        job.FromEpoch=job.From==null?0:job.From.Epoch;job.ToEpoch=job.To==null?0:job.To.Epoch;
+        job.FromKey=Receipt.SiteKey(job.From);job.ToKey=Receipt.SiteKey(job.To);
+        job.Queued=true;job.Refresh();
         queue.Add(job);
     }
     static async void RunQueue(){
@@ -131,14 +152,23 @@ namespace Workstation {
             return;
         }
         if(locked||queue.Count==0)return;
-        var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&(q.Parent==null||q.Parent.Done)&&q.Hosts.All(t=>!t.Files.Busy&&Live(t,t.Epoch)));
+        foreach(var job in queue.Where(q=>!q.Running&&!q.Done&&(!q.Failed||q.Lease!=null)&&q.Hosts.Any(h=>!windows.Any(v=>v.tabs.Contains(h))))){
+            job.Release(false);job.Failed=true;job.Progress="分頁已關閉。已開始的檔案可從「找回中斷傳輸」恢復。";
+        }
+        var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&q.Due<=DateTime.UtcNow&&
+            (q.Parent==null||q.Parent.Done)&&q.Hosts.All(t=>!t.Files.Busy&&Live(t,t.Epoch)));
         if(task==null)return;
+        if(!task.SameRoute||(!task.SameLogin&&task.Hosts.Any(t=>String.IsNullOrEmpty(t.Target.User)))){
+            task.Failed=true;task.Progress="登入資訊已變更或帳號未指定，請核對後手動繼續。";return;
+        }
+        task.Refresh();
         pumping=task.Running=true;
         foreach(var t in task.Hosts){t.Files.Busy=t.Files.Transferring=true;t.Files.Note="背景傳輸　";t.Files.Cancel=false;}
         try{
-            await Task.Run(()=>task.Copy());task.Done=true;task.Progress=task.NewFolder?"已建立資料夾":"完成    SHA-256 "+task.Digest;
+            await Task.Run(()=>task.Copy());task.Done=true;task.Release(true);
+            task.Progress=task.NewFolder?"已建立資料夾":"完成    "+(task.ResumedAt>0?"續傳自 "+task.ResumedAt+" bytes    ":"")+"SHA-256 "+task.Digest;
         }catch(OperationCanceledException){task.Pause=true;task.Progress="已暫停";}
-        catch(Exception ex){task.Progress="已停止    "+ex.Message;task.Failed=true;}
+        catch(Exception ex){task.RetryLater(ex);}
         finally{
             task.Running=pumping=false;
             foreach(var t in task.Hosts){
@@ -168,16 +198,16 @@ namespace Workstation {
     void QueuePanel(Session t){
         var d=Sheet("傳輸佇列",896,620);int epoch=t.Epoch;
         var root=Body(d);var foot=Footer(root);var page=Page("傳輸佇列",t.Target.Endpoint+
-            "    ·    "+t.Files.Directory+"\n支援檔案續傳及 SHA-256 校驗。遠端需 Python 3。請保持分頁開啟，關閉程式將清空佇列並保留未完成的 .part。");
+            "    ·    "+t.Files.Directory+"\n可續傳，暫時性錯誤自動重試 3 次，完成時驗證 SHA-256。遠端需 Python 3。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var bar=new WrapPanel();page.Children.Add(bar);
         if(paneRuns.Count>0)bar.Children.Add(PeekAction("窗格複製  "+paneRuns.Count,()=>{d.Close();ShowPaneJobs();}));
-        var note=Info("下載前先在 SFTP 選取檔案。跨主機可按 Shift 拖曳至另一個視窗的 SFTP。");page.Children.Add(note);
+        var note=Info("重開後請登入原站台並找回已開始的檔案。路徑及進度紀錄由 Windows 加密，暫存檔保留於目的地。");page.Children.Add(note);
         var list=StudioList();root.Children.Add(list);
         Func<FileTask> pick=()=>list.SelectedItem==null?null:(FileTask)((ListBoxItem)list.SelectedItem).Tag;
         string last=null;
         Action render=delegate{
-            string state=String.Join("\n",queue.Select(q=>q.Caption+q.Progress+q.Pause));
+            string state=String.Join("\n",queue.Select(q=>q.Caption+q.Progress+q.Pause+q.Part));
             if(last==state)return;
             last=state;var current=pick();list.Items.Clear();
             foreach(var q in queue){
@@ -189,6 +219,11 @@ namespace Workstation {
         };
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
         timer.Tick+=delegate{render();};timer.Start();d.Closed+=delegate{timer.Stop();};
+        bar.Children.Add(PeekAction("找回中斷傳輸",()=>{RecoverFiles(d,t);render();}));
+        bar.Children.Add(PeekAction("重新驗證",async delegate{
+            try{await VerifyFile(pick());note.Text="兩端與最初傳輸的 SHA-256 一致。";}
+            catch(Exception ex){note.Text=ex.Message;}render();
+        }));
         bar.Children.Add(PeekAction("上傳檔案",delegate{
             var open=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Title="排入上傳    "+t.Target.Endpoint+"    "+t.Files.Directory};
             if(open.ShowDialog(d)!=true||!Live(t,epoch))return;
@@ -233,18 +268,19 @@ namespace Workstation {
             var q=pick();if(q==null||q.Running||q.Done)return;
             if(!q.Hosts.All(x=>Live(x,x.Epoch))){note.Text="原始 SSH 分頁已中斷。";return;}
             if(!Confirm(d,"繼續傳輸",q.Route(true)+"\n重新驗證檔案及已傳部分，確認繼續？"))return;
-            if(q.From!=null)q.FromEpoch=q.From.Epoch;if(q.To!=null)q.ToEpoch=q.To.Epoch;
+            if(!q.SameRoute){note.Text="原站台已變更，請重新排程。";return;}
+            q.Refresh();q.Retries=0;q.Due=DateTime.MinValue;
             q.Pause=q.Failed=false;q.Progress="等待中";render();
         }));
         foot.Children.Add(PeekAction("移除",delegate{
             var q=pick();if(q==null||q.Running)return;
-            if(q.Done||Confirm(d,"移除傳輸","不會刪除暫存檔，請視需要手動清理。\n"+q.Part)){
+            if(q.Done||Confirm(d,"移除傳輸","移除後將無法從這筆紀錄續傳。暫存檔會保留，請視需要手動清理。\n"+q.Part)){
                 if(q.NewFolder&&!q.Done){
                     var pending=new HashSet<FileTask>{q};
                     foreach(var child in queue)if(child.Parent!=null&&pending.Contains(child.Parent))pending.Add(child);
                     if(pending.Count>1&&!Confirm(d,"移除子項目","同時移除尚未執行的 "+(pending.Count-1)+" 個子項目？"))return;
                     queue.RemoveAll(pending.Contains);
-                }else queue.Remove(q);
+                }else{q.Release(true);queue.Remove(q);}
                 render();
             }
         }));

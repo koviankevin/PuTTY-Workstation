@@ -32,14 +32,11 @@ namespace Workstation {
         return bytes;
     }
     static async Task<string> CodeEdit(string path,byte[] data){
-        var exe=new[]{
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Microsoft VS Code","Code.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Microsoft VS Code","Code.exe")}.FirstOrDefault(File.Exists);
+        var exe=CodePath();
         if(exe==null)throw new IOException("找不到標準安裝位置的 VS Code。");
         var cli=Path.Combine(Path.GetDirectoryName(exe),"resources","app","out","cli.js");
         if(!File.Exists(cli))throw new IOException("找不到 VS Code 命令列介面。");
-        var ext=Path.GetExtension(path);
-        if(!Regex.IsMatch(ext,@"^\.(py|js|jsx|ts|tsx|cs|sv|v|vhd|go|rs|java|h|cpp|c|sh|tcl|md|csv|log|json|yaml|toml|txt)$",RegexOptions.IgnoreCase))ext=".txt";
+        var ext=TextSuffix(path);
         string file=Path.Combine(Path.GetTempPath(),"pw-"+Guid.NewGuid().ToString("N")+ext);
         using(var stream=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))stream.Write(data,0,data.Length);
         try{
@@ -55,14 +52,17 @@ namespace Workstation {
             return LocalText(File.ReadAllBytes(file));
         }finally{try{File.Delete(file);}catch(IOException){}}
     }
-    async void EditRemote(Window owner,Session t,string path){
+    async void EditRemote(Window owner,Session t,string path,bool sync=false){
         int epoch=t.Epoch;
-        if(!Live(t,epoch)||!Confirm(owner,"遠端編輯","在這台受信任的主機用 Python 3 讀取原檔？支援 112 KiB 內的 UTF-8 一般檔案。寫回前會再確認。\n\n"+
+        if(!Live(t,epoch)||!Confirm(owner,"遠端編輯","在這台受信任的主機用 Python 3 讀取原檔？支援 112 KiB 內的 UTF-8 一般檔案。開始同步或手動寫回前會再確認。\n\n"+
             t.Target.Endpoint+"\n"+path))return;
         try{
             var data=await Studio(t,epoch,"open",path);
             if(!FilePick.Absolute(data.path))throw new InvalidDataException("遠端未提供可核對的完整路徑。");
-            if(owner.IsVisible&&Live(t,epoch))EditBuffer(owner,t,epoch,data.path,data);
+            if(owner.IsVisible&&Live(t,epoch)){
+                if(sync)LiveEditor(t,epoch,data.path,data);
+                else EditBuffer(owner,t,epoch,data.path,data);
+            }
         }catch(Exception ex){if(owner.IsVisible&&!locked)MessageBox.Show(owner,ex.Message,"遠端編輯");}
     }
     void EditBuffer(Window owner,Session t,int epoch,string path,StudioRow data){
@@ -135,16 +135,21 @@ namespace Workstation {
             if(!dirty||waiting){note.Text="沒有變更。";return;}
             busy(true);
             try{
-                var newText=Convert.ToBase64String(Edited(edit.Text,original));
+                var changed=Edited(edit.Text,original);
+                var newText=Convert.ToBase64String(changed);
                 var diff=await Studio(t,epoch,"preview",path,data.key,newText);
                 if(!d.IsVisible||String.IsNullOrEmpty(diff.text)||!ReviewPatch(d,"確認遠端變更",t.Target.Endpoint+"    ·    "+path,diff.text,true))return;
-                var response=await Studio(t,epoch,"write",path,data.key,newText);
-                if(response.text!="saved")throw new IOException("請重新核對遠端內容。");
+                await SaveChecked(t,epoch,path,data.key,changed);
                 t.Files.Loaded=false;saved=true;busy(false);d.Close();
                 if(owner!=w&&owner.IsVisible)owner.Close();
                 if(t==active&&t.Files.Open)Request(t,Sftp.List,t.Files.Directory,null);
             }catch(Exception ex){note.Text=ex.Message;}finally{busy(false);}
         };
+        foot.Children.Add(PeekAction("儲存時同步…",delegate{
+            if(dirty||waiting){note.Text="請先儲存目前的內容，再啟動同步。";return;}
+            d.Close();if(owner!=w&&owner.IsVisible)owner.Close();
+            if(Live(t,epoch))LiveEditor(t,epoch,path,data);
+        }));
         foot.Children.Add(external);foot.Children.Add(PeekAction("關閉",()=>d.Close()));foot.Children.Add(save);
         d.PreviewKeyDown+=delegate(object s,KeyEventArgs e){
             if(waiting||Keyboard.Modifiers!=ModifierKeys.Control)return;

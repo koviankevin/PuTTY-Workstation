@@ -28,6 +28,8 @@ $options+=(Join-Path $PSScriptRoot 'MultiPick.cs')
 $options+=(Join-Path $PSScriptRoot 'PaneCopy.cs')
 $options+=(Join-Path $PSScriptRoot 'PaneRelay.cs')
 $options+=(Join-Path $PSScriptRoot 'PaneMenu.cs')
+$options+=(Join-Path $PSScriptRoot 'LiveEdit.cs')
+$options+=(Join-Path $PSScriptRoot 'Recovery.cs')
 if($TestBuild){
     $options+='/define:TEST_BUILD'
     $options+=(Join-Path $PSScriptRoot '..\..\test\workstation\WorkspaceChecks.cs')

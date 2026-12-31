@@ -96,7 +96,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.15.0'
+$tag = 'v1.16.0'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -139,11 +139,17 @@ PickChecks 在一般終端測試 OSC 7，並用 Ctrl + 左鍵及 Ctrl + Shift + 
 
 PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送兩個資料夾及單一檔案。測試站獨立核對子目錄、空目錄、隱藏檔、中文檔名、空檔和同名衝突。另測掃描後取消及連線更換。手動複測時，請用合成檔案拖到不同工作目錄的左右、上下窗格，核對確認框與遠端結果。試著在確認前切換焦點，確認上傳位置保留且不回填。大檔傳輸途中按取消，確認後續項目未建立且同一連線仍能繼續傳輸。
 
-## 1.15.0 升級與輸入測試
+## 1.16.0 升級與輸入測試
+
+在 Linux 執行 `python3 -B test/workstation/windows/studio_test.py`。檢查連續 12 次寫回後的新版本、雜湊、衝突、前綴長度邊界、來源改變和暫存檔清理。Windows 測試使用獨立的測試帳號或隔離桌面與暫存資料目錄。
+
+1. 在 SFTP 及終端檔名選單開啟本機同步。分別以記事本和 VS Code 連續儲存，核對 BOM、換行、模式和寫回內容。用另一個 SSH 分頁更改同一檔案，再存本機內容。確認同步停止、兩份內容都保留，並檢查「比對遠端」。
+2. 在佇列傳輸檔案，中途暫停、退出程式並重新啟動。以不同帳號確認不能接手，再用原連線從「找回中斷傳輸」續傳。檢查原始 SHA-256、暫存檔長度、最後雜湊與正式檔名。另測本機到遠端、遠端到本機、雙分頁中繼。
+3. `FeatureChecks.cs` 的迴歸測試經 SFTP 測試伺服器注入一次讀取中斷。驗證自動重試次數、首個讀取位移、同長度改檔、手動暫停、恢復紀錄遭修改及成功後清理。確認目的檔已存在或已傳內容不符時停止。
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + 左鍵的 SGR 按下與放開報告各出現一次、Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.14.14 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.14.14 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.15.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.15.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -162,7 +168,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.15.0.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.16.0.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

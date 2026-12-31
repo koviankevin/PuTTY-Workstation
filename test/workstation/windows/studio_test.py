@@ -32,8 +32,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert f.read_text()=="other\n"
     f.chmod(0o740)
     key=run("open",str(f))["key"]
-    run("write",str(f),key,value)
+    reply=run("write",str(f),key,value)
     assert f.read_text()=="print('我')\n" and f.stat().st_mode&0o777==0o740
+    from hashlib import sha256
+    for edit in range(12):
+        assert reply["key"]==run("open",str(f))["key"]
+        assert reply["detail"]==sha256(f.read_bytes()).hexdigest()
+        next_text=("\ufeff測試 %d\r\n"%edit).encode()
+        reply=run("write",str(f),reply["key"],base64.b64encode(next_text).decode())
+        assert f.read_bytes()==next_text and (f.stat().st_mode&0o777)==0o740
+    f.write_bytes(b"external change")
+    run("write",str(f),reply["key"],value,error="conflict")
+    assert f.read_bytes()==b"external change" and not list(root.glob(".pw-edit-*"))
+    print("PASS 12 editor saves, returned digest, rotating version and conflict retention")
     link=root/"link"
     link.symlink_to(f)
     run("open",str(link),error="unavailable")
@@ -82,9 +93,25 @@ with tempfile.TemporaryDirectory() as tmp:
     (p/part).chmod(0o600)
     state=run("stage",dest,part)
     assert state["key"]==sha256(blob).hexdigest()
+    for offset in (0,1,262143,262144,262145,len(blob)):
+        result=run("prefix",str(p/part),"",state["detail"],str(offset))
+        assert result["key"]==sha256(blob[:offset]).hexdigest()
+        assert result["stamp"]==offset and result["detail"]==state["detail"]
+    for offset in (-1,len(blob)+1):
+        run("prefix",str(p/part),"",state["detail"],str(offset),error="conflict")
+    run("discard",dest,part,state["detail"],error="conflict")
+    run("unchanged",str(p/part),"",state["detail"],str(len(blob)))
+    print("PASS remote prefix hashes and 64-bit length checks, nonempty part retained")
     run("publish",dest,part,"1"*64,str(len(blob)),error="conflict")
     run("publish",dest,part,state["detail"],str(len(blob)))
     assert Path(dest).read_bytes()==blob and not (p/part).exists()
+    Path(dest).write_bytes(b"!"+blob[1:])
+    run("prefix",dest,"",state["detail"],"2048",error="conflict")
+    run("unchanged",dest,"",state["detail"],str(len(blob)),error="conflict")
+    (p/part).touch(mode=0o600)
+    empty=run("stage",str(p/"next"),part)
+    run("discard",str(p/"next"),part,empty["detail"])
+    assert not (p/part).exists()
     run("stage",dest,part,error="exists")
     (p/part).symlink_to(f)
     run("stage",str(p/"other"),part,error="unavailable")

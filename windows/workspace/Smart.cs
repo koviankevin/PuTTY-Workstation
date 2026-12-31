@@ -232,6 +232,10 @@ namespace Workstation {
         var paste=Flag(page,location.CanPaste?"傳輸成功後填入此分頁，不按 Enter":
             "只上傳，不在作用中窗格填入路徑",location.CanPaste);
         paste.IsEnabled=location.CanPaste;
+        var resume=Flag(page,"可續傳上傳（一般檔案，需 Python 3，不填入路徑）",false);
+        bool restorePaste=false;
+        resume.Checked+=delegate{restorePaste=paste.IsChecked==true;paste.IsChecked=false;paste.IsEnabled=false;};
+        resume.Unchecked+=delegate{paste.IsEnabled=location.CanPaste;paste.IsChecked=restorePaste;};
         page.Children.Add(Info("資料夾包含子目錄與隱藏檔，略過連結。遇到同名項目會停止，不覆寫。"));
         page.Children.Add(Info(String.Join("\n",paths)));
         var status=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(4,0,8,0)};
@@ -258,12 +262,17 @@ namespace Workstation {
         d.Closed+=delegate{timer.Stop();};
         start.Click+=async delegate{
             if(busy||!Live(t,epoch))return;
-            busy=true;where.IsEnabled=start.IsEnabled=paste.IsEnabled=false;
+            busy=true;where.IsEnabled=start.IsEnabled=paste.IsEnabled=resume.IsEnabled=false;
             drop=new DropProgress(t,epoch);
             status.Visibility=bar.Visibility=Visibility.Visible;bar.IsIndeterminate=true;
             note.Text="正在掃描…";note.ToolTip=null;timer.Start();
             try{
                 var targets=DropTargets(where.Text,paths);
+                if(resume.IsChecked==true){
+                    if(t!=active||t.Files.Busy)throw new IOException("請先核對分頁與目的地。");
+                    QueueUploads(t,paths,targets);
+                    busy=false;d.Close();QueuePanel(t);return;
+                }
                 await DropTransfer(t,epoch,paths,targets,location.CanPaste&&paste.IsChecked==true,location.Pane,drop);
                 busy=false;d.Close();
             }catch(OperationCanceledException){
@@ -272,7 +281,7 @@ namespace Workstation {
                 note.Text="未完成。"+ex.Message+" 遠端可能保留部分檔案。";note.ToolTip=note.Text;
             }finally{
                 busy=false;timer.Stop();bar.Visibility=Visibility.Collapsed;
-                where.IsEnabled=start.IsEnabled=true;paste.IsEnabled=location.CanPaste;
+                where.IsEnabled=start.IsEnabled=resume.IsEnabled=true;paste.IsEnabled=location.CanPaste&&resume.IsChecked!=true;
             }
         };
         d.ShowDialog();

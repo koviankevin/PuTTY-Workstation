@@ -47,6 +47,10 @@ def raw_text(blob):
     return s
 
 
+def edit_token(data, st):
+    return hashlib.sha256(data + repr((st.st_dev, st.st_ino, st.st_ctime_ns)).encode()).hexdigest()
+
+
 def edit(action, path, expected="", replacement=""):
     parent, name = os.path.split(absolute(path))
     check(name and action in ("open", "preview", "write"))
@@ -62,13 +66,14 @@ def edit(action, path, expected="", replacement=""):
             check(st.st_size <= MAX_TEXT, "large")
             data = original.read(MAX_TEXT+1)
             before = raw_text(data)
-            token = hashlib.sha256(data + repr((st.st_dev, st.st_ino, st.st_ctime_ns)).encode()).hexdigest()
+            token = edit_token(data, st)
             if action == "open":
                 check(not before.startswith("\ufeff\ufeff"), "binary")
                 return dict(key=token, path=os.path.join(os.path.realpath(parent), name), text=base64.b64encode(data).decode())
             check(expected == token, "conflict")
             new = base64.b64decode(replacement, validate=True)
             after = raw_text(new)
+            check(not after.startswith("\ufeff\ufeff"), "binary")
             if action == "preview":
                 patch = "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
                                                    "original", "edited"))
@@ -81,24 +86,31 @@ def edit(action, path, expected="", replacement=""):
                       all(len(line.encode("utf-16-le")) <= 3180 for line in patch.splitlines()), "large")
                 return dict(text=patch)
             temp = ".pw-edit-" + uuid.uuid4().hex
-            out = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=d)
+            out = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600, dir_fd=d)
             try:
-                with os.fdopen(out, "wb") as stream:
+                with os.fdopen(out, "w+b") as stream:
+                    fcntl.flock(out, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     stream.write(new)
                     stream.flush()
                     if os.fstat(out).st_gid != st.st_gid:
                         os.fchown(out, -1, st.st_gid)
                     os.fchmod(out, stat.S_IMODE(st.st_mode))
                     os.fsync(out)
-                now = os.stat(name, dir_fd=d, follow_symlinks=False)
-                check(os.path.samestat(st, now) and now.st_ctime_ns == st.st_ctime_ns
-                      and os.path.samestat(os.stat(parent), os.fstat(d)), "conflict")
-                os.replace(temp, name, src_dir_fd=d, dst_dir_fd=d)
-                temp = None
+                    stream.seek(0)
+                    check(stream.read(MAX_TEXT+1) == new, "conflict")
+                    now = os.stat(name, dir_fd=d, follow_symlinks=False)
+                    check(os.path.samestat(st, now) and now.st_ctime_ns == st.st_ctime_ns
+                          and os.path.samestat(os.stat(parent), os.fstat(d)), "conflict")
+                    check(os.path.samestat(os.stat(temp, dir_fd=d, follow_symlinks=False),
+                                            os.fstat(out)), "conflict")
+                    os.replace(temp, name, src_dir_fd=d, dst_dir_fd=d)
+                    temp = None
+                    saved = os.fstat(out)
+                    check(os.path.samestat(saved, os.stat(name, dir_fd=d, follow_symlinks=False)), "conflict")
             finally:
                 if temp:
                     os.unlink(temp, dir_fd=d)
-            return dict(text="saved")
+            return dict(text="saved", key=edit_token(new, saved), detail=hashlib.sha256(new).hexdigest())
 
 
 @contextmanager
@@ -147,11 +159,24 @@ def transfer(op, dest, part="", token="", length=""):
                 os.link(name, os.path.basename(dest), src_dir_fd=d, dst_dir_fd=d, follow_symlinks=False)
                 os.unlink(name, dir_fd=d)
                 return dict(text="saved")
+            count = st.st_size
+            if op in ("prefix", "unchanged"):
+                check(not part and token == identity, "conflict")
+                count = int(length)
+                check(0 <= count <= st.st_size, "conflict")
+                if op == "unchanged":
+                    check(count == st.st_size, "conflict")
+                    return dict(detail=identity, stamp=count)
             h = hashlib.sha256()
-            for block in iter(lambda: f.read(1024*1024), b""):
+            left = count
+            while left:
+                block = f.read(min(1024*1024, left))
+                check(block, "conflict")
                 h.update(block)
-            check(os.fstat(fd).st_ctime_ns == st.st_ctime_ns, "conflict")
-            return dict(path=dest, key=h.hexdigest(), detail=identity, stamp=st.st_size)
+                left -= len(block)
+            check(os.fstat(fd).st_ctime_ns == st.st_ctime_ns and
+                  os.path.samestat(st, os.stat(name, dir_fd=d, follow_symlinks=False)), "conflict")
+            return dict(path=dest, key=h.hexdigest(), detail=identity, stamp=count)
 
 
 def grep_index(path, term, size):
@@ -213,6 +238,9 @@ def studio(request):
                 st = os.stat(part, dir_fd=fd, follow_symlinks=False)
                 check(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid()
                       and st.st_nlink == 1 and not st.st_mode & 0o077)
+                if len(args) > 2:
+                    state = repr((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns))
+                    check(st.st_size == 0 and args[2] == hashlib.sha256(state.encode()).hexdigest(), "conflict")
                 os.unlink(part, dir_fd=fd)
             else:
                 if op == "make":
@@ -223,7 +251,7 @@ def studio(request):
         return grep_index(*args)
     if op == "process":
         return inspect_token(op, *args)
-    if op in ("stage", "publish"):
+    if op in ("stage", "publish", "prefix", "unchanged"):
         return transfer(op, *args)
     if op in ("open", "preview", "write"):
         return edit(op, *args)

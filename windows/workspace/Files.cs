@@ -120,6 +120,7 @@ namespace Workstation {
         if(status!=0&&!more){
             string[] errors={"","請先登入並確認主機支援 SFTP。","無法開啟，請檢查權限、路徑或同名檔案。",
                 "目錄超過 65,536 項或清單過大，請輸入子目錄路徑。","SFTP 操作未完成。","SFTP 逾時。"};
+            if(status==1||status==4||status==5)throw new Workspace.RetryTransfer(errors[status]);
             throw new IOException(status<errors.Length?errors[status]:errors[4]);
         }
         return reply;
@@ -168,7 +169,8 @@ namespace Workstation {
             return done;
         }
         public void Dispose(){
-            if(more&&!disposed)Cancel(engine);
+            if(disposed)return;
+            if(more)Cancel(engine);
             disposed=true;frame=Empty;
         }
     }
@@ -267,6 +269,17 @@ namespace Workstation {
             var menu=new ContextMenu();PaneMenu(menu,active);ShowPopup(menu,active);
         };
         var context=new ContextMenu();
+        Menu(context,"本機編輯器同步…",delegate{
+            if(active!=null&&!active.Files.Busy&&Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Folder&&!Chosen.Special)
+                EditRemote(w,active,Sftp.Join(active.Files.Directory,Chosen.Name),true);
+            else Warn("請選取一個一般文字檔。");
+        });
+        Menu(context,"可續傳下載…",delegate{
+            if(active==null||active.Files.Busy)return;
+            var files=Entries.SelectedItems.Cast<RemoteEntry>().ToArray();
+            if(files.Length==0||files.Any(f=>f.Folder||f.Special)){Warn("請選取一般檔案。");return;}
+            QueueDownloads(active,files.Select(f=>Sftp.Join(active.Files.Directory,f.Name)).ToArray());
+        });
         Menu(context,"傳輸佇列與資料夾同步…",()=>{if(active!=null)QueuePanel(active);});
         Entries.ContextMenu=context;
         ActionOn("MakeFolder",CreateRemoteFolder);

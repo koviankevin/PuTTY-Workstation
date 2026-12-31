@@ -35,6 +35,8 @@ namespace Workstation {
         Func<bool> ready=()=>active==t&&Live(t,epoch)&&!t.Files.Busy&&w.IsEnabled;
         menu.Items.Add(new MenuItem{Header=chosen.Length==1?entry.Name:chosen.Length+" 個項目",IsEnabled=false});
         if(chosen.Length==1){
+            if(!entry.Folder&&!entry.Special&&entry.Size<=EditLimit)
+                Menu(menu,"本機編輯器同步…",()=>{if(ready())EditRemote(w,t,entry.Remote,true);});
             Menu(menu,entry.Name.EndsWith(".tflite",StringComparison.OrdinalIgnoreCase)?"預覽模型 · Netron":"預覽",async delegate{
                 if(!ready())return;
                 try{await OpenRemote(w,t,epoch,entry.Remote);}
@@ -55,6 +57,8 @@ namespace Workstation {
         });
         menu.Items.Add(new Separator());
         Menu(menu,"下載到本機…",()=>{if(ready())MenuDownload(t,epoch,chosen);});
+        if(chosen.All(x=>!x.Entry.Folder&&!x.Entry.Special))
+            Menu(menu,"可續傳下載…",()=>{if(ready())QueueDownloads(t,paths);});
         if(source!=null&&grid.Boxes.Count()>1){
             var targets=new MenuItem{Header="複製到其他窗格"};
             foreach(var box in grid.Boxes.Where(b=>b!=source)){

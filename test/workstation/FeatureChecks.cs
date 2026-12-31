@@ -173,6 +173,58 @@ namespace Workstation {
             Check(job.Done&&!job.Failed,"verified SFTP "+job.Progress);
         }
         Check(File.ReadAllBytes(path).SequenceEqual(payload),"resumed relay download identical");
+        Check(download.ResumedAt==61532&&upload.ResumedAt==262144,"exact bidirectional resume offsets");
+        var verify=VerifyFile(download);
+        Until(()=>verify.IsCompleted,"verify completed transfer on demand");
+        verify.GetAwaiter().GetResult();
+        Check(download.Progress.Contains("兩端已驗證"),"digest on both endpoints");
+        var mutation=(byte[])payload.Clone();mutation[0]^=1;
+        File.WriteAllBytes(path,mutation);
+        verify=VerifyFile(download);
+        Until(()=>verify.IsCompleted,"check a changed destination");
+        Check(verify.IsFaulted&&verify.Exception.GetBaseException().Message.Contains("目的檔")&&
+              File.ReadAllBytes(path).SequenceEqual(mutation),"same length mismatch reported without rewriting");
+        File.WriteAllBytes(path,payload);
+        Sftp.Image(first.Engine,"./retry16.bin",payload,null);
+        var retry=new FileTask{From=first,Source="./retry16.bin",Dest=Path.GetFullPath("retry16.bin")};
+        EnqueueFile(retry);
+        Until(()=>retry.Done||retry.Failed,"scheduled retry after interrupted frame");
+        Check(retry.Done&&retry.Retries==1&&retry.ResumedAt>0&&File.ReadAllBytes(retry.Dest).SequenceEqual(payload),
+              "one transient failure resumed and verified "+retry.Progress);
+        var corrupt=new FileTask{From=first,Source=retry.Source,Dest=Path.GetFullPath("recover16.bin")};
+        File.WriteAllBytes(corrupt.Part,mutation.Take(20000).ToArray());EnqueueFile(corrupt);
+        Until(()=>corrupt.Failed||corrupt.Done,"altered partial stopped");
+        Check(corrupt.Failed&&corrupt.Retries==0&&!File.Exists(corrupt.Dest),"bad prefix never published or retried");
+        string receipt=corrupt.Lease.Name;
+        corrupt.Release(false);queue.Remove(corrupt);
+        var cipher=File.ReadAllBytes(receipt);
+        Check(!Encoding.UTF8.GetString(cipher).Contains("recover16.bin"),"encrypted receipt does not reveal local name");
+        FileTask recovered;
+        using(var f=new FileStream(receipt,FileMode.Open,FileAccess.Read,FileShare.None)){
+            var restored=Receipt.Read(f);
+            recovered=restored.Bind(first);
+            Check(recovered.From==first&&recovered.To==null&&recovered.Digest==retry.Digest&&recovered.Part==corrupt.Part,
+                  "recovered exact endpoint, original digest and part");
+            restored.From+="wrong";bool denied=false;
+            try{restored.Bind(first);}catch(IOException){denied=true;}
+            Check(denied,"different endpoint cannot take over pending transfer");
+        }
+        cipher[cipher.Length/2]^=1;File.WriteAllBytes(receipt,cipher);
+        bool tampered=false;
+        try{using(var f=File.OpenRead(receipt))Receipt.Read(f);}catch(System.Security.Cryptography.CryptographicException){tampered=true;}
+        Check(tampered,"modified receipt rejected");cipher[cipher.Length/2]^=1;File.WriteAllBytes(receipt,cipher);
+        File.WriteAllBytes(recovered.Part,payload.Take(20000).ToArray());
+        recovered.Lease=new FileStream(receipt,FileMode.Open,FileAccess.Read,FileShare.None);
+        EnqueueFile(recovered);
+        Until(()=>recovered.Failed||recovered.Done,"recovered queue job finished");
+        Check(recovered.Done&&recovered.ResumedAt==20000&&!File.Exists(receipt)&&File.ReadAllBytes(recovered.Dest).SequenceEqual(payload),
+              "released receipt only after verified publication");
+        var budget=new FileTask{From=first,Source=retry.Source,Dest=path,Pause=true};
+        EnqueueFile(budget);budget.RetryLater(new RetryTransfer("pause"));
+        Check(budget.Pause&&budget.Retries==0,"explicit pause has no scheduled retry");
+        budget.Pause=false;
+        for(int j=0;j<4;j++)budget.RetryLater(new RetryTransfer("timeout"));
+        Check(budget.Retries==3&&budget.Failed,"three retries then manual intervention");queue.Remove(budget);
         PanelCheck(a,"傳輸佇列",()=>a.QueuePanel(first),d=>{Screen(d,"queue");return true;});
         queue.Clear();
         var local=Directory.CreateDirectory("compare17");File.WriteAllBytes(Path.Combine(local.FullName,"sample"),payload);
@@ -236,6 +288,19 @@ namespace Workstation {
             Screen(d,"editor");return true;
         });
         Check(Encoding.UTF8.GetString(Edited("code\r\n","\uFEFFhi\n"))=="\uFEFFcode\n","UTF-8 BOM and line endings");
+        var draft=new Draft("/work/core.sv",data);
+        try{
+            Check(draft.Poll()==null&&draft.Clean(),"unchanged local draft");
+            File.WriteAllText(draft.FileName,"first\r\n");Check(draft.Poll()==null,"wait for complete local save");
+            File.WriteAllText(draft.FileName,"second\r\n");Check(draft.Poll()==null,"coalesce saves");
+            var bytes=draft.Poll();
+            Check(Encoding.UTF8.GetString(bytes)=="second\n"&&!draft.Clean(),"use edited content with original newlines");
+            draft.Acknowledge(bytes,"new-token");
+            Check(draft.Key=="new-token"&&draft.Clean()&&draft.Poll()==null,"no duplicate sync after acknowledgement");
+            File.WriteAllText(draft.FileName,"");draft.Poll();bool refused=false;
+            try{draft.Poll();}catch(InvalidDataException){refused=true;}
+            Check(refused&&!draft.Clean(),"partial truncate cannot erase original");
+        }finally{File.Delete(draft.FileName);}
         var large=Studio(t,t.Epoch,"preview","/work/core.sv",data.key,Convert.ToBase64String(new byte[106000]));
         Until(()=>large.IsCompleted,"large private input frame");
         Check(large.GetAwaiter().GetResult().text.Contains("+new"),"106000 byte draft reaches SSH stdin intact");

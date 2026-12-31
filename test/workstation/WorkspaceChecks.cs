@@ -964,7 +964,9 @@ namespace Workstation {
             File.WriteAllBytes(db.LayoutPath,safe);
             a.Select(first);a.ToggleFiles(true);
             Until(()=>!first.Files.Busy,"SFTP list completed");
-            Check(first.Files.Loaded&&a.Entries.Items.Count==4&&first.Files.Entries.Any(x=>x.Name=="queue17.bin")&&first.Files.Entries[0].Folder,"SFTP parsed folders, UTF8, attributes, rejected unsafe names "+first.Files.Note);
+            Check(first.Files.Loaded&&a.Entries.Items.Count==5&&first.Files.Entries.Any(x=>x.Name=="queue17.bin")&&
+                  first.Files.Entries.Any(x=>x.Name=="retry16.bin"&&x.Size==1048909)&&first.Files.Entries[0].Folder,
+                  "SFTP parsed folders, UTF8, attributes, retry file, rejected unsafe names "+first.Files.Note);
             a.ToggleFiles(false);
             double previousWidth=a.w.Width;
             a.w.Width=911;a.ToggleRail();Pump(220);
