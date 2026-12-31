@@ -73,6 +73,12 @@ SetEnv TMUX_TMPDIR={root}
             return tuple(answer[1:4])
         first=check('a',dirs[1])
         other=check('b',dirs[2])
+        def point(name,directory,session):
+            result=channel(name,command+' workspace').strip()
+            assert result==b'PW-RETURN-1 '+base64.b64encode(os.fsencode(directory))+b':'+session,result
+        point('a',dirs[1],b'a')
+        point('b',dirs[2],b'b')
+        print('PASS independent tmux workspace positions and exact session names')
         assert first[0]==other[0] and first[1]!=other[1]
         print('PASS two real logins, same tmux server, UTF-8, spaces and shell punctuation')
         for _ in range(5):
@@ -256,6 +262,7 @@ SetEnv TMUX_TMPDIR={root}
             result=preview('c')
             assert result[0]==b'PW-CWD-1' and len(result)==2,result[:1]
             assert base64.b64decode(result[1],validate=True)==os.fsencode(directory)
+            point('c',directory,b'')
             assert drop(1,1,name='c')==result
             assert observe('c')==['PW-PANE-1','unbound']
         print('PASS foreground shell directory after three changes, no OSC or tmux')
@@ -294,6 +301,7 @@ SetEnv TMUX_TMPDIR={root}
         clients.append(extra)
         wait(lambda:len(tm('list-clients').splitlines())==3)
         assert observe('a')==['PW-PANE-1','ambiguous']
+        assert not channel('a',command+' workspace').startswith(b'PW-RETURN-1')
         assert not read_link('a',coords(1)).startswith(b'PW-URL-1 ')
         assert preview('a')==[b'PW-PANE-1',b'ambiguous']
         assert not read_file(request).startswith(b'PW-FILE-1 ')

@@ -120,8 +120,11 @@ namespace Workstation {
             if(file.ShowDialog(d)==true)key.Text=file.FileName;
         });connection.Children.Add(pickKey);
         var agent=Flag(connection,"允許使用 Pageant 中的金鑰登入",s.Agent);
-        var retry=Flag(connection,"異常斷線時自動重連，最多六次",s.Retry);
+        var retry=Flag(connection,"網路中斷後持續重連，最長間隔 60 秒",s.Retry);
         var restorePorts=Flag(connection,"重連成功後重新建立已確認的轉送（需指定登入帳號）",s.RestorePorts);
+        var remember=Flag(connection,"記住 Shell 目錄或目前 tmux，還原與重連時接回",s.RememberLocation);
+        var tmuxName=Input(connection,"指定現有 tmux Session（選填，優先於記憶位置）",s.TmuxSession,64);
+        connection.Children.Add(Info("需指定帳號、Linux 與 Python 3。記住位置會定期查詢此連線。原生啟動指令優先。不建立或強制切離 tmux。"));
         connection.Children.Add(Info("不保存密碼或私鑰內容。重連仍會驗證主機，必要時會要求重新登入。"));
         var group=Page("站台與分頁","可依專案分組，收藏的站台會排在最上面。");
         var folder=Input(group,"群組",s.Group,48);
@@ -183,6 +186,7 @@ namespace Workstation {
         foot.Children.Add(Link("套用",delegate{
             s.Group=folder.Text.Trim();s.Favorite=fav.IsChecked==true;s.Production=prod.IsChecked==true;
             s.Accent=color.SelectedIndex;s.KeyFile=key.Text.Trim();s.Agent=agent.IsChecked==true;s.Retry=retry.IsChecked==true;s.RestorePorts=restorePorts.IsChecked==true;
+            s.RememberLocation=remember.IsChecked==true;s.TmuxSession=tmuxName.Text.Trim();
             s.Highlight=highlight.IsChecked==true;s.HighlightWords=String.Join(",",words.Text.Split(',').Select(x=>x.Trim()));
             s.Font=font.SelectedIndex;s.TextSize=size.SelectedIndex+8;s.LineGap=gap.SelectedIndex;s.Theme=theme.SelectedIndex;s.Opacity=(int)fade.Value;
             s.PassStudio=studioKeys.IsChecked==true;s.SelectionMenu=pickMenu.IsChecked==true;s.PassSpace=space.IsChecked==true;s.Bookmarks=marks.Text.Replace("\r\n","\n").TrimEnd();

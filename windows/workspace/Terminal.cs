@@ -99,6 +99,8 @@ namespace Workstation {
             string args=s==null?"--ws-config":s.Linked?(edit?"--ws-config":"--ws-profile"):
                 edit||create!=null?(edit?"--ws-edit ":"--ws-save ")+s.Arguments().Substring(4):s.Arguments();
             var info=new ProcessStartInfo(path,args);
+            info.EnvironmentVariables.Remove("PW_RETURN");
+            info.EnvironmentVariables.Remove("PW_REMEMBER");
             info.WorkingDirectory=Path.GetDirectoryName(path);
             info.UseShellExecute=false;
             info.RedirectStandardInput=info.RedirectStandardOutput=true;
@@ -125,6 +127,11 @@ namespace Workstation {
                 env["PW_GAP"]=s.LineGap.ToString();
                 if(Workspace.CustomF12(s))env["PW_CUSTOM_F12"]="1";
                 if(s.Retry)env["PW_RETRY"]="1";
+                if(!edit&&create==null&&(s.RememberLocation||s.TmuxSession!="")){
+                    env["PW_REMEMBER"]="1";
+                    string point=Workspace.StartPoint(s);
+                    if(point!="")env["PW_RETURN"]=point;
+                }
                 if(s.SelectionMenu)env["PW_SELECT"]="1";
                 if(s.PassStudio)env["PW_PASS_STUDIO"]="1";
                 if(s.PassSpace)env["PW_PASS_SPACE"]="1";
@@ -149,6 +156,10 @@ namespace Workstation {
     public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
     public DateTime LastAlert=DateTime.MinValue;
     public bool Retrying,NotifyOnce,RemotePriority,LocalMouse;
+    internal bool RetryPaused,ApplyModes;
+    internal string LastPoint="";
+    internal DateTime NextPoint;
+    internal System.Threading.Tasks.Task ReadingPoint;
     internal bool PictureTrusted;
     internal string Cwd,OfferDirectory;
     internal DateTime CheckDirectory;
@@ -166,7 +177,8 @@ namespace Workstation {
     public DateTime Started=DateTime.UtcNow;
     public Session(Site s){
         if(s.NativeConfig)throw new InvalidOperationException("請從完整 PuTTY 設定開啟這條連線。");
-        Target=s.Copy();Engine=Terminal.Start(Target);
+        Target=s.Copy();LastPoint=Workspace.StartPoint(Target);Engine=Terminal.Start(Target);
+        Target.ReturnPoint="";
     }
     public Session(Site s,Process configured){Target=s;Engine=configured;}
  }

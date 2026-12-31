@@ -272,6 +272,8 @@ static void workspace_started(Seat *seat)
         wgs->ws_phase = 7;
         SetPropW(wgs->term_hwnd, L"PuTTY.Workstation.Stage", (HANDLE)(ULONG_PTR)7);
         wgs->ws_retries = 0;
+        wgs->ws_paused = false;
+        RemovePropW(wgs->term_hwnd, L"PuTTY.Workstation.Retry");
         KillTimer(wgs->term_hwnd, 0x5451);
         PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
                     1, (LPARAM)wgs->term_hwnd);
@@ -330,6 +332,83 @@ static void ws_connection_error(WinGuiSeat *wgs, HWND owner, const char *msg,
     sfree(text);
 }
 
+#ifdef PUTTY_WORKSTATION
+static bool ws_transport_error(const char *message)
+{
+    return strstr(message, "Network error") ||
+        strstr(message, "unexpectedly closed") ||
+        strstr(message, "Connection timed out") ||
+        strstr(message, "Unable to open connection") ||
+        strstr(message, "Host does not exist") ||
+        strstr(message, "Name or service not known") ||
+        strstr(message, "No such host");
+}
+
+static bool ws_schedule(WinGuiSeat *wgs)
+{
+    static const unsigned delays[] = {3, 6, 12, 20, 30, 60};
+    unsigned i = wgs->ws_retries;
+    unsigned seconds = delays[i < lenof(delays) ? i : lenof(delays)-1];
+    if (!SetTimer(wgs->term_hwnd, 0x5451, seconds * 1000, NULL))
+        return false;
+    wgs->ws_phase = 0;
+    RemovePropW(wgs->term_hwnd, L"PuTTY.Workstation.Stage");
+    if (i < 65535) wgs->ws_retries++;
+    SetPropW(wgs->term_hwnd, L"PuTTY.Workstation.Retry",
+             (HANDLE)(ULONG_PTR)wgs->ws_retries);
+    return true;
+}
+
+/* Pass only a base64 path and a restricted session name to a fixed exec
+ * request. Never feed a saved command, keystrokes or a cd to an open PTY. */
+static void ws_return_command(WinGuiSeat *wgs)
+{
+    Conf *conf = wgs->conf;
+    if (wgs->ws_no_return || conf_get_int(conf, CONF_protocol) != PROT_SSH ||
+        *conf_get_str_ambi(conf, CONF_remote_cmd, NULL) ||
+        *conf_get_str_ambi(conf, CONF_remote_cmd2, NULL) ||
+        conf_get_bool(conf, CONF_nopty) || conf_get_bool(conf, CONF_ssh_no_shell)) {
+        wgs->ws_no_return = true;
+        return;
+    }
+    if (!wgs->ws_retries) {
+        DWORD len = GetEnvironmentVariableA("PW_RETURN", wgs->ws_return,
+                                            sizeof(wgs->ws_return));
+        if (!len || len >= sizeof(wgs->ws_return)) wgs->ws_return[0] = 0;
+    }
+    const char *point = wgs->ws_return, *colon = strchr(point, ':');
+    if (!colon || !strcmp(point, ":") || strlen(colon + 1) > 64 ||
+        strspn(point, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=")
+        != (size_t)(colon - point) ||
+        strspn(colon + 1, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+        != strlen(colon + 1) || colon[1] == '-') return;
+    char *cmd = dupprintf(
+        "if command -v python3 >/dev/null 2>&1; then exec python3 -I -c '"
+        "import os,sys,base64,subprocess,pwd\n"
+        "p,n=sys.argv[1].split(\":\")\n"
+        "if n:\n"
+        " try:\n"
+        "  tm=[\"tmux\",\"-u\",\"-L\",\"default\"]\n"
+        "  target=[\"-t\",\"=\"+n]\n"
+        "  if not subprocess.call(tm+[\"has-session\"]+target,stderr=subprocess.DEVNULL):\n"
+        "   os.execvp(tm[0],tm+[\"attach-session\"]+target)\n"
+        " except OSError: pass\n"
+        " print(\"[PuTTY] Saved tmux session unavailable. Opening a shell.\",flush=True)\n"
+        "if p:\n"
+        " try:\n"
+        "  d=base64.b64decode(p,validate=True)\n"
+        "  if not d.startswith(b\"/\") or os.path.realpath(d)!=d: raise ValueError()\n"
+        "  os.chdir(d); os.environ[\"PWD\"]=os.fsdecode(d)\n"
+        " except (ValueError,OSError): print(\"[PuTTY] Saved directory unavailable.\",flush=True)\n"
+        "s=pwd.getpwuid(os.getuid()).pw_shell or \"/bin/sh\"\n"
+        "os.execl(s,\"-\"+os.path.basename(s))' '%s'; "
+        "else echo '[PuTTY] Python 3 unavailable. Opening a shell.'; exec \"$SHELL\" -l; fi",
+        point);
+    conf_set_str(conf, CONF_remote_cmd, cmd);
+    sfree(cmd);
+}
+#endif
+
 static void start_backend(WinGuiSeat *wgs)
 {
     const struct BackendVtable *vt;
@@ -345,6 +424,13 @@ static void start_backend(WinGuiSeat *wgs)
     wgs->image_trusted = wgs->image_busy = wgs->image_complete = false;
     if (workstation_tab) {
         wgs->ws_started = false;
+        if (GetEnvironmentVariableA("PW_RETRY", NULL, 0)) {
+            conf_set_bool(wgs->conf, CONF_tcp_keepalives, true);
+            if (!conf_get_int(wgs->conf, CONF_ping_interval))
+                conf_set_int(wgs->conf, CONF_ping_interval, 20);
+        }
+        if (GetEnvironmentVariableA("PW_REMEMBER", NULL, 0))
+            ws_return_command(wgs);
         wgs->ws_phase = GetEnvironmentVariableA("PW_HOP1", NULL, 0) ? 6 : 1;
         SetPropW(wgs->term_hwnd, L"PuTTY.Workstation.Stage",
                  (HANDLE)(ULONG_PTR)wgs->ws_phase);
@@ -358,10 +444,8 @@ static void start_backend(WinGuiSeat *wgs)
                          conf_get_bool(wgs->conf, CONF_tcp_keepalives));
     if (error) {
 #ifdef PUTTY_WORKSTATION
-        if (workstation_tab && wgs->ws_retries && wgs->ws_retries < 6 &&
-            SetTimer(wgs->term_hwnd, 0x5451, wgs->ws_retries < 3 ?
-                     5000u << wgs->ws_retries : 30000, NULL)) {
-            wgs->ws_retries++;
+        if (workstation_tab && wgs->ws_retries && ws_transport_error(error) &&
+            ws_schedule(wgs)) {
             sfree(error);
             return;
         }
@@ -1328,13 +1412,10 @@ static void win_seat_connection_fatal(Seat *seat, const char *msg)
 {
     WinGuiSeat *wgs = container_of(seat, WinGuiSeat, seat);
 #ifdef PUTTY_WORKSTATION
-    bool retryable = strstr(msg, "Network error") || strstr(msg, "Connection timed out") ||
-        strstr(msg, "Unable to open connection") || strstr(msg, "Host does not exist");
-    if (workstation_tab && (wgs->ws_started || (wgs->ws_retries && retryable)) &&
-        wgs->ws_retries < 6 && GetEnvironmentVariableA("PW_RETRY", NULL, 0) &&
-        SetTimer(wgs->term_hwnd, 0x5451, wgs->ws_retries < 3 ?
-                 5000u << wgs->ws_retries : 30000, NULL)) {
-        if (!wgs->ws_retries && !wgs->ws_history) {
+    if (workstation_tab && (wgs->ws_started || wgs->ws_retries) &&
+        ws_transport_error(msg) && GetEnvironmentVariableA("PW_RETRY", NULL, 0) &&
+        ws_schedule(wgs)) {
+        if (wgs->ws_started && !wgs->ws_history) {
             wgs->ws_history = strbuf_new_nm();
             term_copy_screen(wgs->term, WS_HISTORY_CLIP);
             if (wgs->ws_previous)
@@ -1345,13 +1426,19 @@ static void win_seat_connection_fatal(Seat *seat, const char *msg)
         /* Never reuse an implicit startup command on an automatic retry. */
         conf_set_str(wgs->conf, CONF_remote_cmd, "");
         conf_set_str(wgs->conf, CONF_remote_cmd2, "");
-        if (!wgs->ws_retries)
+        if (wgs->ws_started)
             PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
                         2, (LPARAM)wgs->term_hwnd);
         wgs->ws_started = false;
-        wgs->ws_retries++;
         queue_toplevel_callback(close_session, wgs);
         return;
+    }
+    if (workstation_tab && wgs->ws_retries) {
+        KillTimer(wgs->term_hwnd, 0x5451);
+        wgs->ws_retries = 0;
+        RemovePropW(wgs->term_hwnd, L"PuTTY.Workstation.Retry");
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT,
+                    31, (LPARAM)wgs->term_hwnd);
     }
 #endif
     char *title = dupprintf("%s Fatal Error", appname);
@@ -2843,7 +2930,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
         }
         if (workstation_tab && wParam == 0x5451) {
             KillTimer(hwnd, wParam);
-            if (wgs->session_closed && !wgs->backend)
+            if (wgs->ws_retries && !wgs->ws_paused && wgs->session_closed && !wgs->backend)
                 PostMessage(hwnd, WM_COMMAND, IDM_RESTART, 0);
             return 0;
         }
@@ -2891,8 +2978,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
             if (!GetEnvironmentVariableA("PW_RETRY", NULL, 0)) return 0;
             if (wgs->backend && wgs->ws_started && !wgs->session_closed)
                 backend_special(wgs->backend, SS_PING, 0);
-            else if (wgs->ws_retries && wgs->session_closed && !wgs->backend)
+            else if (wgs->ws_retries && !wgs->ws_paused && wgs->session_closed && !wgs->backend)
                 SetTimer(hwnd, 0x5451, 1500, NULL);
+            break;
+          case 14: /* Suspend pending retries, or try immediately. */
+            if (wgs->ws_retries && wgs->session_closed && !wgs->backend) {
+                KillTimer(hwnd, 0x5451);
+                wgs->ws_paused = lParam != 0;
+                if (!wgs->ws_paused) SetTimer(hwnd, 0x5451, 50, NULL);
+                PostMessage(GetAncestor(hwnd, GA_ROOT), WM_TAB_EVENT,
+                            wgs->ws_paused ? 32 : 33, (LPARAM)hwnd);
+            }
             break;
           case 5: /* The last pending click was consumed. */
             if (wgs->ws_seq == (unsigned)lParam)

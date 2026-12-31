@@ -17,6 +17,8 @@ namespace Workstation {
     public bool Stacked, Rail, Maximized;
     public double Left, Top, Width, Height, Ratio;
     public string Display="";
+    public string Context="";
+    public bool Focused;
     public double OffsetX,OffsetY;
     internal void Validate(){
         if(Display==null||Display.Length>64||!(Math.Abs(OffsetX)<131072&&Math.Abs(OffsetY)<131072)||Tabs==null||Tabs.Count<1||Tabs.Count>32||First<0||First>=Tabs.Count||
@@ -25,6 +27,7 @@ namespace Workstation {
            !(Ratio>=.1&&Ratio<=.9&&Width>=1&&Width<65536&&Height>=1&&Height<65536&&
              Math.Abs(Top)<131072&&Math.Abs(Left)<131072))throw new InvalidDataException();
         foreach(var tab in Tabs)tab.Check();
+        if(Context==null||Context.Length>1048576)throw new InvalidDataException();
     }
  }
  internal partial class Workspace {
@@ -269,7 +272,7 @@ namespace Workstation {
         return new Rect(Math.Max(area.Left,Math.Min(left,area.Right-width)),
             Math.Max(area.Top,Math.Min(top,area.Bottom-height)),width,height);
     }
-    WindowLayout Current(){
+    WindowLayout Current(bool includeContext=true){
         // A native PuTTY Conf can include proxy, command and authentication
         // settings. Replaying only its host and port would change the route.
         var saved=tabs.Where(t=>!t.Target.NativeConfig).ToList();
@@ -280,6 +283,7 @@ namespace Workstation {
         var monitor=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
         var area=MonitorArea(monitor);
         return new WindowLayout{
+            Focused=w.IsActive,Context=includeContext?PackContext(saved):"",
             Display=monitor.DeviceName,OffsetX=bounds.Left-area.Left,OffsetY=bounds.Top-area.Top,
             Tabs=saved.Select(t=>t.Target.Copy()).ToList(),First=saved.IndexOf(first),Second=saved.IndexOf(second),
             Selected=saved.IndexOf(active==second&&second!=null?second:first),Stacked=stacked,Ratio=Ratio(),
@@ -311,7 +315,7 @@ namespace Workstation {
         finally{try{if(File.Exists(temp))File.Delete(temp);}catch(IOException){}}
     }
     static List<WindowLayout> Saved(){
-        var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=524288};
+        var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4194304};
         using(var reader=XmlReader.Create(db.LayoutPath,settings)){
             var result=(List<WindowLayout>)layouts.Deserialize(reader);Validate(result);return result;
         }
@@ -320,7 +324,7 @@ namespace Workstation {
         try{
             var items=Saved();
             ResolveLayouts(items,false);
-            string targets=String.Join("\n",items.SelectMany(x=>x.Tabs).Select(Destination));
+            string targets=DescribeRestore(items);
             if(items.SelectMany(x=>x.Tabs).Any(x=>x.Linked))targets+=NativeNotice;
             if(!Ask("還原 "+items.Count+" 個視窗並重新登入下列 SSH 連線？\n自動貼圖將改為首次確認。\n\n"+targets))return;
             ApplyLayouts(items);
@@ -328,8 +332,17 @@ namespace Workstation {
     }
     void ApplyLayouts(List<WindowLayout> items,Queue<SessionPlan> plans=null,bool forward=false){
         Validate(items);
+        if(plans!=null&&plans.Count!=items.Sum(i=>i.Tabs.Count))throw new InvalidDataException();
+        var groups=items.Select(i=>plans==null?UnpackContext(i):i.Tabs.Select(s=>plans.Dequeue()).ToList()).ToList();
+        if(plans!=null)for(int i=0;i<items.Count;i++)for(int j=0;j<groups[i].Count;j++){
+            CheckPlan(groups[i][j]);
+            if(!MatchesSite(items[i].Tabs[j],groups[i][j]))throw new IOException("專案連線路徑已變更。");
+        }
+        Workspace focused=null;
         foreach(var item in items){
             var v=tabs.Count==0&&!closing?this:OpenWindow();
+            if(item.Focused)focused=v;
+            var group=groups[items.IndexOf(item)];
             var display=System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==item.Display);
             var bounds=FitLayout(item,display==null?SystemParameters.WorkArea:MonitorArea(display),display!=null);
             var win=v.w;
@@ -339,13 +352,14 @@ namespace Workstation {
             if(item.Maximized)win.WindowState=WindowState.Maximized;
             v.railChoice=item.Rail;
             try{
+                int index=0;
                 foreach(var saved in item.Tabs){
                     var site=saved.Copy();if(site.Paste==2)site.Paste=1;
+                    var plan=group[index++];
+                    if(plan!=null&&!MatchesSite(site,plan))plan=null;
+                    if(plan!=null&&site.RememberLocation)site.ReturnPoint=plan.Point;
                     var tab=new Session(site);v.tabs.Add(tab);
-                    if(plans!=null){
-                        var plan=plans.Dequeue();tab.Files.Directory=plan.Directory;
-                        if(forward&&plan.Rules.Count>0)tab.PendingPlan=plan;
-                    }
+                    if(plan!=null)ApplyContext(tab,plan,forward);
                 }
             }catch{
                 if(v.tabs.Count>0)v.Select(v.tabs[0]);
@@ -356,6 +370,7 @@ namespace Workstation {
             v.active=v.tabs[item.Selected];
             v.stacked=item.Stacked;v.Arrange(item.Ratio);v.Present();
         }
+        if(focused!=null)focused.w.Activate();
         savedClosing=false;
     }
  }

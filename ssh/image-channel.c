@@ -432,6 +432,8 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" studio"));
     else if (u->op == WS_LOCATE)
         put_datapl(cmd, PTRLEN_LITERAL(" preview"));
+    else if (u->op == WS_WORKSPACE)
+        put_datapl(cmd, PTRLEN_LITERAL(" workspace"));
     else if (u->op == WS_PANE_URL)
         put_datapl(cmd, PTRLEN_LITERAL(" url"));
     else if (u->op == WS_PANE_FILE)

@@ -80,7 +80,10 @@ namespace Workstation {
         var views=GroupMenu(menu,"分頁與視窗");
         Menu(views,"所有分頁"+hint(1),ChooseTab);
         Menu(views,"複製連線到新分頁",()=>DuplicateTab(t));
-        if(!t.Target.NativeConfig)Menu(views,"重新連線…",()=>Reconnect(t));
+        if(t.Retrying&&RetryCount(t)>0){
+            Menu(views,"立即重試   ·   第 "+RetryCount(t)+" 次",()=>Terminal.Control(t,14,0));
+            if(!t.RetryPaused)Menu(views,"暫停自動重連",()=>Terminal.Control(t,14,1));
+        }else if(!t.Target.NativeConfig)Menu(views,"重新連線…",()=>Reconnect(t));
         if(recentClosed.Count>0)Menu(views,"重開剛關閉的分頁…",Reopen);
         Menu(views,(RailOpen?"收起管理介面":"顯示分頁和連線欄")+hint('B'),ToggleRail);
         Menu(views,Split&&!stacked?"取消左右分割":"左右分割",()=>Divide(false));
@@ -88,7 +91,7 @@ namespace Workstation {
         Menu(views,"新增視窗"+hint('N'),()=>OpenWindow());
         Menu(views,"移至新視窗"+hint('D'),()=>Detach(t));
         Menu(views,"專案工作區…",()=>Projects(w));
-        Menu(views,"儲存目前工作區",()=>Remember(false));
+        Menu(views,"儲存目前工作區",()=>RememberNow(false));
         if(File.Exists(db.LayoutPath))Menu(views,"還原上次工作區…",Restore);
         Menu(views,"關閉分頁"+hint('W'),()=>RequestClose(t));
         Menu(menu,(t.Files.Open?"收起 SFTP":"檔案管理")+hint('E'),()=>{if(t==active)ToggleFiles(!t.Files.Open);});
@@ -168,11 +171,21 @@ namespace Workstation {
         }catch(Exception e){Warn(e.Message);}
     }
     void TabEvent(Session t,int kind){
+        if(kind==31||kind==32||kind==33){
+            if(kind==31){
+                t.Retrying=false;t.RetryPaused=false;t.RecoveryPlan=null;
+                RecordNotice("自動重連已停止",t.Target.Endpoint+"   ·   請核對登入資訊與主機狀態。",t);
+            }else if(t.Retrying)t.RetryPaused=kind==32;
+            if(!locked&&active==t)UpdateBar();
+            return;
+        }
         if(kind>0&&((kind&255)>=20&&(kind&255)<=23||(kind&255)==27)){
             PaneGesture(t,kind&255,kind>>8);
             return;
         }
         if(kind==1||kind==2){
+            bool recovered=kind==1&&t.Retrying;
+            t.RetryPaused=false;t.NextPoint=DateTime.MinValue;
             ClearPicks(t);
             if(kind==2){
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
@@ -188,6 +201,10 @@ namespace Workstation {
                 t.NextReady=DateTime.MinValue;
                 if(t.RecoveryPlan!=null)t.PendingPlan=t.RecoveryPlan;
                 t.RecoveryPlan=null;
+                if(recovered){
+                    t.ApplyModes=t.RemotePriority||t.LocalMouse;
+                    RecordNotice("已重新連線",t.Target.Endpoint+"   ·   已保留原分頁，未重播終端輸入。",t);
+                }
             }
             if(kind==2){t.OfferDirectory=null;t.PendingPlan=null;t.Temporary.Clear();t.Files.Entries.Clear();t.Files.Note="連線已中斷，正在等待重新登入。";}
             if(!locked&&active==t){UpdateBar();ShowFiles();}

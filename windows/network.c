@@ -951,6 +951,13 @@ static DWORD try_connect(NetSocket *sock)
     if (sock->keepalive) {
         BOOL b = true;
         p_setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (void *) &b, sizeof(b));
+        if (p_WSAIoctl && GetEnvironmentVariableA("PW_RETRY", NULL, 0)) {
+            /* SIO_KEEPALIVE_VALS. The Windows default idle time is much
+             * longer than a typical sleep or VPN transition. */
+            DWORD values[3] = { 1, 15000, 3000 }, done;
+            p_WSAIoctl(s, _WSAIOW(IOC_VENDOR, 4), values, sizeof(values),
+                       NULL, 0, &done, NULL, NULL);
+        }
     }
 
     /*

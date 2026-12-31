@@ -280,8 +280,39 @@ def lookup():
                     (server, client, pane, base64.b64encode(path)))
 
 
+def workspace_location():
+    """Only identify the foreground shell or the client on this SSH transport."""
+    worker = login(os.getpid())
+    if not worker or not os.environ.get('SSH_CONNECTION'):
+        raise ValueError()
+    direct = shell_path(worker)
+    if direct:
+        if shell_path(worker) != direct:
+            raise ValueError()
+        return base64.b64encode(direct[1]).decode('ascii') + ':'
+    matches = attached(worker)
+    if len(matches) != 1:
+        raise ValueError()
+    server, client, pane = matches[0]
+    def session():
+        rows = tm('list-clients', '-F', '#{pid} #{client_pid} #{pane_id} #{session_name}')
+        prefix = b' '.join((server, client, pane, b''))
+        names = [row[len(prefix):] for row in rows.splitlines() if row.startswith(prefix)]
+        if len(names) != 1 or not re.fullmatch(rb'[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}', names[0]):
+            raise ValueError()
+        return names[0].decode('ascii')
+    name = session()
+    path = pane_path(server, pane)
+    if attached(worker) != matches or session() != name:
+        raise ValueError()
+    return base64.b64encode(path).decode('ascii') + ':' + name
+
+
 def pane_main():
     try:
+        if sys.argv[1:] == ['workspace']:
+            print('PW-RETURN-1 ' + workspace_location())
+            return
         if sys.argv[1:] == ['map']:
             print(pane_map(), end='')
             return

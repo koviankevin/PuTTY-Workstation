@@ -19,6 +19,9 @@ namespace Workstation {
     internal bool FollowImage {get{return !FixedImageDir&&ImageDir=="/tmp";}}
     internal bool PreviewImage {get{return Preview||Expire!=0||ImageDir!="/tmp";}}
     public bool RestorePorts, Highlight;
+    public bool RememberLocation;
+    public string TmuxSession="";
+    [XmlIgnore] internal string ReturnPoint="";
     public string HighlightWords="";
     public string RemoteKeys="",Via="",KeyMap="";
     public bool Follow,Hover;
@@ -66,6 +69,10 @@ namespace Workstation {
         if(Paste<0 || Paste>2)throw new ArgumentException("請選擇貼圖設定。");
     }
     public void CheckExtras(){
+        if(TmuxSession==null||TmuxSession!=""&&!Workspace.ValidSessionName(TmuxSession))
+            throw new ArgumentException("tmux 名稱限 1 至 64 個英數字、底線或連字號，不可以連字號開頭。");
+        if((RememberLocation||TmuxSession!="")&&String.IsNullOrEmpty(User))
+            throw new ArgumentException("還原遠端位置前請先指定 SSH 登入帳號。");
         if(Profile==null||SiteId==null||SiteId!=""&&!Regex.IsMatch(SiteId,@"\A[a-f0-9]{32}\z"))throw new InvalidDataException();
         if(Linked){
             Workspace.ProfileName(Profile);

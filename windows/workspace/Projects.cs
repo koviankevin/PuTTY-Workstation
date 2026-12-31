@@ -22,6 +22,8 @@ namespace Workstation {
  }
  public sealed class SessionPlan {
     public string Directory;
+    public string Binding="",Point="";
+    public bool Browser,RemoteKeys,LocalMouse;
     public List<ForwardSpec> Rules=new List<ForwardSpec>();
  }
  public sealed class ForwardSpec {
@@ -34,6 +36,8 @@ namespace Workstation {
     static string ProjectPath{get{return Path.Combine(HomePath,"projects.dat");}}
     static readonly byte[] ProjectPurpose=Encoding.UTF8.GetBytes("PuTTY Workstation projects 1");
     static void CheckPlan(SessionPlan plan){
+        if(plan!=null&&(plan.Binding==null||plan.Binding.Length>4096||
+            plan.Point==null||plan.Point!=""&&!ValidPoint(plan.Point)))throw new InvalidDataException("工作區的還原位置無效。");
         if(plan==null||plan.Rules==null||plan.Rules.Count>32||String.IsNullOrWhiteSpace(plan.Directory)||
             plan.Directory.Length>4096||Regex.IsMatch(plan.Directory,@"[\p{Cc}\p{Cf}\\]"))throw new InvalidDataException();
         var used=new HashSet<string>();
@@ -64,7 +68,8 @@ namespace Workstation {
         Atomic(ProjectPath,bytes);
     }
     static SessionPlan CapturePlan(Session t){
-        return new SessionPlan{Directory=t.Files.Directory,Rules=t.Tunnels.Where(r=>!r.Pending).Select(r=>
+        return new SessionPlan{Directory=t.Files.Directory,Binding=BindSite(t.Target),Point=t.Target.RememberLocation?t.LastPoint:"",
+            Browser=t.Files.Open,RemoteKeys=t.RemotePriority,LocalMouse=t.LocalMouse,Rules=t.Tunnels.Where(r=>!r.Pending).Select(r=>
             new ForwardSpec{Reverse=r.Reverse,Source=r.Source,Host=r.Host,Dest=r.Dest}).ToList()};
     }
     ProjectLayout SnapshotProject(string name,Session only,bool all){
@@ -72,7 +77,7 @@ namespace Workstation {
         if(only!=null){
             p.Plans.Add(CapturePlan(only));if(p.Plans[0].Rules.Count==0)throw new IOException("請先建立至少一條已確認的轉送。");
         }else foreach(var v in windows.Where(x=>!x.closing&&x.tabs.Count>0&&(all||x==this))){
-            var snapshot=v.Current();if(snapshot.Tabs.Count==0)continue;
+            var snapshot=v.Current(false);if(snapshot.Tabs.Count==0)continue;
             p.Windows.Add(snapshot);p.Plans.AddRange(v.tabs.Where(t=>!t.Target.NativeConfig).Select(CapturePlan));
         }
         CheckProjects(new List<ProjectLayout>{p});return p;
@@ -83,7 +88,7 @@ namespace Workstation {
         for(int i=0;i<item.Plans.Count;i++){
             var plan=item.Plans[i];
             if(only!=null)lines.Add(only.Target.Endpoint);
-            else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"\r\n    SFTP   "+plan.Directory);
+            else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"\r\n    SFTP   "+plan.Directory+PointLabel(sites[i],plan));
             foreach(var rule in plan.Rules)lines.Add("    "+rule.Rule().Description);
         }
         return String.Join("\r\n",lines);
@@ -178,7 +183,10 @@ namespace Workstation {
             }catch(Exception ex){note.Text=ex.Message;}
         };
         foot.Children.Add(PeekAction("刪除",()=>modify(true)));
-        foot.Children.Add(PeekAction("儲存目前設定",()=>modify(false)));
+        foot.Children.Add(PeekAction("儲存目前設定",async delegate{
+            if(!rules)await RefreshWorkspace();
+            if(d.IsVisible&&!locked)modify(false);
+        }));
         foot.Children.Add(PeekAction("關閉",()=>d.Close()));
         var open=Link(rules?"套用轉送":"開啟專案",delegate{},true);foot.Children.Add(open);
         open.Click+=async delegate{

@@ -956,6 +956,26 @@ namespace Workstation {
             Check(a.side.ActualHeight>100&&a.pane.ActualHeight<a.side.ActualHeight&&a.side.ActualWidth>800,"horizontal splitter sizing");
             a.Drop(second,a,2);Check(a.tabs[0]==first&&a.tabs[1]==second,"drag insertion index moves across neighbor");
             a.Remember(false);var layout=Saved();
+            var extra=new Session(first.Target.Copy(),first.Engine);
+            extra.Target.RememberLocation=true;extra.Files.Open=true;extra.Files.Directory="/work/私人 目錄";
+            extra.LocalMouse=true;extra.RemotePriority=true;
+            extra.LastPoint=Convert.ToBase64String(Encoding.UTF8.GetBytes(extra.Files.Directory))+":desk";
+            var state=new WindowLayout{Tabs=new List<Site>{extra.Target},Context=PackContext(new List<Session>{extra})};
+            var recoveredPlan=UnpackContext(state).Single();
+            Check(!state.Context.Contains(extra.LastPoint)&&recoveredPlan.Point==extra.LastPoint&&
+                PointLabel(extra.Target,recoveredPlan).Contains(extra.Files.Directory),"encrypted per-tab remote position round trip");
+            var restored=new Session(extra.Target.Copy(),extra.Engine);ApplyContext(restored,recoveredPlan,false);
+            Check(restored.Files.Directory==extra.Files.Directory&&restored.Files.Open&&restored.Files.PendingOpen&&
+                restored.ApplyModes&&restored.LocalMouse&&restored.RemotePriority,"restore SFTP and terminal modes");
+            extra.Target.TmuxSession="fixed-1";Check(StartPoint(extra.Target)==":fixed-1","explicit session takes priority");
+            Check(!ValidPoint(":")&&!ValidPoint(":bad;echo")&&!ValidPoint(":-x")&&!ValidPoint(":a:b")&&
+                !ValidPoint("Li4vYQ==:")&&!ValidPoint("%%%:"),"reject invalid workspace locations");
+            state.Context=state.Context.Substring(4);
+            bool damaged=false;try{UnpackContext(state);}catch(IOException){damaged=true;}
+            Check(damaged,"reject damaged protected workspace before opening tabs");
+            state.Context="";Check(UnpackContext(state).Single()==null,"legacy workspace without location");
+            Check(Deserialize<Archive>(PortableSettings()).Windows.Single().Context==""&&Saved().Single().Context!="",
+                "portable settings omit Windows account context without modifying the saved layout");
             Check(layout.Count==1&&layout[0].Selected==1&&layout[0].First==0&&layout[0].Second==1&&layout[0].Stacked&&Math.Abs(layout[0].Ratio-.4)<.01,"persist split, active tab, order and ratio");
             var safe=File.ReadAllBytes(db.LayoutPath);
             File.WriteAllText(db.LayoutPath,"<!DOCTYPE x [<!ENTITY x 'x'>]><x/>");
@@ -1043,6 +1063,11 @@ namespace Workstation {
             Check(layout[0].Tabs[0].Port==updated1.Port&&layout[0].Tabs[1].Port==updated2.Port&&layout[0].Tabs[0].Paste==1,
                   "local restore reads changed sites by stable identity with paste capped");
             var captured=ReadProjects().Single();
+            bool changed=false;
+            try{a.ApplyLayouts(layout,new Queue<SessionPlan>(captured.Plans),false);}catch(IOException){changed=true;}
+            Check(changed&&a.tabs.Count==0,"changed endpoint rejects project before any connection");
+            // New loopback listeners for this fixture deliberately use fresh ports.
+            for(int i=0;i<captured.Plans.Count;i++)captured.Plans[i].Binding=BindSite(layout[0].Tabs[i]);
             a.ApplyLayouts(layout,new Queue<SessionPlan>(captured.Plans),false);
             Check(a.tabs[0].Files.Directory=="/work/rtl"&&a.tabs[0].PendingPlan==null,
                   "project restores SFTP path with forwarding opt-out");
@@ -1056,6 +1081,12 @@ namespace Workstation {
             a.Select(second);Stroke(second,'G',34);
             if(!pictures){
                 File.WriteAllText("disconnect","test");
+                Until(()=>second.Retrying&&RetryCount(second)==1,"network loss schedules recovery");
+                Pump(200);Terminal.Control(second,14,1);
+                Until(()=>second.RetryPaused,"pause pending reconnect");
+                a.lastWake=DateTime.MinValue;a.Wake();Pump(3500);
+                Check(second.RetryPaused&&RetryCount(second)==1&&Phase(second)!=7,"pause survives wake and first retry interval");
+                Terminal.Control(second,14,0);
                 Until(()=>File.Exists("connected-again"),"reconnect with fresh host verification after transport loss");
                 Pump(200);Stroke(second,'H',35);Check(!second.Retrying,"reconnected tab is active");
                 Check(System.Text.Encoding.Unicode.GetString(Sftp.Operation(second.Engine,32)).Contains("SSH local test"),"previous screen retained across reconnection");

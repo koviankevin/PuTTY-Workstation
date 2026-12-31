@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.16.0.0")]
+[assembly:AssemblyVersion("1.17.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -103,9 +103,8 @@ namespace Workstation {
         w.Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){
             if(tabs.Count==0)return;
             e.Cancel=true;
-            if(!closing && !tabs.Any(Blocked) && Ask("關閉此視窗的 "+tabs.Count+" 個分頁並中斷連線？")){
-                Remember(true);
-                closing=true;foreach(var t in tabs.ToArray())CloseEngine(t);
+            if(!saving&&!closing && !tabs.Any(Blocked) && Ask("關閉此視窗的 "+tabs.Count+" 個分頁並中斷連線？")){
+                RememberNow(true);
             }
         };
         w.Closed+=delegate{CancelConfig();FinishSwitch(false);timer.Stop();windows.Remove(this);};
@@ -243,7 +242,7 @@ namespace Workstation {
     void UpdateBar(){
         var s=active==null?null:active.Target;
         UpdateTitle();
-        Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?"等待重新連線   ":s.Production?"●   正式機   ":s.OtherProtocol?"PuTTY   •   ":"SSH   •   ")+s.Endpoint;
+        Text("Status").Text=s==null?"本機站台   /   不儲存密碼":(active.Retrying?(active.RetryPaused?"重連已暫停   ":"等待重新連線   "):s.Production?"●   正式機   ":s.OtherProtocol?"PuTTY   •   ":"SSH   •   ")+s.Endpoint;
         Text("Status").Foreground=ColorOf(s!=null&&s.Production?"#FF9184":"#B4C6D9");
         SetFade(s==null?100:s.Opacity);
         Text("Detail").Text=s==null?"連線後按 Ctrl + Shift + P 開啟管理選單":
@@ -291,7 +290,7 @@ namespace Workstation {
             if(active!=null)Menu(menu,"移至新視窗    Ctrl+Shift+D",delegate{Detach(active);});
             if(windows.Any(v=>v.tabs.Count!=0)||File.Exists(db.LayoutPath)){
                 menu.Items.Add(new Separator());
-                if(windows.Any(v=>v.tabs.Count!=0))Menu(menu,"儲存目前工作區",delegate{Remember(false);});
+                if(windows.Any(v=>v.tabs.Count!=0))Menu(menu,"儲存目前工作區",delegate{RememberNow(false);});
                 if(File.Exists(db.LayoutPath))Menu(menu,"還原上次工作區…",Restore);
             }
             menu.Items.Add(new Separator());
@@ -358,6 +357,7 @@ namespace Workstation {
             bool exited=t.Engine.HasExited;
             if(!exited&&!closing&&t.Replaces!=null&&t.Docked&&Phase(t)==7)CompleteReconnect(t);
             if(!closing&&!exited){if(t.OfferDirectory!=null)OfferDirectory(t);LoadPendingDirectory(t);ContextTick(t);CheckPlanReady(t);CleanDue(t);DetectTick(t);}
+            if(!closing&&!exited&&!locked){ApplyModes(t);RefreshPoint(t,false);}
             if(exited){
                 SaveClosed(t);Removed(t);t.Engine.Dispose();
                 if(!closing&&active==null)Note("連線已結束   ·   "+t.Target.Endpoint,true);

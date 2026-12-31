@@ -147,7 +147,7 @@ namespace Workstation {
                 pass.Clear();confirm.Clear();note.Text="正在處理密碼…";
                 string path=dialog.FileName;
                 if(restore&&new FileInfo(path).Length>6291456)throw new InvalidDataException();
-                var bytes=restore?File.ReadAllBytes(path):Serialize(new Archive{Sites=db.All,Windows=File.Exists(db.LayoutPath)?Saved():null});
+                var bytes=restore?File.ReadAllBytes(path):PortableSettings();
                 byte[] result=await Task.Run(()=>PortableCrypt(bytes,secret,!restore));
                 if(!d.IsVisible||locked)return;
                 if(restore)RestoreArchive(d,CheckedArchive(Deserialize<Archive>(result)));

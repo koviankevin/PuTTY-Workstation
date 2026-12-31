@@ -74,6 +74,8 @@ struct WinGuiSeat {
     unsigned ws_pick_kind;
     bool ws_started;
     unsigned ws_retries, ws_phase;
+    bool ws_paused, ws_no_return;
+    char ws_return[5560];
     strbuf *ws_previous;
     const char *image_error;
     char image_path[WS_PATH_SIZE];

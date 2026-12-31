@@ -1,4 +1,4 @@
-PuTTY Workstation 1.16.0 · Windows x64
+PuTTY Workstation 1.17.0 · Windows x64
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。
@@ -32,7 +32,13 @@ PuTTY Workstation 1.16.0 · Windows x64
       從本機按 Shift 拖入 SFTP，或拖入終端勾「可續傳上傳」。下載用檔案選單的「可續傳下載」。
       佇列遇暫時性錯誤最多重試三次，完成後可重新驗證 SHA-256。需遠端 Python 3。
       重開後登入原站台 → 傳輸佇列 → 找回中斷傳輸。只恢復已開始的檔案，請保留 .pw-*.part。
-      自動重連與轉送復原需在站台設定啟用。自動重試沿用原程序的連線設定。
+      Ctrl + Shift + P → 分頁與視窗 → 儲存目前工作區或還原上次工作區。
+      可在「工作台設定 → 備份與還原」勾選「啟動時詢問是否還原上次工作區」。
+      儲存視窗、分割、分頁與 SFTP 位置，並還原各分頁的按鍵和滑鼠模式。
+      進階設定 → 連線與登入，按需啟用網路中斷後持續重連、轉送復原和位置記憶。
+      位置記憶需指定帳號及 Linux / Python 3，約每 15 秒查詢 Shell 目錄或目前 tmux。
+      指定現有 tmux 名稱會優先接回該 Session。普通 Shell 的執行中程式無法復原。
+      等待重連時可在「分頁與視窗」暫停或立即重試。仍需驗證主機及登入，不重播輸入。
 
 直接開啟 PuTTY-Workstation.exe。每條 SSH 連線都會另外啟動同一支程式。
 要開完整設定可執行 PuTTY-Workstation.exe --classic。

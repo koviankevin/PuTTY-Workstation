@@ -31,7 +31,7 @@ namespace Workstation {
         if(active!=null&&active.Picks.Count>0)prefix+="已選取 "+active.Picks.Count+" 項    ";
         var s=active==null?null:active.Target;
         w.Title=prefix+(s==null?"PuTTY Workstation   —   "+number:
-            (active.Retrying?"[重連中]  ":"")+(active.RemotePriority?"[遠端按鍵]  ":"")+
+            (active.Retrying?(active.RetryPaused?"[已暫停重連]  ":"[重連中]  "):"")+(active.RemotePriority?"[遠端按鍵]  ":"")+
             (active.LocalMouse?"[本機滑鼠]  ":"")+Tag(s)+(tabs.Count>1?"  ["+(tabs.IndexOf(active)+1)+"/"+tabs.Count+"]":"")+"  —  PuTTY");
     }
     static void RecordNotice(string title,string text,Session t){

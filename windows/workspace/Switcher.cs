@@ -90,8 +90,14 @@ namespace Workstation {
             if(!Ask("重新連線到 "+Destination(site)+"？\n登入成功後會中斷原連線及其工作台轉送，不會重播輸入。"+
                 (site.Linked?NativeNotice:"")))return;
             if(!tabs.Contains(prior)||prior.Files.Busy||!Select(prior))return;
+            var context=SameDestination(prior.Target,site)?CapturePlan(prior):null;
+            if(context!=null&&!MatchesSite(site,context))context=null;
+            if(context!=null&&site.RememberLocation)site.ReturnPoint=context.Point;
             Open(site,true);
-            if(active!=prior&&active!=null)active.Replaces=prior;
+            if(active!=prior&&active!=null){
+                active.Replaces=prior;
+                if(context!=null){ApplyContext(active,context,false);ShowFiles();}
+            }
         }catch(Exception ex){Warn(ex.Message);}
     }
     void CompleteReconnect(Session next){

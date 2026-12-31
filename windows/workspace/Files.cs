@@ -76,6 +76,7 @@ namespace Workstation {
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
     internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41,PaneDrop=42,PaneMap=43,PaneCopy=44;
+    internal const int WorkspacePoint=45,RememberPoint=46;
     internal static string CopyStream(Process engine,string request,Func<bool> stop,Action<string> progress){
         byte[] data=utf8.GetBytes(request);
         if(data.Length==0||data.Length>=Frame)throw new InvalidDataException("路徑清單太長，請分批複製。");
@@ -333,7 +334,7 @@ namespace Workstation {
     }
     bool LoadPendingDirectory(Session t){
         var f=t.Files;
-        if(!f.PendingOpen||!f.Open||active!=t||f.Busy||!t.Docked||!Live(t,t.Epoch))return false;
+        if(!f.PendingOpen||!f.Open||active!=t||f.Busy||!t.Docked||!Live(t,t.Epoch)||Phase(t)!=7)return false;
         f.PendingOpen=false;
         Request(t,Sftp.List,f.Directory,null);
         return true;
