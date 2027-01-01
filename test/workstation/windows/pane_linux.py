@@ -85,6 +85,23 @@ SetEnv TMUX_TMPDIR={root}
         assert b'history-only-120' not in channel('a',command+' history')
         tm('select-pane','-t','a:0.1')
         print('PASS one-shot history beyond visible screen, isolated across clients and panes')
+        def pane_request(payload):
+            return sp.check_output(ssh('a')+['-T','127.0.0.1',command+' panes'],
+                                   input=payload+b'\n', timeout=12, env=env)
+        tm('select-pane','-t','a:0.0')
+        reply=pane_request(b'find '+base64.b64encode(b'HISTORY-only-120')).splitlines()
+        assert reply[0]==b'PW-PANES-1 2 0 0' and len(reply)==2,reply[:1]
+        token=b' '.join(reply[1].split()[:6])
+        assert check('a',dirs[0])[2]!=first[2] and check('b',dirs[2])==other
+        assert not pane_request(b'focus '+token+b'0').startswith(b'PW-FOCUS-1')
+        assert check('a',dirs[0])[2]!=first[2]
+        assert pane_request(b'focus '+token)==b'PW-FOCUS-1\n'
+        assert check('a',dirs[1])==first
+        tm('new-window','-t','a','-c',str(dirs[0]),'exec sleep 180')
+        assert pane_request(b'focus '+token)==b'PW-FOCUS-1\n'
+        assert check('a',dirs[1])==first and check('b',dirs[2])==other
+        tm('kill-window','-t','a:1')
+        print('PASS cross-pane search, stale process rejection, explicit focus across windows')
         def point(name,directory,session):
             result=channel(name,command+' workspace').strip()
             assert result==b'PW-RETURN-1 '+base64.b64encode(os.fsencode(directory))+b':'+session,result

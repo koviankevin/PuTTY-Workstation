@@ -99,6 +99,64 @@ namespace Workstation {
             return slice;
         }
     }
+    // A cursor is independent of scrollback. Keep the display bounded while
+    // passing every complete incoming byte to the keyword matcher.
+    internal static TextSlice Advance(Session t,string path,ulong length,TextSlice cursor,out TextSlice changes,out bool reset){
+        if(length>Int64.MaxValue)throw new IOException("主機未提供檔案大小。");
+        long size=(long)length;reset=false;changes=null;
+        long edge=cursor.End;
+        byte[] old=cursor.TailBytes;
+        if(size<edge||size<cursor.Size){reset=true;edge=0;}
+        byte[] bytes;
+        using(var input=new Sftp.Reader(t.Engine,path)){
+            int overlap=reset?0:Math.Min(2048,old.Length);
+            long offset=edge-overlap;
+            input.Seek(offset);
+            bytes=new byte[(int)Math.Min(size-offset,Block*2+overlap)];
+            if(input.Read(bytes,bytes.Length)!=bytes.Length)throw new IOException("日誌長度已變更。");
+            for(int i=0;i<overlap;i++){
+                if(bytes[i]==old[old.Length-overlap+i])continue;
+                reset=true;edge=0;
+                bytes=new byte[(int)Math.Min(size,Block*2)];
+                input.Seek(0);
+                if(input.Read(bytes,bytes.Length)!=bytes.Length)throw new IOException("日誌讀取不完整。");
+                break;
+            }
+            if(!reset&&size==edge)return cursor;
+            if(!reset&&overlap>0){
+                var combined=new byte[old.Length+bytes.Length-overlap];
+                Buffer.BlockCopy(old,0,combined,0,old.Length);
+                Buffer.BlockCopy(bytes,overlap,combined,old.Length,bytes.Length-overlap);
+                bytes=combined;
+            }
+        }
+        return AdvanceBytes(bytes,reset?0:cursor.Start,size,edge,out changes);
+    }
+    internal static TextSlice AdvanceBytes(byte[] bytes,long start,long size,long edge,out TextSlice changes){
+        int end=bytes.Length;
+        // Hold an incomplete trailing code point until the next read.
+        if(end>0){
+            int lead=end-1;
+            while(lead>0&&(bytes[lead]&192)==128)lead--;
+            int need=bytes[lead]<128?1:bytes[lead]<224?2:bytes[lead]<240?3:4;
+            if(end-lead<need)end=lead;
+            if(end>0&&bytes[end-1]==13&&start+end<size)end--;
+        }
+        if(end==0&&size!=0)throw new IOException("等待完整的 UTF-8 字元。");
+        int scan=(int)Math.Max(0,edge-start-2048);
+        while(scan<end&&(bytes[scan]&192)==128)scan++;
+        changes=Decode(bytes,scan,end,start,size);
+        changes.TailBytes=new byte[end-scan];Buffer.BlockCopy(bytes,scan,changes.TailBytes,0,end-scan);
+        int first=Math.Max(0,LastLines(bytes,end));
+        bool limited=end-first>TailLimit;
+        if(limited){
+            first=end-TailLimit;
+            while(first<end&&(bytes[first]&192)==128)first++;
+        }
+        var page=Decode(bytes,first,end,start,size,limited);
+        page.TailBytes=new byte[end-first];Buffer.BlockCopy(bytes,first,page.TailBytes,0,end-first);
+        return page;
+    }
     internal static TextSlice Decode(byte[] bytes,int start,int end,long offset,long size,bool limited=false){
             if(size>0&&(start>=end||Array.IndexOf(bytes,(byte)0,start,end-start)>=0))
                 throw new IOException("檔案含二進位資料，無法以文字預覽。");

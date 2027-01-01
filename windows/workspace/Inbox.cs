@@ -10,6 +10,7 @@ namespace Workstation {
  internal partial class Workspace {
     sealed class Notice {
         internal LogAnchor Anchor;
+        internal Action<Workspace,Session> Open;
         internal string Title,Text;
         internal DateTime When;
         internal WeakReference Target;
@@ -79,7 +80,7 @@ namespace Workstation {
             var n=selected();if(n==null||locked)return;
             n.Read=true;MarkNotices();
             var t=n.Tab;if(t==null){note.Text="來源已關閉或重新連線。";return;}
-            d.Close();if(n.Anchor!=null)OpenNotice(n);else JumpTab(t);
+            d.Close();if(n.Anchor!=null||n.Open!=null)OpenNotice(n);else JumpTab(t);
         };
         go.Click+=delegate{open();};
         list.MouseDoubleClick+=delegate(object o,MouseButtonEventArgs e){

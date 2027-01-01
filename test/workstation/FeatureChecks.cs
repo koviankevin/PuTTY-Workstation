@@ -231,6 +231,56 @@ namespace Workstation {
         var compare=CompareFolder(local.FullName,new List<RemoteEntry>{new RemoteEntry{Name="sample",Size=1},new RemoteEntry{Name="other"}});
         Check(compare.Contains("大小不同")&&compare.Contains("遠端限定"),"folder size and missing files");
     }
+    static void Workbench21Checks(Session t){
+        string details;
+        var pane=PaneHit.Decode(Encoding.ASCII.GetBytes("PW-PANES-1 2 0 0\n12 13 $0 @1 %2 15 1 0 YWJj"),out details).Single();
+        Check(pane.Text=="abc"&&pane.Token=="12 13 $0 @1 %2 15","pane search validates target, decode snippet separately");
+        bool bad=false;
+        try{PaneHit.Decode(Encoding.ASCII.GetBytes("PW-PANES-1 1 0 0\n1 2 bad @0 %3 5 0 0 YWJj"),out details);}
+        catch(InvalidDataException){bad=true;}
+        Check(bad,"reject unexpected pane tokens");
+        var rule=new BuildRule{Condition=2,Seconds=12,Contains="Make"};
+        var item=new CommandEntry{Command="cmake --build .",Elapsed=12,Status=2};
+        Check(rule.Accept(item),"failure threshold at boundary and literal filter");
+        item.Elapsed--;Check(!rule.Accept(item),"short jobs ignored");
+        item.Elapsed++;item.Status=0;Check(!rule.Accept(item),"success excluded from failures");
+        rule.Condition=1;Check(rule.Accept(item),"success notification");
+        item.Command="other";Check(!rule.Accept(item),"ignore unrelated commands");
+        var diff=BuildDelta.Compare("main.c:1: error: old\nfoo.c:7: warning: same\n","foo.c:7: warning: same\nnew.c:2: error: new\n");
+        Check(diff.Kept.Single().Warning&&diff.Resolved.Single().Path=="main.c"&&diff.Added.Single().Line==2,"compare added resolved and persistent diagnostics");
+        var old=Encoding.UTF8.GetBytes("old\r\n前一行\r\nER");
+        var bulk=Encoding.UTF8.GetBytes("ROR 問題\r\n下一行\r\n"+String.Concat(Enumerable.Repeat("成功\r\n",32000))+"FATAL later\n");
+        byte[] raw=old.Concat(bulk).ToArray();
+        TextSlice change;
+        var page=TextSlice.AdvanceBytes(raw,0,raw.Length,old.Length,out change);
+        var watch=new LogWatch{Words=new[]{"ERROR","FATAL"}};watch.Reset(old.Length);
+        var hit=watch.Match(change,false,"/a","/","a");
+        Check(hit.Count==2&&!page.Text.Contains("問題")&&page.Text.Contains("FATAL")&&page.Text.Count(c=>c=='\n')==500,"32k burst all lines checked, bounded view");
+        var context=hit.Context(raw,0,0,raw.Length);
+        Check(context.FocusLine==3&&context.Text.Contains("前一行\nERROR 問題\n下一行")&&context.Text.Count(c=>c=='\n')==13,"verified CRLF and UTF-8 alert context capped after hit");
+        raw[1]++;bad=false;
+        try{hit.Context(raw,0,0,raw.Length);}catch(IOException){bad=true;}
+        Check(bad,"refuse stale alert context");
+        byte[] split=Encoding.UTF8.GetBytes("ok\n錯誤");
+        page=TextSlice.AdvanceBytes(split.Take(split.Length-1).ToArray(),0,split.Length,0,out change);
+        Check(page.End==6&&page.Text=="ok\n錯","defer partial code point to next poll");
+        var local=Directory.CreateDirectory("models21").FullName;
+        var r=new ArtifactRules{Folder="/out",Patterns="*.tflite,*.bin,app*.zip",Local=local,Recursive=true}.Validate();
+        Check(r.Match("APP1.zip")&&r.Match("a.bin")&&!r.Match("a.bin.part")&&!r.Match("COM1.bin")&&!r.Match("other.zip"),"artifact masks, partial files and invalid destinations");
+        using(var f=ArtifactRules.Record(t))f.Write(new[]{r.Folder,r.Patterns,r.Local,"1"});
+        try{Check(ArtifactRules.Load(t).Recursive&&ArtifactRules.Load(t).Local==local,"protected artifact rules round trip");}
+        finally{using(var f=ArtifactRules.Record(t))f.Delete();}
+        var monitor=new ArtifactMonitor();
+        var files=new List<RemoteEntry>{new RemoteEntry{Name="a.bin",Remote="/out/a.bin",Size=2}};
+        Check(monitor.Observe(files).Length==0,"artifact baseline is quiet");
+        files.Add(new RemoteEntry{Name="a.bin",Remote="/out/b/a.bin",Size=1});
+        Check(monitor.Observe(files).Length==0,"new file waits for stable scan");
+        files[1].Size=3;
+        Check(monitor.Observe(files).Length==0&&monitor.Observe(files).Single()==files[1]&&monitor.Observe(files).Length==0,"growing artifact reported once after settling");
+        File.WriteAllText(Path.Combine(local,"A.bin"),"keep");
+        var jobs=r.Jobs(t,files);
+        Check(jobs[0].Dest.EndsWith("a (2).bin")&&jobs[1].Dest.EndsWith("a (3).bin")&&jobs[1].ExpectedSize==3,"artifact downloads keep both across paths and existing files");
+    }
     static void Workbench20Checks(Session t){
         var roots=new SourcePaths{Root="/project",Mappings="/build => /project\nsrc => /checkout/src"};
         using(var f=SourcePaths.Record(t))f.Write(new[]{roots.Root,roots.Mappings});
@@ -281,7 +331,7 @@ namespace Workstation {
             checkpointed.Parent==jobs[0].Part,"large queue restart retains child and SHA-256 checkpoint, excludes completed job");
     }
     static void SyncChecks(Session t){
-        Workbench20Checks(t);
+        Workbench20Checks(t);Workbench21Checks(t);
         var root=Directory.CreateDirectory("sync19").FullName;
         var sub=Directory.CreateDirectory(Path.Combine(root,"nested")).FullName;
         Directory.CreateDirectory(Path.Combine(root,"empty"));

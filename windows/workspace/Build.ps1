@@ -31,7 +31,7 @@ $options+=(Join-Path $PSScriptRoot 'PaneMenu.cs')
 $options+=(Join-Path $PSScriptRoot 'LiveEdit.cs')
 $options+=(Join-Path $PSScriptRoot 'Recovery.cs')
 $options+=(Join-Path $PSScriptRoot 'WorkspaceReturn.cs')
-foreach($unit in 'QueuePages','Reading','DeveloperTools','RestoreState','DraftRecovery','RemoteSearch','PreviewTabs','CompareHosts',
+foreach($unit in 'BuildTools','Artifacts','QueuePages','Reading','DeveloperTools','RestoreState','DraftRecovery','RemoteSearch','PreviewTabs','CompareHosts',
                   'FileClipboard','EditHistory','LogAlerts','SelectiveSync'){
     $options+=(Join-Path $PSScriptRoot "$unit.cs")
 }

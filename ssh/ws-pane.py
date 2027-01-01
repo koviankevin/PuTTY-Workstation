@@ -308,6 +308,90 @@ def workspace_location():
     return base64.b64encode(path).decode('ascii') + ':' + name
 
 
+def search_binding():
+    worker = login(os.getpid())
+    if not worker or not os.environ.get('SSH_CONNECTION'):
+        raise ValueError()
+    clients = attached(worker)
+    if len(clients) != 1:
+        raise ValueError()
+    server, client, pane = clients[0]
+    prefix = server + b' ' + client + b' ' + pane + b' '
+    rows = tm('list-clients', '-F', '#{pid} #{client_pid} #{pane_id} #{session_id}')
+    session, = [line[len(prefix):] for line in rows.splitlines() if line.startswith(prefix)]
+    if not re.fullmatch(rb'\$\d+', session):
+        raise ValueError()
+    return server, client, session, pane
+
+
+def search_panes():
+    # Enumerate only the session attached to this SSH connection. The query is
+    # sent on stdin. No terminal input, hooks, shell interpolation or buffers.
+    request = sys.stdin.buffer.readline(4098).rstrip(b'\n')
+    before = search_binding()
+    server, client, session, active = before
+    target = session.decode('ascii')
+    rows = tm('list-panes', '-s', '-t', target, '-F',
+              '#{pid} #{session_id} #{window_id} #{pane_id} #{pane_pid} '
+              '#{window_index} #{pane_index} #{pane_in_mode}')
+    panes = []
+    for line in rows.splitlines():
+        if not re.fullmatch(rb'\d+ \$\d+ @\d+ %\d+ \d+ \d+ \d+ [01]', line):
+            raise ValueError()
+        pid, sid, win, pane, proc, wi, pi, mode = line.split()
+        if sid != session or pid != server:
+            raise ValueError()
+        token = b' '.join([server, client, session, win, pane, proc])
+        panes.append((token, pane, wi, pi, mode))
+    if request.startswith(b'focus '):
+        token = request[6:]
+        hit, = [p for p in panes if p[0] == token]
+        if hit[4] != b'0' or any(p[1] == active and p[4] != b'0' for p in panes):
+            raise ValueError()
+        if before != search_binding():
+            raise ValueError()
+        # Both targets are exact identifiers from the fresh, validated listing.
+        tm('select-window', '-t', target + ':' + token.split()[3].decode('ascii'),
+           ';', 'select-pane', '-t', hit[1].decode('ascii'))
+        if search_binding() != (server, client, session, hit[1]):
+            raise ValueError()
+        return b'PW-FOCUS-1\n'
+    if not request.startswith(b'find '):
+        raise ValueError()
+    query = base64.b64decode(request[5:], validate=True).decode('utf8').casefold()
+    if not query.strip() or len(query) > 768 or any(ord(c) < 32 for c in query):
+        raise ValueError()
+    result, skipped, clipped = [], 0, len(panes) > 64
+    for token, pane, wi, pi, mode in panes[:64]:
+        if mode != b'0':
+            skipped += 1
+            continue
+        try:
+            raw = tm('capture-pane', '-p', '-J', '-t', pane.decode('ascii'),
+                     '-S', '-5000', '-E', '-')
+        except subprocess.SubprocessError:
+            skipped += 1
+            continue
+        if len(raw) > 2 * 1024 * 1024:
+            raw = raw[-2 * 1024 * 1024:]
+            clipped = True
+        hits = 0
+        for line in reversed(raw.decode('utf8', 'replace').splitlines()):
+            pos = line.casefold().find(query)
+            if pos < 0:
+                continue
+            if hits >= 32 or len(result) >= 180:
+                clipped = True
+                break
+            snippet = line[max(0, pos-60):pos+130].encode('utf8')
+            result.append(b' '.join([token, wi, pi, base64.b64encode(snippet)]))
+            hits += 1
+    if before != search_binding():
+        raise ValueError()
+    header = ('PW-PANES-1 %d %d %d\n' % (min(64, len(panes)), skipped, clipped)).encode()
+    return header + b'\n'.join(result)
+
+
 def history():
     worker = login(os.getpid())
     if not worker or not os.environ.get('SSH_CONNECTION'):
@@ -329,6 +413,9 @@ def history():
 
 def pane_main():
     try:
+        if sys.argv[1:] == ['panes']:
+            sys.stdout.buffer.write(search_panes())
+            return
         if sys.argv[1:] == ['history']:
             sys.stdout.buffer.write(history())
             return

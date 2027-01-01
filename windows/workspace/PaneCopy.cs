@@ -472,7 +472,7 @@ namespace Workstation {
                 files.Note=await Task.Run(()=>job.Run(t,policy,valid));
                 if(job.QueueInstead){
                     if(!valid())throw new OperationCanceledException();
-                    AddBatch(job.Prepared);
+                    await AddBatchAsync(job.Prepared);
                     RecordNotice("窗格複製",job.PlanSummary,t);
                 }
                 files.Loaded=false;

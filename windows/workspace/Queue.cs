@@ -273,23 +273,23 @@ namespace Workstation {
             try{await VerifyFile(pick());note.Text="兩端與最初傳輸的 SHA-256 一致。";}
             catch(Exception ex){note.Text=ex.Message;}render();
         }));
-        bar.Children.Add(PeekAction("上傳檔案",delegate{
+        bar.Children.Add(PeekAction("上傳檔案",async delegate{
             var open=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Title="排入上傳    "+t.Target.Endpoint+"    "+t.Files.Directory};
             if(open.ShowDialog(d)!=true||!Live(t,epoch))return;
             try{
                 if(queue.Count+open.FileNames.Length>QueueLimit)throw new IOException("超過佇列上限。");
-                AddBatch(open.FileNames.Select(file=>new FileTask{Source=file,To=t,Dest=Sftp.Join(t.Files.Directory,Path.GetFileName(file))}).ToArray());
+                await AddBatchAsync(open.FileNames.Select(file=>new FileTask{Source=file,To=t,Dest=Sftp.Join(t.Files.Directory,Path.GetFileName(file))}).ToArray());
                 render();
             }catch(Exception ex){note.Text=ex.Message;}
         }));
         var selected=t==active?Entries.SelectedItems.Cast<RemoteEntry>().Where(x=>!x.Folder&&!x.Special).ToArray():new RemoteEntry[0];
-        bar.Children.Add(PeekAction("下載選取   "+selected.Length,delegate{
+        bar.Children.Add(PeekAction("下載選取   "+selected.Length,async delegate{
             if(selected.Length==0)return;
             using(var dir=new System.Windows.Forms.FolderBrowserDialog()){
                 if(dir.ShowDialog()!=System.Windows.Forms.DialogResult.OK||!Live(t,epoch))return;
                 try{
                     if(queue.Count+selected.Length>QueueLimit||selected.Any(x=>!RemoteDrag.ValidName(x.Name)))throw new IOException("檔名不適用於 Windows 或超過佇列上限。");
-                    AddBatch(selected.Select(entry=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,entry.Name),Dest=Path.Combine(dir.SelectedPath,entry.Name)}).ToArray());
+                    await AddBatchAsync(selected.Select(entry=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,entry.Name),Dest=Path.Combine(dir.SelectedPath,entry.Name)}).ToArray());
                     render();
                 }catch(Exception ex){note.Text=ex.Message;}
             }
@@ -374,7 +374,7 @@ namespace Workstation {
             if(Ask("透過本機記憶體中繼 "+batch.Length+" 個檔案？同名檔不覆寫。\n"+
                 String.Join("\n",batch.Take(6).Select(f=>f.Caption))+"\n"+job.From.Target.Endpoint+" → "+target.Target.Endpoint)&&
                 Live(target,epoch)&&Live(job.From,job.FromEpoch)){
-                if(active==target&&!target.Files.Busy&&directory==target.Files.Directory)AddBatch(batch);
+                if(active==target&&!target.Files.Busy&&directory==target.Files.Directory)await AddBatchAsync(batch);
             }
         }catch(Exception ex){if(!locked)Warn(ex.Message);}
     }

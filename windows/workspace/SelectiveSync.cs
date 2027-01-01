@@ -88,7 +88,7 @@ namespace Workstation {
         way.SelectionChanged+=delegate{render();};render();
         foot.Children.Add(PeekAction("勾選全部新增",()=>{foreach(var option in options)option.Key.IsChecked=option.Value.Previous==null;}));
         foot.Children.Add(PeekAction("取消",()=>d.Close()));
-        foot.Children.Add(Link("核對並同步",delegate{
+        foot.Children.Add(Link("核對並同步",async delegate{
             try{
                 bool rev=way.SelectedIndex==1;
                 var jobs=ChangePlan(rev?second:first,rev?first:second,rows,options.Where(p=>p.Key.IsChecked==true).Select(p=>p.Value));
@@ -97,7 +97,7 @@ namespace Workstation {
                 if(!Confirm(d,"確認差異同步",(rev?right:left)+"\n→ "+(rev?left:right)+"\n\n共 "+jobs.Count+" 項，含更新既有檔案 "+updates+
                     " 個。內容若有變更會停止該項。\n"+String.Join("\n",jobs.Where(q=>q.ReplaceDigest!=null).Take(8).Select(q=>q.Dest))))return;
                 if(!Live(first,a)||!Live(second,b))throw new IOException("連線已變更，請重新比較。");
-                AddBatch(jobs);RecordNotice("差異同步",jobs.Count+" 項已排入傳輸佇列",jobs[0].To);
+                d.IsEnabled=false;try{await AddBatchAsync(jobs);}finally{d.IsEnabled=true;}RecordNotice("差異同步",jobs.Count+" 項已排入傳輸佇列",jobs[0].To);
                 d.Close();owner.Close();
             }catch(Exception ex){note.Text=ex.Message;}
         },true));

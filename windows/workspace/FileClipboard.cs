@@ -90,7 +90,7 @@ namespace Workstation {
             if(target.Pane!=null&&target.Pane.Active&&!await target.Pane.StillActive(t))
                 throw new IOException("目前窗格或目錄已變更，請重新貼上。");
             if(!ready())return;
-            AddBatch(jobs);
+            await AddBatchAsync(jobs);
             RecordNotice("遠端複製",planner.PlanSummary,t);
         }catch(Exception ex){if(!locked)Warn(ex.Message);}
         finally{if(extra==null)foreach(var host in hosts)FinishRequest(host);}
@@ -116,7 +116,7 @@ namespace Workstation {
         try{
             var jobs=await Task.Run(()=>UploadPlan(t,paths,targets,drop));
             drop.Check();if(!Live(t,epoch))throw new OperationCanceledException();
-            AddBatch(jobs);
+            await AddBatchAsync(jobs);
             if(drop.Skipped>0)RecordNotice("已略過連結",drop.Skipped+" 項未加入上傳佇列。",t);
         }finally{FinishRequest(t);}
     }

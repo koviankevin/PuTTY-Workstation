@@ -191,6 +191,7 @@ namespace Workstation {
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
                 if(t.RecoveryPlan!=null)t.RecoveryPlan.Views=null;
             }
+            t.BuildAlert=null;StopArtifacts(t);
             t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;
             // A newly docked tab may have listed its home before the queued
             // initial ready event. Only reuse a result from this first login.
@@ -224,10 +225,13 @@ namespace Workstation {
         Broadcast(title,text,source,null);
     }
     static void Broadcast(string title,string text,Session source,LogAnchor anchor){
-        var notice=PostNotice(title,text,source,anchor);if(muted||locked)return;
+        Announce(title,text,source,anchor,null);
+    }
+    static void Announce(string title,string text,Session source,LogAnchor anchor,Action<Workspace,Session> open){
+        var notice=PostNotice(title,text,source,anchor);notice.Open=open;if(muted||locked)return;
         try{
             var icon=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PuTTY Workstation",Visible=true};
-            if(anchor!=null)icon.BalloonTipClicked+=delegate{OpenNotice(notice);};
+            if(anchor!=null||open!=null)icon.BalloonTipClicked+=delegate{OpenNotice(notice);};
             icon.ShowBalloonTip(6500,title,text,System.Windows.Forms.ToolTipIcon.Info);
             var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};
             timer.Tick+=delegate{timer.Stop();icon.Dispose();};timer.Start();
@@ -299,7 +303,8 @@ namespace Workstation {
             find.KeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;search(Keyboard.Modifiers!=ModifierKeys.Shift);}};
             var tm=Link("tmux 歷史",delegate{});
             var build=Link("編譯結果",delegate{if(issues.IsVisible)search(true);else compile();});
-            foreach(var b in new[]{tm,build}){DockPanel.SetDock(b,Dock.Right);bar.Children.Insert(0,b);}
+            var panes=PeekAction("跨窗格",()=>{var q=find.Text;d.Close();SearchPanes(t,q);});
+            foreach(var b in new[]{tm,build,panes}){DockPanel.SetDock(b,Dock.Right);bar.Children.Insert(0,b);}
             Func<Task> change=async delegate{
                 if(!tm.IsEnabled)return;
                 tm.IsEnabled=false;note.Text="讀取中…";

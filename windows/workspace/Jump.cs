@@ -52,6 +52,11 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="tmux 跨窗格搜尋",Keywords="pane find history",Detail="搜尋這個工作階段，雙擊切換窗格",Run=()=>SearchPanes(current,"")};
+        yield return new JumpResult{Type="工具",Title="工作完成通知",Keywords="build 編譯 成功 失敗",Detail="Shell 整合 · 指令、秒數與結束碼",Run=()=>BuildAlerts(current)};
+        yield return new JumpResult{Type="工具",Title="編譯結果比較",Keywords="build diff error",Detail="比較兩次指令的輸出或貼上編譯紀錄",Run=()=>CompareBuilds(current,null)};
+        yield return new JumpResult{Type="工具",Title="編譯產物與檔案通知",Keywords="監看 下載 artifact tflite bin zip",Detail=current.Artifacts==null?"設定目錄、檔名及下載位置":"監看中 · 可停止或更改規則",Run=()=>ArtifactSettings(current)};
+        yield return new JumpResult{Type="工具",Title="收集編譯產物",Keywords="下載 collect artifacts",Detail="套用已儲存的下載規則",Run=()=>CollectArtifacts(current)};
         yield return new JumpResult{Type="工具",Title="tmux 歷史搜尋",Detail="只讀取目前窗格一次",Run=()=>SearchOutput(current,"",true)};
         yield return new JumpResult{Type="工具",Title="傳輸排除規則",Keywords="ignore exclude",Detail="遞迴上傳、下載與同步",Run=()=>ExclusionSettings(w)};
         yield return new JumpResult{Type="工具",Title="合併日誌",Keywords="log tail",Detail="所有視窗中即時追蹤的文字檔",Run=CombinedLogs};

@@ -33,7 +33,7 @@ namespace Workstation {
             return !Directory.Exists(root)?new string[0]:Directory.EnumerateFiles(root,"*.dat")
                 .Where(x=>Regex.IsMatch(Path.GetFileName(x),@"\A[a-f0-9]{32}\.dat\z")).Take(QueueLimit);
         }
-        void Write(){
+        internal void Write(){
             if(Entries.Count==0){file.Delete();return;}
             using(var stream=new MemoryStream()){
                 new DataContractJsonSerializer(typeof(List<Receipt>)).WriteObject(stream,Entries);

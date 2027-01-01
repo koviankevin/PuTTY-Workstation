@@ -440,6 +440,8 @@ static void start_query(WorkspaceTransfer *u)
         put_datapl(cmd, PTRLEN_LITERAL(" file"));
     else if (u->op == WS_PANE_DROP)
         put_datapl(cmd, PTRLEN_LITERAL(" drop"));
+    else if (u->op == WS_PANE_SEARCH)
+        put_datapl(cmd, PTRLEN_LITERAL(" panes"));
     else if (u->op == WS_PANE_HISTORY)
         put_datapl(cmd, PTRLEN_LITERAL(" history"));
     else if (u->op == WS_PANE_MAP)

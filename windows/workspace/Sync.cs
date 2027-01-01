@@ -105,9 +105,39 @@ namespace Workstation {
             }
         }
     }
+    static async Task AddBatchAsync(IList<FileTask> items){
+        if(items.Count<=PageJobs){AddBatch(items);return;}
+        if(items.Count+queue.Count>QueueLimit)throw new IOException("傳輸佇列最多 50,000 筆。");
+        var endpoints=items.SelectMany(j=>j.Hosts).Distinct().ToDictionary(t=>t,t=>t.Epoch);
+        var keys=endpoints.Keys.ToDictionary(t=>t,t=>Receipt.SiteKey(t));
+        var groups=new List<QueueGroup>();
+        // Capture login identities and assign order on the dispatcher. Only the
+        // immutable receipt copies and unopened leases cross into the worker.
+        var records=new List<Receipt>(items.Count);
+        foreach(var j in items){
+            j.FromKey=j.From==null?"":keys[j.From];j.ToKey=j.To==null?"":keys[j.To];
+            records.Add(Receipt.Make(j,-1));
+        }
+        try{
+            await Task.Run(()=>{
+                for(int i=0;i<records.Count;i+=PageJobs){
+                    if(locked||endpoints.Keys.Any(t=>t.Files.Cancel))throw new OperationCanceledException();
+                    var g=new QueueGroup();groups.Add(g);
+                    g.Entries=records.GetRange(i,Math.Min(PageJobs,records.Count-i));g.Write();
+                }
+            });
+            if(queue.Count+items.Count>QueueLimit||endpoints.Any(p=>!Live(p.Key,p.Value)||p.Key.Files.Cancel||Receipt.SiteKey(p.Key)!=keys[p.Key]))
+                throw new IOException("連線或佇列已變更，請重新確認。");
+        }catch{
+            foreach(var g in groups)try{g.Delete();}catch(IOException){}finally{g.Dispose();}
+            throw;
+        }
+        for(int i=0;i<items.Count;i++)groups[i/PageJobs].Attach(items[i]);
+        AddBatch(items);
+    }
     static void AddBatch(IList<FileTask> items){
         if(items.Count+queue.Count>QueueLimit)throw new IOException("傳輸佇列最多 50,000 筆，請先清除已完成項目。");
-        if(items.Count>PageJobs)StartGroups(items);
+        if(items.Count>PageJobs&&items[0].Group==null)StartGroups(items);
         int start=queue.Count;
         try{foreach(var job in items)EnqueueFile(job);}
         catch{
@@ -130,11 +160,11 @@ namespace Workstation {
             var note=Info("請先預覽。最多 50,000 項，每批顯示 100 項，遠端需 Python 3。");page.Children.Add(note);
             var box=ReadOnlyText();root.Children.Add(box);
             SyncPlan plan=null;bool busy=false;
-            var submit=Link("加入背景佇列",delegate{
+            var submit=Link("加入背景佇列",async delegate{
                 if(plan==null||busy||!Live(t,epoch)||t.Files.Directory!=remote)return;
                 try{
-                    AddBatch(plan.Jobs);d.Close();
-                }catch(Exception ex){note.Text=ex.Message;}
+                    busy=true;note.Text="正在儲存傳輸佇列…";await AddBatchAsync(plan.Jobs);d.Close();
+                }catch(Exception ex){busy=false;note.Text=ex.Message;}
             },true);
             submit.IsEnabled=false;
             var scan=Link("預覽差異",delegate{});

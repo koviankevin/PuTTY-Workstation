@@ -130,7 +130,7 @@ namespace Workstation {
                 try{
                     var plan=await Task.Run(()=>DownloadPlan(t,paths,folder));
                     if(!Live(t,epoch)||t.Files.Cancel)return;
-                    AddBatch(plan);
+                    await AddBatchAsync(plan);
                 }finally{FinishRequest(t);}
                 QueuePanel(t);
             }catch(Exception ex){if(!locked)Warn(ex.Message);}

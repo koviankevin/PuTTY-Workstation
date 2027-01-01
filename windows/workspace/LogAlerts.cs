@@ -15,21 +15,53 @@ namespace Workstation {
         internal TextSlice Read(Session t){
             var entry=FindRemote(t,Directory,Name);
             if(entry.Folder||entry.Size<(ulong)(Start+Length))throw new IOException("日誌已輪替，原記錄已不在此位置。");
-            var bytes=new byte[Length];
+            long begin=Math.Max(0,Start-65536);
+            int prefix=(int)(Start-begin);
+            int after=(int)Math.Min(65536L,(long)entry.Size-Start-Length);
+            var bytes=new byte[prefix+Length+after];
             using(var reader=new Sftp.Reader(t.Engine,Path)){
-                reader.Seek(Start);
-                if(reader.Read(bytes,Length)!=Length)throw new IOException("日誌讀取不完整。");
+                reader.Seek(begin);
+                if(reader.Read(bytes,bytes.Length)!=bytes.Length)throw new IOException("日誌讀取不完整。");
             }
-            using(var input=new MemoryStream(bytes))if(FileTask.Hash(input)!=Digest)
+            return Context(bytes,prefix,begin,(long)entry.Size);
+        }
+        internal TextSlice Context(byte[] bytes,int prefix,long begin,long size){
+            using(var input=new MemoryStream(bytes,prefix,Length,false))if(FileTask.Hash(input)!=Digest)
                 throw new IOException("日誌內容已改變，無法確認原來的行。");
-            var page=TextSlice.Decode(bytes,0,Length,Start,(long)entry.Size);
-            page.FocusLine=Row;return page;
+            int hit=prefix;
+            for(int i=1;i<Row;i++){
+                while(hit<prefix+Length&&bytes[hit]!=10&&bytes[hit]!=13)hit++;
+                if(hit>=prefix+Length)throw new IOException("日誌行號已變更。");
+                if(bytes[hit++]==13&&hit<prefix+Length&&bytes[hit]==10)hit++;
+            }
+            int left=hit,right=hit,focus=1;
+            for(int i=hit-1;i>=0;i--){
+                if(bytes[i]==10||bytes[i]==13&&(i+1==bytes.Length||bytes[i+1]!=10)){
+                    if(focus==11){left=i+1;break;}focus++;
+                }
+                left=i;
+            }
+            while(left<hit&&(bytes[left]&192)==128)left++;
+            for(int rows=0;right<bytes.Length&&rows<11;){
+                int c=bytes[right++];
+                if(c==13&&right<bytes.Length&&bytes[right]==10)right++;
+                if(c==10||c==13)rows++;
+            }
+            // The additional context could end in a partial UTF-8 character.
+            if(right>prefix+Length&&right==bytes.Length){
+                int p=right-1;while(p>prefix+Length&&(bytes[p]&192)==128)p--;
+                int need=bytes[p]<128?1:bytes[p]<224?2:bytes[p]<240?3:4;
+                if(right-p<need)right=p;
+            }
+            var page=TextSlice.Decode(bytes,left,right,begin,size);
+            page.FocusLine=focus;return page;
         }
     }
     sealed class LogWatch {
         internal string[] Words=new string[0];
         internal bool Enabled {get{return Words.Length!=0;}}
         long edge;
+        internal LogWatch Copy(){return (LogWatch)MemberwiseClone();}
         internal void Reset(long end){edge=end;}
         internal LogAnchor Match(TextSlice slice,bool rotated,string path,string directory,string name){
             var bytes=slice.TailBytes;
@@ -80,12 +112,13 @@ namespace Workstation {
         return d.ShowDialog()==true;
     }
     static async void OpenNotice(Notice notice){
-        if(locked||!inbox.Contains(notice)||notice.Anchor==null)return;
+        if(locked||!inbox.Contains(notice)||(notice.Anchor==null&&notice.Open==null))return;
         var t=notice.Tab;var anchor=notice.Anchor;
         var host=windows.FirstOrDefault(v=>v.tabs.Contains(t)&&!v.closing&&v.w.IsEnabled);
         if(t==null||host==null)return;
         try{
             if(!JumpTab(t))return;
+            if(notice.Open!=null){notice.Read=true;MarkNotices();notice.Open(host,t);return;}
             if(t.Files.Busy){host.Warn("檔案通道忙碌，請稍後從通知中心再開啟。");return;}
             t.Files.Busy=true;TextSlice page;
             try{page=await Task.Run(()=>anchor.Read(t));}finally{FinishRequest(t);}

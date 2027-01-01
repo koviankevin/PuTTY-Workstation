@@ -78,7 +78,7 @@ namespace Workstation {
             }
             string stamp=DateTime.Now.ToString("HH:mm:ss.fff");
             var rows=content.Split('\n');
-            foreach(string row in rows.Skip(Math.Max(0,rows.Length-501))){
+            foreach(string row in rows.Skip(Math.Max(0,rows.Length-2001))){
                 if(row.Trim().Length==0)continue;
                 Lines.Add(new LogLine{View=window,Title=stamp+"    "+source,Text=row.Length>2048?row.Substring(0,2048)+"…":row,Error=LogError.IsMatch(row)});
             }

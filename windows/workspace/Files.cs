@@ -32,6 +32,9 @@ namespace Workstation {
     public string Directory=".", Note="";
     internal string Reveal;
     public bool Open, Busy, Error, Loaded, PendingOpen;
+#if TEST_BUILD
+    internal Action<long> ProgressProbe;
+#endif
     public volatile bool Cancel;
     public volatile string Progress="";
     public bool Transferring;
@@ -76,7 +79,7 @@ namespace Workstation {
     }
     internal const int Mkdir=6,Clean=7,Paste=8,Inspect=9,History=10,Preview=11;
     internal const int Screen=20,Health=24,Studio=28,KeyTest=29,Ready=30,Locate=39,PaneUrl=40,PaneFile=41,PaneDrop=42,PaneMap=43,PaneCopy=44;
-    internal const int WorkspacePoint=45,RememberPoint=46,PaneHistory=47;
+    internal const int WorkspacePoint=45,RememberPoint=46,PaneHistory=47,PaneSearch=48;
     internal static string CopyStream(Process engine,string request,Func<bool> stop,Action<string> progress){
         byte[] data=utf8.GetBytes(request);
         if(data.Length==0||data.Length>=Frame)throw new InvalidDataException("路徑清單太長，請分批複製。");
@@ -233,6 +236,7 @@ namespace Workstation {
                     if(length>=0&&input.Position!=length)throw new IOException("檔案長度不符，請重新整理。");
                 }
             }
+            if(report!=null)report(new FileInfo(tmp).Length,length);
             File.Move(tmp,destination);created=false;
         }finally{if(created)File.Delete(tmp);}
     }
@@ -432,6 +436,10 @@ namespace Workstation {
                         state.Progress=label;
                         Sftp.Run(t.Engine,op,targets[i],paths[i],delegate(long sent,long total){
                             if(state.Cancel)throw new OperationCanceledException();
+#if TEST_BUILD
+                            if(state.ProgressProbe!=null)state.ProgressProbe(sent);
+                            if(state.Cancel)throw new OperationCanceledException();
+#endif
                             state.Progress=label+"\n"+(sent/1048576.0).ToString("0.##")+" MiB"+
                                 (total>0?"   ·   "+(100.0*sent/total).ToString("0")+"%":"");
                         },length);

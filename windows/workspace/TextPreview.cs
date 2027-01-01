@@ -71,7 +71,7 @@ namespace Workstation {
         string summary="",eventNote="";
         bool log=Regex.IsMatch(name,@"(?i)(\.log(?:\.\d+)?|\.out|\.err|\.trace)$");
         string login=Receipt.SiteKey(t);
-        var watch=new LogWatch();
+        var watch=new LogWatch();TextSlice cursor=null;
         string feedName=Tag(t.Target)+"    "+name;
         if(saved!=null){
             raw=saved.Raw;
@@ -107,7 +107,7 @@ namespace Workstation {
             info.ToolTip=info.Text;
         };
         Action<bool,bool> track=(enabled,hold)=>{
-            if(!enabled||!tracking)watch.Reset(page.Size);
+            if(!enabled||!tracking){watch.Reset(page.Size);cursor=page.TailBytes==null?null:page;}
             pending=null;revision++;tracking=enabled;paused=enabled&&hold;misses=0;
             if(tracking&&!paused)timer.Start();else timer.Stop();
             status();controls();
@@ -156,6 +156,7 @@ namespace Workstation {
                 filterBar.Visibility=Visibility.Collapsed;
                 plain=ReadOnlyText();plain.Text=value;plain.IsInactiveSelectionHighlightEnabled=true;view.Content=plain;
             }
+            if(tracking&&page.Size>page.End)message+="    ·    補讀中，剩餘 "+(page.Size-page.End).ToString("N0")+" B";
             if(page.Limited)message+="    ·    尾端僅讀取 2 MiB";
             summary=message;status();
             controls();
@@ -216,6 +217,9 @@ namespace Workstation {
             if(t.Files.Busy){if(!poll)info.Text="此分頁忙碌中，請稍後重試。";return;}
             bool join=continuous&&!find.IsVisible&&page.Text.IndexOf('\n')>=0&&(mode==Slice.Previous||mode==Slice.Next);
             var snapshot=page;
+            var before=tracking&&mode==Slice.Tail?cursor:null;
+            var pendingWatch=watch.Copy();LogAnchor alertHit=null;
+            bool reset=false;TextSlice incoming=null;
             long boundary=mode==Slice.Previous?page.Start:mode==Slice.Next?page.End:0;
             if((mode==Slice.Previous&&boundary==0)||(mode==Slice.Next&&boundary>=page.Size))return;
             inFlight=revision;
@@ -229,16 +233,27 @@ namespace Workstation {
                         if(file.Size<(ulong)snapshot.Size)throw new IOException("檔案已縮短，請按「檔尾」重新讀取。");
                         return TextSlice.Read(t,path,(ulong)snapshot.Size,mode,boundary,snapshot);
                     }
+                    if(before!=null){
+                        var resultPage=TextSlice.Advance(t,path,file.Size,before,out incoming,out reset);
+                        if(incoming!=null&&pendingWatch.Enabled)alertHit=pendingWatch.Match(incoming,reset,path,dir,name);
+                        return resultPage;
+                    }
                     return TextSlice.Read(t,path,file.Size,mode,boundary);
                 });
                 if(closed||!Live(t,epoch)||inFlight!=revision)return;
-                if(poll&&misses==0&&result.Size==page.Size&&result.Text==page.Text){status();return;}
-                bool rotated=tracking&&mode==Slice.Tail&&NewLog(snapshot,result);
+                if(tracking&&mode==Slice.Tail){
+                    cursor=result;
+                    timer.Interval=TimeSpan.FromMilliseconds(result.Size-result.End>4?130:2000);
+                }
+                if(poll&&misses==0&&result==snapshot){status();return;}
+                bool rotated=tracking&&mode==Slice.Tail&&(before!=null?reset:NewLog(snapshot,result));
                 if(rotated)
                     eventNote="    ·    檔案已輪替或重寫 "+DateTime.Now.ToString("HH:mm:ss");
-                if(tracking&&mode==Slice.Tail&&feed!=null)feed.Add(d,feedName,snapshot,result,rotated);
+                if(tracking&&mode==Slice.Tail&&feed!=null)feed.Add(d,feedName,before??snapshot,incoming??result,rotated);
                 if(tracking&&mode==Slice.Tail&&watch.Enabled){
-                    var anchor=watch.Match(result,rotated,path,dir,name);
+                    var anchor=before==null?watch.Match(result,rotated,path,dir,name):alertHit;
+                    if(before!=null&&pendingWatch.Words==watch.Words)watch=pendingWatch;
+                    else if(before!=null)anchor=null;
                     if(anchor!=null)Broadcast("日誌關鍵字通知",Tag(t.Target)+"   ·   "+name+"   ·   "+anchor.Count+" 行命中",t,anchor);
                 }
                 misses=0;

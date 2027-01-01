@@ -44,7 +44,11 @@ namespace Workstation {
                 if(command.Length==0||Regex.IsMatch(command,@"[\p{Cc}\p{Cf}]"))command="";
                 t.Blocks.Insert(0,new CommandEntry{Command=command,Output=CleanText(value),Status=rc,Elapsed=elapsed});
                 if(t.Blocks.Count>80)t.Blocks.RemoveAt(t.Blocks.Count-1);
-                if(elapsed>=30&&t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>=10){
+                if(t.BuildAlert!=null){
+                    var item=t.Blocks[0];
+                    if(t.BuildAlert.Accept(item))Announce(rc==0?"工作成功":"工作失敗",t.Target.Name+"   ·   "+elapsed+" 秒   ·   結束碼 "+rc,
+                        t,null,(host,tab)=>{if(tab.Blocks.Contains(item))host.CompareBuilds(tab,item);else host.Warn("指令紀錄已清除或過期。");});
+                }else if(elapsed>=30&&t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>=10){
                     t.LastAlert=DateTime.UtcNow;Notify("長指令完成",t.Target.Name+"   ·   "+elapsed+" 秒   ·   結束碼 "+rc,t);
                 }
             }
@@ -88,6 +92,7 @@ namespace Workstation {
                 row.Expanded+=delegate{
                     if(row.Content!=null)return;
                     var part=new StackPanel();var actions=new WrapPanel();part.Children.Add(actions);
+                    actions.Children.Add(PeekAction("比較編譯結果",()=>{d.Close();CompareBuilds(t,item);}));
                     actions.Children.Add(PeekAction("複製輸出",delegate{try{Clipboard.SetText(item.Output);}catch(Exception ex){note.Text=ex.Message;}}));
                     if(item.Command!=""&&Encoding.UTF8.GetByteCount(item.Command)<1200)
                         actions.Children.Add(PeekAction("重新填入…",async delegate{

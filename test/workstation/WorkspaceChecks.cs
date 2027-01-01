@@ -177,10 +177,12 @@ namespace Workstation {
         a.Request(t,Sftp.Get,names[0],"download.bin",null,length);
         Until(()=>!t.Files.Busy,"download >16 MiB completes");
         Check(!t.Files.Error&&Digest(big)==Digest("download.bin"),"20 MiB + 719 bytes, upload and download SHA-256 match");
+        long cancelled=0;
+        t.Files.ProgressProbe=n=>{if(n>0){cancelled=n;t.Files.Cancel=true;}};
         a.Request(t,Sftp.Get,names[0],"cancel.bin",null,length);
-        Until(()=>t.Files.Progress.Contains("MiB")||!t.Files.Busy,"progress after first frame");
-        t.Files.Cancel=true;
         Until(()=>!t.Files.Busy,"cancel at frame boundary");
+        t.Files.ProgressProbe=null;
+        Check(cancelled>0&&cancelled<length,"progress after first frame");
         Check(!File.Exists("cancel.bin")&&!Directory.GetFiles(".","*.part").Any(),"cancelled download leaves no local file");
         using(var seek=new Sftp.Reader(t.Engine,names[0])){
             byte[] block=new byte[719];seek.Seek(20*1024*1024);
@@ -193,10 +195,11 @@ namespace Workstation {
         a.Request(t,Sftp.Get,"./interrupted","interrupted.bin");
         Until(()=>!t.Files.Busy,"server read failure");
         Check(t.Files.Error&&!File.Exists("interrupted.bin")&&!Directory.GetFiles(".","*.part").Any(),"server failure removes partial local output");
+        cancelled=0;t.Files.ProgressProbe=n=>{if(n>0){cancelled=n;t.Files.Cancel=true;}};
         a.Request(t,Sftp.Put,"./cancel-upload",big);
-        Until(()=>t.Files.Progress.Contains("MiB")||!t.Files.Busy,"upload progress");
-        t.Files.Cancel=true;
         Until(()=>!t.Files.Busy,"cancel upload, then re-list");
+        t.Files.ProgressProbe=null;
+        Check(cancelled>0&&cancelled<length,"upload progress");
         Check(t.Files.Entries.Any(f=>f.Name=="cancel-upload"&&f.Size>0&&f.Size<length),"incomplete upload visible on the remote");
         var entries=new[]{t.Files.Entries.Single(x=>x.Name==big),t.Files.Entries.Single(x=>x.Name==small)};
         using(var drag=new RemoteDrag(t,entries)){
@@ -879,7 +882,7 @@ namespace Workstation {
             a.ToggleFiles(true);
             Check(first.Files.Open&&!first.Files.Loaded,"SFTP requested while another operation owns the channel");
             first.Files.Busy=false;
-            Pump(1200);
+            Until(()=>first.Files.Loaded&&!first.Files.Busy&&a.Entries.IsEnabled,"pending SFTP channel is ready");
             Check(first.Files.Loaded&&!first.Files.Busy&&a.Entries.IsEnabled&&a.Entries.Items.Count>=3&&
                 first.Files.Entries.Any(x=>x.Name=="readme.txt"),"pending SFTP lists home after channel becomes idle");
             a.ToggleFiles(false);first.Files.Loaded=false;

@@ -1,6 +1,6 @@
-# PuTTY Workstation 1.20.0 · Windows x64
+# PuTTY Workstation 1.21.0 · Windows x64
 
-[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.20.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.20.0/PuTTY-Workstation-1.20.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
+[直接下載 Windows x64 單檔版](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.21.0/PuTTY-Workstation.exe) · [含說明文件的 ZIP](https://github.com/koviankevin/PuTTY-Workstation/releases/download/v1.21.0/PuTTY-Workstation-1.21.0-win64.zip) · [所有版本與 SHA-256 校驗檔](https://github.com/koviankevin/PuTTY-Workstation/releases)
 
 通知中心位於「工具」選單，也可以直接按 **Ctrl + Shift + J**。
 
@@ -47,6 +47,26 @@ Release 附有 ZIP 專案簽章與 SHA-256 校驗檔。升級前可先備份站�
 - **在遠端複製**　從反白項目拖到同一 SSH 分頁的另一個 tmux 窗格。看到外框和目標目錄後放開，核對路徑與同名處理，再按「確認複製」。保留原檔，不經 Windows 中轉。單一項目也能按住 Ctrl 直接拖曳。
 - **拖出檔案或資料夾**　按住 Ctrl，用左鍵把 `ls` 列出的名稱拖到 Windows 桌面或檔案總管，在目標位置放開左鍵。Ctrl 可以全程按住。拖曳中按 Esc 可取消。下載資料夾時可以在進度視窗按「取消」。
 - **下載**　只執行程式可選單檔 EXE。ZIP 另含 START.txt、README、版本紀錄、測試紀錄、授權、截圖與校驗檔，程式執行時不需要這些附檔。
+
+## 1.21 從編譯到收集檔案
+
+沒有新增常駐工具列。用 **Ctrl + Shift + Space** 輸入下列功能名稱，**Ctrl + Shift + J** 開啟通知中心。
+
+| 功能 | 用法 |
+|---|---|
+| tmux 跨窗格搜尋 | 在終端搜尋 **Ctrl + Shift + F** 按「跨窗格」，輸入文字後按 Enter。在結果按 Enter 或雙擊才切換。只查目前 SSH 連線所附加的 tmux 工作階段，切換會影響共用該工作階段的其他用戶。 |
+| 工作完成通知 | 設定最短秒數、成功或失敗、指令包含文字。只套用這次連線的 Shell 整合，未啟用時先選 Bash 或 Zsh，核對指令後自行按 Enter。通知不顯示指令或輸出，雙擊可查看結果。 |
+| 編譯結果比較 | 選兩筆指令紀錄或各貼一份紀錄，按「比較」。預設優先選同一指令的前一次。按完整診斷文字分為新增、已解決、仍存在，雙擊預覽來源。每份最多 500 筆診斷。指令紀錄最多 8,192 字，貼入上限 1,048,576 字，缺少輸出或行號改變都可能影響分類。 |
+| 高流量日誌 | 開啟文字預覽並按「即時追蹤」。每次從上次的位元組位置補讀，單批最多 512 KiB，追上後約每兩秒查詢一次。平常顯示最近 500 行，捲回歷史會暫停。 |
+| 異常定位 | 在追蹤視窗按「篩選 → 通知關鍵字」。同批合併為一則，雙擊通知核對內容後選取該批第一筆，附上前後各最多 10 行。檔案已被改寫而無法核對時會提示。 |
+| 編譯產物與檔案通知 | 指定遠端目錄與檔名，例如 `*.tflite, *.bin, *.zip, *.log`。勾選監看後，首次成功清單為基準，每 10 秒檢查一次，新路徑連續兩次大小相同才通知。可從通知預覽、下載或查看同次掃描符合規則的日誌。 |
+| 收集編譯產物 | 先儲存下載位置，再從快速搜尋選「收集編譯產物」。下載所有符合規則的檔案到同一層，子目錄可選，同名自動編號。沿用傳輸佇列的暫停、續傳及 SHA-256 驗證。 |
+
+**使用範圍**　跨窗格搜尋沿用 tmux 歷史的環境需求，不安裝背景程式。每次最多 64 個窗格，各取最近 5,000 行與畫面，最多 2 MiB、32 筆結果，總共 180 筆。略過複製模式，跳轉前再核對連線和程序。
+
+**記錄限制**　指令通知依賴遠端 Shell 提供的結束碼與時間，tmux 未傳遞標記時無法收到。日誌游標保留在預覽記憶體，關閉重開以當下檔尾為準。輪替、刪除或兩次檢查間短暫出現的內容不保證能補到。背景檢查與檔案傳輸共用既有連線，忙碌時會延後。
+
+**產物規則**　依站台和帳號在本機加密保存。監看預設關閉，只在本次連線啟用，連續失敗三次會停止並記入通知中心。每次最多 128 個目錄、20,000 個項目與 5,000 個符合的檔案，略過連結、傳輸排除項、`.part` 及不適用於 Windows 的名稱。既有路徑直接覆寫不會觸發新檔通知，大小暫時不變也無法保證寫入完成。下載前請核對產物。
 
 ## 1.20 開發與除錯
 
