@@ -68,7 +68,8 @@ namespace Workstation {
                     (File.Exists(tmp)&&(File.GetAttributes(tmp)&FileAttributes.ReparsePoint)!=0)))throw new IOException("目的檔已存在或無效。");
                 var stage=To==null?null:ReplaceDigest==null?Inspect(To,"stage",Dest,Part):Inspect(To,"stage",Dest,Part,"","",ReplaceDigest);
                 Check();
-                if(Queued&&Lease==null){
+                if(Queued&&Group!=null)Group.Checkpoint(this,total);
+                else if(Queued&&Lease==null){
                     Lease=Receipt.Save(this,total);
                     Receipt.Release(Waiting,true);Waiting=null;
                 }
@@ -154,13 +155,14 @@ namespace Workstation {
     }
     static readonly List<FileTask> queue=new List<FileTask>();
     static bool pumping;
+    static DateTime nextQueueSweep;
     static void EnqueueFile(FileTask job){
-        if(job.Hosts.Length==0||queue.Count>=100||job.From==job.To&&job.Source==job.Dest)
-            throw new IOException("請核對來源與目的地，佇列最多 100 筆。");
+        if(job.Hosts.Length==0||queue.Count>=QueueLimit||job.From==job.To&&job.Source==job.Dest)
+            throw new IOException("請核對來源與目的地，佇列最多 50,000 筆。");
         if(job.ReplaceDigest!=null&&(!ValidDigest(job.ReplaceDigest)||job.To==null||job.From==null||
             job.From==job.To||job.NewFolder||!ValidDigest(job.Digest)))throw new InvalidDataException();
         job.FromKey=Receipt.SiteKey(job.From);job.ToKey=Receipt.SiteKey(job.To);
-        if(job.Waiting==null&&job.Lease==null)job.Waiting=Receipt.Save(job,-1);
+        if(job.Group==null&&job.Waiting==null&&job.Lease==null)job.Waiting=Receipt.Save(job,-1);
         job.Queued=true;job.Refresh();
         queue.Add(job);
     }
@@ -171,11 +173,17 @@ namespace Workstation {
             return;
         }
         if(locked||queue.Count==0)return;
-        foreach(var job in queue.Where(q=>!q.Running&&!q.Done&&(q.Waiting!=null||q.Lease!=null)&&q.Hosts.Any(h=>!windows.Any(v=>v.tabs.Contains(h))))){
-            job.Release(false);job.Failed=true;job.Progress="分頁已關閉。請在原站台找回佇列。";
+        var now=DateTime.UtcNow;
+        if(queue.Count<=PageJobs||now>=nextQueueSweep){
+            nextQueueSweep=now.AddSeconds(1);
+            var open=new HashSet<Session>(windows.SelectMany(v=>v.tabs));
+            foreach(var job in queue){
+                if(job.Running||job.Done||(job.From==null||open.Contains(job.From))&&(job.To==null||open.Contains(job.To)))continue;
+                job.Release(false);job.Failed=true;job.Progress="分頁已關閉。請在原站台找回佇列。";
+            }
+            queue.RemoveAll(q=>q.Failed&&!q.Running&&q.Group==null&&q.Lease==null&&q.Waiting==null);
         }
-        queue.RemoveAll(q=>q.Failed&&!q.Running&&q.Lease==null&&q.Waiting==null);
-        var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&q.Due<=DateTime.UtcNow&&
+        var task=queue.FirstOrDefault(q=>!q.Running&&!q.Done&&!q.Pause&&!q.Failed&&q.Due<=now&&
             (q.Parent==null||q.Parent.Done)&&q.Hosts.All(t=>!t.Files.Busy&&Live(t,t.Epoch)));
         if(task==null)return;
         if(!task.SameRoute||(!task.SameLogin&&task.Hosts.Any(t=>String.IsNullOrEmpty(t.Target.User)))){
@@ -221,22 +229,43 @@ namespace Workstation {
             "    ·    "+t.Files.Directory+"\n可續傳，暫時性錯誤自動重試 3 次，完成時驗證 SHA-256。遠端需 Python 3。");
         DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
         var bar=new WrapPanel();page.Children.Add(bar);
+        bar.Children.Add(PeekAction("排除規則"+(excludes.Length==0?"":"  "+excludes.Length),()=>ExclusionSettings(d)));
         if(paneRuns.Count>0)bar.Children.Add(PeekAction("窗格複製  "+paneRuns.Count,()=>{d.Close();ShowPaneJobs();}));
         var note=Info("重開後請登入原站台，從「找回中斷傳輸」核對待傳檔案、目錄和續傳進度。");page.Children.Add(note);
         var list=StudioList();root.Children.Add(list);
         Func<FileTask> pick=()=>list.SelectedItem==null?null:(FileTask)((ListBoxItem)list.SelectedItem).Tag;
-        string last=null;
+        int offset=0;string last=null;
+        var nav=new WrapPanel();
+        var position=Info("");nav.Children.Add(position);
+        DockPanel.SetDock(nav,Dock.Bottom);root.Children.Insert(root.Children.Count-1,nav);
         Action render=delegate{
-            string state=String.Join("\n",queue.Select(q=>q.Caption+q.Progress+q.Pause+q.Part));
+            offset=Math.Min(offset,Math.Max(0,queue.Count-1)/PageJobs*PageJobs);
+            var pageJobs=queue.Skip(offset).Take(PageJobs).ToList();
+            nav.Visibility=Vis(queue.Count>PageJobs);
+            position.Text="完成 "+queue.Count(q=>q.Done)+" / "+queue.Count+"     第 "+(offset/PageJobs+1)+" / "+((queue.Count+PageJobs-1)/PageJobs)+" 批";
+            string state=String.Join("\n",pageJobs.Select(q=>q.Caption+q.Progress+q.Pause+q.Part));
             if(last==state)return;
             last=state;var current=pick();list.Items.Clear();
-            foreach(var q in queue){
+            foreach(var q in pageJobs){
                 var row=StudioItem(q,q.Caption,q.Progress,q.Done);
                 row.ToolTip=q.Route(true)+"\n"+q.Progress+"\n"+q.Part;
                 list.Items.Add(row);if(q==current)list.SelectedItem=row;
             }
             if(list.SelectedIndex<0&&list.Items.Count>0)list.SelectedIndex=0;
         };
+        nav.Children.Add(PeekAction("上一批",()=>{offset=Math.Max(0,offset-PageJobs);render();}));
+        nav.Children.Add(PeekAction("下一批",()=>{offset+=PageJobs;render();}));
+        nav.Children.Add(PeekAction("進行中",()=>{
+            int index=queue.FindIndex(q=>q.Running);
+            if(index<0)index=queue.FindIndex(q=>!q.Done);
+            if(index>=0){offset=index/PageJobs*PageJobs;render();list.SelectedIndex=index-offset;list.ScrollIntoView(list.SelectedItem);}
+        }));
+        nav.Children.Add(PeekAction("全部暫停",()=>{
+            foreach(var q in queue.Where(x=>!x.Done&&!x.Failed)){q.Pause=true;q.Progress=q.Running?"暫停中…":"已暫停";}render();
+        }));
+        nav.Children.Add(PeekAction("繼續已暫停",()=>{
+            foreach(var q in queue.Where(x=>x.Pause&&!x.Done&&!x.Failed&&!x.Running&&x.SameRoute&&x.SameLogin)){q.Pause=false;q.Progress="等待中";}render();
+        }));
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
         timer.Tick+=delegate{render();};timer.Start();d.Closed+=delegate{timer.Stop();};
         bar.Children.Add(PeekAction("找回中斷傳輸",()=>{RecoverFiles(d,t);render();}));
@@ -248,7 +277,7 @@ namespace Workstation {
             var open=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Title="排入上傳    "+t.Target.Endpoint+"    "+t.Files.Directory};
             if(open.ShowDialog(d)!=true||!Live(t,epoch))return;
             try{
-                if(queue.Count+open.FileNames.Length>100)throw new IOException("超過佇列上限。");
+                if(queue.Count+open.FileNames.Length>QueueLimit)throw new IOException("超過佇列上限。");
                 AddBatch(open.FileNames.Select(file=>new FileTask{Source=file,To=t,Dest=Sftp.Join(t.Files.Directory,Path.GetFileName(file))}).ToArray());
                 render();
             }catch(Exception ex){note.Text=ex.Message;}
@@ -259,7 +288,7 @@ namespace Workstation {
             using(var dir=new System.Windows.Forms.FolderBrowserDialog()){
                 if(dir.ShowDialog()!=System.Windows.Forms.DialogResult.OK||!Live(t,epoch))return;
                 try{
-                    if(queue.Count+selected.Length>100||selected.Any(x=>!RemoteDrag.ValidName(x.Name)))throw new IOException("檔名不適用於 Windows 或超過佇列上限。");
+                    if(queue.Count+selected.Length>QueueLimit||selected.Any(x=>!RemoteDrag.ValidName(x.Name)))throw new IOException("檔名不適用於 Windows 或超過佇列上限。");
                     AddBatch(selected.Select(entry=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,entry.Name),Dest=Path.Combine(dir.SelectedPath,entry.Name)}).ToArray());
                     render();
                 }catch(Exception ex){note.Text=ex.Message;}

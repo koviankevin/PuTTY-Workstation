@@ -15,7 +15,7 @@ namespace Workstation {
  internal partial class Workspace {
     // A receipt is not a request to execute. Recovery always requires a
     // matching logged-in tab and explicit approval of both paths.
-    [DataContract] sealed class Receipt {
+    [DataContract] internal sealed class Receipt {
         [DataMember] internal string From,To,Source,Dest,Part,Digest;
         [DataMember] internal long Size;
         [DataMember] internal string Parent;
@@ -29,12 +29,16 @@ namespace Workstation {
         }
         internal static string Root{get{return Path.Combine(HomePath,"Transfers");}}
         static readonly byte[] purpose=Encoding.UTF8.GetBytes("PuTTY Workstation transfer 1");
-        internal static FileStream Save(FileTask q,long length){
+        internal static Receipt Make(FileTask q,long length){
             if(q.Order==0)q.Order=sequence=Math.Max(DateTime.UtcNow.Ticks,sequence+1);
             var record=new Receipt{From=q.FromKey,To=q.ToKey,Source=q.Source,Dest=q.Dest,
                 Digest=length<0?null:q.Digest,Size=length,Part=q.Part,Order=q.Order,
                 DirectoryJob=q.NewFolder,Parent=q.Parent==null?null:q.Parent.Part,Planned=q.Digest,
                 ReplaceDigest=q.ReplaceDigest,SameSession=q.From==q.To};
+            return record;
+        }
+        internal static FileStream Save(FileTask q,long length){
+            var record=Make(q,length);
             byte[] bytes;
             using(var ms=new MemoryStream()){
                 new DataContractJsonSerializer(typeof(Receipt)).WriteObject(ms,record);
@@ -58,17 +62,21 @@ namespace Workstation {
             var data=new BinaryReader(file).ReadBytes((int)file.Length);
             using(var ms=new MemoryStream(ProtectedData.Unprotect(data,purpose,DataProtectionScope.CurrentUser))){
                 var r=(Receipt)new DataContractJsonSerializer(typeof(Receipt)).ReadObject(ms);
-                if(r==null||r.From==null||r.To==null||r.From+r.To==""||r.Size< -1||
+                r.Validate();
+                if(Path.GetFileName(file.Name)!=r.Part+(r.Size<0?".wait":".dat"))throw new InvalidDataException();
+                return r;
+            }
+        }
+        internal void Validate(){
+                var r=this;
+                if(r.From==null||r.To==null||r.From+r.To==""||r.Size< -1||
                    !Regex.IsMatch(r.Part??"",@"\A\.pw-[a-f0-9]{32}\.part\z")||
-                   Path.GetFileName(file.Name)!=r.Part+(r.Size<0?".wait":".dat")||
                    (r.Size<0?r.Digest!=null:r.DirectoryJob||!ValidDigest(r.Digest))||
                    (r.Parent!=null&&!Regex.IsMatch(r.Parent,@"\A\.pw-[a-f0-9]{32}\.part\z"))||
                    r.Planned!=null&&!ValidDigest(r.Planned)||
                    r.ReplaceDigest!=null&&(!ValidDigest(r.ReplaceDigest)||!ValidDigest(r.Planned)||r.DirectoryJob||r.SameSession)||
                    r.SameSession&&(r.From!=r.To||r.Source==r.Dest)||
                    String.IsNullOrEmpty(r.Source)||String.IsNullOrEmpty(r.Dest))throw new InvalidDataException();
-                return r;
-            }
         }
         static Session Match(string key,Session active){
             if(key=="")return null;
@@ -95,7 +103,7 @@ namespace Workstation {
             var parent=Sftp.Parent(path);
             var entry=FindRemote(t,parent,path.Substring(path.LastIndexOf('/')+1));
             RemoteBranch(t,all,seen,parent,"",entry,0,null);
-            if(all.Count>100)throw new IOException("可續傳佇列最多 100 項，請分批下載。");
+            if(all.Count>QueueLimit)throw new IOException("可續傳佇列最多 50,000 項。");
         }
         var jobs=new List<FileTask>();var dirs=new Dictionary<string,FileTask>(StringComparer.OrdinalIgnoreCase);
         foreach(var entry in all){
@@ -161,7 +169,7 @@ namespace Workstation {
             if(records.Count==0||locked)return;
             var opened=new List<FileStream>();var batch=new List<FileTask>();
             try{
-                if(!forget&&records.Count+queue.Count>100)throw new IOException("選取後超過 100 筆，請分批處理。");
+                if(!forget&&records.Count+queue.Count>QueueLimit)throw new IOException("選取後超過 50,000 筆，請分批處理。");
                 foreach(var row in records){
                     var path=Path.Combine(Receipt.Root,row.Part+(row.Size<0?".wait":".dat"));
                     var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None);opened.Add(file);
@@ -194,6 +202,7 @@ namespace Workstation {
             }catch(Exception ex){note.Text=ex.Message;}
             finally{foreach(var file in opened)file.Dispose();}
         };
+        foot.Children.Add(PeekAction("大型批次…",()=>RecoverGroups(d,activeTab)));
         foot.Children.Add(PeekAction("全選",()=>list.SelectAll()));
         foot.Children.Add(PeekAction("移除紀錄",()=>take(true)));
         foot.Children.Add(Link("關閉",()=>d.Close()));
@@ -214,6 +223,10 @@ namespace Workstation {
         internal int Retries;
         internal DateTime Due;
         internal void Release(bool forget){
+            if(Group!=null){
+                var group=Group;Group=null;
+                try{group.Release(this,forget);}catch(Exception ex){RecordNotice("無法更新傳輸紀錄",ex.Message,From??To);}
+            }
             var file=Lease;Lease=null;Receipt.Release(file,forget);
             file=Waiting;Waiting=null;Receipt.Release(file,forget);
         }

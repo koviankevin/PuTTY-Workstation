@@ -18,6 +18,9 @@ namespace Workstation {
         internal string Path;
         internal StackPanel Strip;
         internal ScrollViewer Header;
+        internal Func<PreviewPlan> State;
+        internal Action Feed;
+        internal Func<bool> IsFollowing;
     }
     readonly List<Document> documents=new List<Document>();
     Document currentDocument;
@@ -56,10 +59,10 @@ namespace Workstation {
         if(doc.View.WindowState==WindowState.Minimized)doc.View.WindowState=WindowState.Normal;
         doc.View.Show();doc.View.Activate();RenderDocuments();
     }
-    Task ShowDocument(Window view,Session tab,string path){
+    Task ShowDocument(Window view,Session tab,string path,Func<PreviewPlan> state=null,Action send=null,Func<bool> following=null){
         if(view.Owner!=w){view.ShowDialog();return Task.FromResult(true);}
         if(documents.Count>=12){Warn("已開啟 12 個預覽，請先關閉一個分頁。");view.Close();return Task.FromResult(false);}
-        var doc=new Document{View=view,Path=path,Tab=tab,Strip=new StackPanel{Orientation=Orientation.Horizontal}};
+        var doc=new Document{State=state,Feed=send,IsFollowing=following,View=view,Path=path,Tab=tab,Strip=new StackPanel{Orientation=Orientation.Horizontal}};
         var panel=new DockPanel();
         doc.Header=new ScrollViewer{Content=doc.Strip,Margin=new Thickness(12,6,12,0),
             VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};

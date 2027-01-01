@@ -308,8 +308,30 @@ def workspace_location():
     return base64.b64encode(path).decode('ascii') + ':' + name
 
 
+def history():
+    worker = login(os.getpid())
+    if not worker or not os.environ.get('SSH_CONNECTION'):
+        raise ValueError()
+    clients = attached(worker)
+    if len(clients) != 1:
+        raise ValueError()
+    server, _, pane = clients[0]
+    cwd = pane_path(server, pane)
+    data = tm('capture-pane', '-p', '-J', '-t', pane.decode('ascii'),
+              '-S', '-5000', '-E', '-')
+    if attached(worker) != clients or pane_path(server, pane) != cwd:
+        raise ValueError()
+    # Drop a truncated first line rather than turning its suffix into a path.
+    if len(data) > 240 * 1024:
+        data = data[-240 * 1024:].partition(b'\n')[2]
+    return b'PW-HISTORY-1 ' + pane + b' ' + base64.b64encode(cwd) + b'\n' + data
+
+
 def pane_main():
     try:
+        if sys.argv[1:] == ['history']:
+            sys.stdout.buffer.write(history())
+            return
         if sys.argv[1:] == ['workspace']:
             print('PW-RETURN-1 ' + workspace_location())
             return

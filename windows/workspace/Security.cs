@@ -26,6 +26,7 @@ namespace Workstation {
  public class DesktopOptions {
     public bool Hello, Resume;
     public int Idle;
+    public string Excludes="";
     public string KeyMap="",Publisher="", Directory="";
  }
  internal static class Consent {
@@ -112,6 +113,7 @@ namespace Workstation {
         if(new FileInfo(SettingsPath).Length>65536)throw new InvalidDataException();
         options=Deserialize<DesktopOptions>(File.ReadAllBytes(SettingsPath));
         options.KeyMap=CurrentMap(options.KeyMap);
+        excludes=ParseExclusions(options.Excludes);
         // Never probe a network path from a restored or edited configuration.
         if(!LocalUpdateSource(options.Directory,options.Publisher))options.Directory="";
         if(options.Idle<0||options.Idle>4)throw new InvalidDataException();
@@ -329,7 +331,7 @@ namespace Workstation {
         save.Click+=async delegate{
             save.IsEnabled=false;
             try{
-                var choices=new DesktopOptions{KeyMap=options.KeyMap,Hello=hello.IsChecked==true,Idle=idle.SelectedIndex,Resume=resume.IsChecked==true,
+                var choices=new DesktopOptions{Excludes=options.Excludes,KeyMap=options.KeyMap,Hello=hello.IsChecked==true,Idle=idle.SelectedIndex,Resume=resume.IsChecked==true,
                     Publisher=pin.Text.Replace(" ",""),Directory=dir.Text.Trim()};
                 if(!choices.Hello&&choices.Idle>0)throw new IOException("自動鎖定需要先啟用 Windows Hello。");
                 if(choices.Publisher!=""&&!Regex.IsMatch(choices.Publisher,@"\A[A-Fa-f0-9]{64}\z"))

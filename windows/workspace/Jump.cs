@@ -52,6 +52,11 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="tmux 歷史搜尋",Detail="只讀取目前窗格一次",Run=()=>SearchOutput(current,"",true)};
+        yield return new JumpResult{Type="工具",Title="傳輸排除規則",Keywords="ignore exclude",Detail="遞迴上傳、下載與同步",Run=()=>ExclusionSettings(w)};
+        yield return new JumpResult{Type="工具",Title="合併日誌",Keywords="log tail",Detail="所有視窗中即時追蹤的文字檔",Run=CombinedLogs};
+        yield return new JumpResult{Type="工具",Title="編譯結果",Keywords="gcc clang error warning traceback",Detail="從終端或 tmux 整理錯誤",Run=()=>SearchOutput(current,"",false,true)};
+        yield return new JumpResult{Type="工具",Title="專案路徑對應",Detail=current.Target.Endpoint,Run=()=>PathSettings(current)};
         if(RemoteAvailable()){
             yield return new JumpResult{Type="檔案",Title="貼上遠端項目",Detail=remoteClip.Caption,Run=()=>PasteRemote(current,null)};
             yield return new JumpResult{Type="檔案",Title="清除遠端剪貼簿",Detail=remoteClip.Caption,Run=()=>remoteClip=null};

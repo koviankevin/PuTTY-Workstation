@@ -32,7 +32,7 @@ namespace Workstation {
         if(previous.End!=previous.Size||current.End!=current.Size||current.Start!=previous.Start)return false;
         return !current.Text.StartsWith(previous.Text,StringComparison.Ordinal);
     }
-    Task ShowText(Window owner,Session t,int epoch,string path,string dir,string name,TextSlice initial){
+    Task ShowText(Window owner,Session t,int epoch,string path,string dir,string name,TextSlice initial,PreviewPlan saved=null){
         bool csv=Regex.IsMatch(name,@"(?i)\.(csv|tsv)$"),md=Regex.IsMatch(name,@"(?i)\.(md|markdown)$");
         bool hash=Regex.IsMatch(name,@"(?i)\.(py|sh|bash|ps1|toml|yaml|yml|tcl|pl|rb|ini|conf)$");
         Func<bool> dismiss=null;
@@ -72,9 +72,18 @@ namespace Workstation {
         bool log=Regex.IsMatch(name,@"(?i)(\.log(?:\.\d+)?|\.out|\.err|\.trace)$");
         string login=Receipt.SiteKey(t);
         var watch=new LogWatch();
+        string feedName=Tag(t.Target)+"    "+name;
+        if(saved!=null){
+            raw=saved.Raw;
+            if(continuous){
+                watch.Words=saved.Words??new string[0];
+                filter.Text=saved.Filter??"";errors.IsChecked=saved.Errors;
+                if(saved.Errors||filter.Text!="")filterBar.Visibility=Visibility.Visible;
+            }
+        }
         ScrollViewer scroll=null;
         Slice? pending=null;
-        bool atTail=initial.FocusLine==0&&StartsAtTail(name,(ulong)initial.Size);
+        bool atTail=saved!=null?saved.Follow&&!saved.Paused:initial.FocusLine==0&&StartsAtTail(name,(ulong)initial.Size);
         var lines=new List<CodeRow>();int misses=0;
         ListBox code=null;TextBox plain=null;
         Action controls=delegate{
@@ -183,7 +192,7 @@ namespace Workstation {
         int inFlight=0;
         Action<Slice,bool> read=null;
         if(continuous){
-            var alert=PeekAction("通知關鍵字",delegate{});
+            var alert=PeekAction(watch.Enabled?"通知已開啟":"通知關鍵字",delegate{});
             alert.Click+=delegate{
                 if(!ConfigureWatch(d,watch,page.Size))return;
                 alert.Content=watch.Enabled?"通知已開啟":"通知關鍵字";
@@ -192,6 +201,7 @@ namespace Workstation {
                 }
             };
             filterBar.Children.Add(alert);
+            filterBar.Children.Add(PeekAction("合併日誌",CombinedLogs));
         }
         read=async (mode,poll)=>{
             if(closed||locked)return;
@@ -226,6 +236,7 @@ namespace Workstation {
                 bool rotated=tracking&&mode==Slice.Tail&&NewLog(snapshot,result);
                 if(rotated)
                     eventNote="    ·    檔案已輪替或重寫 "+DateTime.Now.ToString("HH:mm:ss");
+                if(tracking&&mode==Slice.Tail&&feed!=null)feed.Add(d,feedName,snapshot,result,rotated);
                 if(tracking&&mode==Slice.Tail&&watch.Enabled){
                     var anchor=watch.Match(result,rotated,path,dir,name);
                     if(anchor!=null)Broadcast("日誌關鍵字通知",Tag(t.Target)+"   ·   "+name+"   ·   "+anchor.Count+" 行命中",t,anchor);
@@ -287,7 +298,7 @@ namespace Workstation {
             if(tracking){query.Clear();find.Visibility=Visibility.Collapsed;eventNote="";read(Slice.Tail,false);}
             else info.Text="已停止追蹤";
         };
-        timer.Tick+=delegate{if(tracking&&!paused&&(d.IsVisible||watch.Enabled))read(Slice.Tail,true);};
+        timer.Tick+=delegate{if(tracking&&!paused&&(d.IsVisible||watch.Enabled||feed!=null))read(Slice.Tail,true);};
         d.IsVisibleChanged+=delegate{if(!closed&&d.IsVisible&&tracking&&!paused)read(Slice.Tail,true);};
         var delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
         var previousHit=PeekAction("上一筆",delegate{});
@@ -381,11 +392,11 @@ namespace Workstation {
                     if(shown==null)selectHit(index.First,0);
                     else hit.Text=selectedLabel();
                 }else{
-                    var saved=index;
+                    var savedIndex=index;
                     var result=await Task.Run(()=>{
                         var file=FindRemote(t,dir,name);
-                        if(file.Folder||file.Size<(ulong)saved.First.Page.Size)throw new IOException("檔案已變更，請重新搜尋。");
-                        return saved.Fetch(t,path,target,token);
+                        if(file.Folder||file.Size<(ulong)savedIndex.First.Page.Size)throw new IOException("檔案已變更，請重新搜尋。");
+                        return savedIndex.Fetch(t,path,target,token);
                     });
                     if(!closed&&!token.IsCancellationRequested&&Live(t,epoch))selectHit(result,target);
                 }
@@ -451,13 +462,40 @@ namespace Workstation {
         };
         d.Closed+=delegate{closed=true;timer.Stop();filterDelay.Stop();delay.Stop();if(running!=null)running.Cancel();view.Content=null;};
         d.ContentRendered+=delegate{
+            if(saved!=null&&!atTail){
+                var viewer=TextScroller(view);
+                if(viewer!=null)viewer.ScrollToVerticalOffset(saved.Row*RowHeight(plain));
+                return;
+            }
             int initialRow=(int)(initial.FocusLine-initial.FirstNumber);
             if(initialRow>=0&&code!=null&&initialRow<lines.Count){
                 code.SelectedIndex=initialRow;code.ScrollIntoView(lines[initialRow]);
             }else if(initialRow>=0&&plain!=null&&initialRow<plain.LineCount)plain.ScrollToLine(initialRow);
             else if(code!=null&&atTail&&lines.Count!=0)code.ScrollIntoView(lines.Last());
         };
-        draw(null);return ShowDocument(d,t,path);
+        if(saved!=null&&saved.Follow&&continuous)track(true,saved.Paused);
+        draw(null);
+        Func<PreviewPlan> state=delegate{
+            var viewer=scroll??TextScroller(view);
+            int row=viewer==null?0:(int)(viewer.VerticalOffset/RowHeight(plain));
+            long start=page.Start;
+            // Retain a nearby UTF-8 boundary even when several pages have been joined.
+            if(continuous&&viewer!=null&&row>0&&page.End-page.Start>TextSlice.Block&&
+               filterBar.Visibility!=Visibility.Visible&&page.Text.Length>0){
+                int offset=0;
+                for(int i=0;i<row;i++){
+                    int pos=page.Text.IndexOf('\n',offset);
+                    if(pos<0)break;offset=pos+1;
+                }
+                if(offset<page.Text.Length&&System.Text.Encoding.UTF8.GetByteCount(page.Text)==page.End-page.Start){
+                    start+=System.Text.Encoding.UTF8.GetByteCount(page.Text.Substring(0,offset));row=0;
+                }
+            }
+            return new PreviewPlan{Start=start,Size=page.Size,Row=Math.Max(0,row),Raw=raw,Follow=tracking,Paused=paused,
+                Words=watch.Words,Filter=filter.Text,Errors=errors.IsChecked==true};
+        };
+        Action emit=delegate{if(feed!=null)feed.Add(d,feedName,null,page,true);};
+        return ShowDocument(d,t,path,state,continuous?emit:null,()=>tracking&&!paused);
     }
  }
 }

@@ -426,7 +426,11 @@ namespace Workstation {
         if(peer==null)choices.Add("覆寫一般檔案，略過同名資料夾");
         choices.Add("智慧複製，合併目錄、略過相同內容、不同則改名");
         var conflict=Choice(page,"同名項目",choices.ToArray(),0);
-        var queued=Flag(page,"可續傳佇列（含資料夾，不覆寫，最多 100 項）",false);
+        var queued=Flag(page,"可續傳佇列（含資料夾，不覆寫，最多 50,000 項）",false);
+        if(excludes.Length>0&&job.Items.Any(x=>x.Entry.Folder)){
+            queued.IsChecked=true;queued.IsEnabled=false;
+            page.Children.Add(Info("已啟用排除規則，資料夾使用可續傳佇列。"));
+        }
         page.Children.Add(Info(peer==null?"保留來源。略過連結、特殊檔案和已在目的地的項目。":
             "跨連線使用本機記憶體中繼。保留來源，不覆寫目標。"));
         page.Children.Add(Info(String.Join("\n",job.Items.Select(i=>i.Entry.Remote))));

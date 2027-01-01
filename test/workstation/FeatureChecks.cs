@@ -231,7 +231,57 @@ namespace Workstation {
         var compare=CompareFolder(local.FullName,new List<RemoteEntry>{new RemoteEntry{Name="sample",Size=1},new RemoteEntry{Name="other"}});
         Check(compare.Contains("大小不同")&&compare.Contains("遠端限定"),"folder size and missing files");
     }
+    static void Workbench20Checks(Session t){
+        var roots=new SourcePaths{Root="/project",Mappings="/build => /project\nsrc => /checkout/src"};
+        using(var f=SourcePaths.Record(t))f.Write(new[]{roots.Root,roots.Mappings});
+        try{Check(SourcePaths.Load(t).Root==roots.Root&&SourcePaths.Load(t).Mappings==roots.Mappings,"encrypted per-site mapping round trip");}
+        finally{using(var f=SourcePaths.Record(t))f.Delete();}
+        Check(roots.Candidates("./src/top.sv").SequenceEqual(new[]{"/project/src/top.sv","/checkout/src/top.sv"}),"project root and explicit mapping candidates");
+        Check(roots.Candidates("/build/design.cc").Single()=="/project/design.cc"&&
+            !roots.Candidates("/builder/design.cc").Any()&&!roots.Candidates("../secret").Any(),"mapping boundaries and no parent guessing");
+        var parsed=BuildIssue.Parse("src/main.cpp:128:4: error: invalid\ncore.sv:44: syntax error\n"+
+            "  File \"app/main.py\", line 7, in run\n%Warning-WIDTH: unit.sv:10:2: truncate\n"+
+            "src/main.cpp:128:4: error: invalid\nnot.cpp:12: hello\n");
+        Check(parsed.Count==4&&parsed[0].Line==128&&parsed[2].Path=="app/main.py"&&parsed[3].Warning,
+            "GCC, Verilog, Python and Verilator diagnostics with duplicate suppression");
+        string dir,pane;
+        string body=DecodeHistory(Encoding.UTF8.GetBytes("PW-HISTORY-1 %27 L3RtcA==\n早期輸出\nok\n"),out dir,out pane);
+        Check(dir=="/tmp"&&pane=="%27"&&body.Contains("早期輸出\r\n"),"remote pane history UTF-8 and line positions");
+        bool rejected=false;
+        try{DecodeHistory(Encoding.UTF8.GetBytes("PW-PANE-1 ambiguous\n"),out dir,out pane);}catch(IOException){rejected=true;}
+        Check(rejected,"no history from ambiguous tmux clients");
+        var merged=new LogFeed();
+        var left=new TextSlice{Text="ok\n",End=3};
+        var right=new TextSlice{Text="ok\nERROR test\n",End=14,TailBytes=Encoding.UTF8.GetBytes("ok\nERROR test\n")};
+        merged.Add(null,"host1",null,left,true);merged.Add(null,"host2",left,right,false);merged.Add(null,"host2",right,right,false);
+        Check(merged.Lines.Count==2&&merged.Lines.Last().Error&&merged.Lines.Last().Title.EndsWith("host2"),"merge appended errors once across two sources");
+        var backup=excludes;
+        try{
+            excludes=ParseExclusions(".git,build, __pycache__,*.tmp");
+            Check(Excluded(".git")&&!Excluded(".gitignore")&&Excluded("cache.tmp")&&!Excluded("Build"),"explicit names and suffix exclusions");
+            string local=Directory.CreateDirectory("exclude20").FullName;
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(local,"build")).FullName,"hidden"),"skip");
+            File.WriteAllText(Path.Combine(local,"drop.tmp"),"skip");File.WriteAllText(Path.Combine(local,"keep"),"ok");
+            var plan=UploadPlan(t,new[]{local},new[]{"./excluded20"},new DropProgress(t,t.Epoch));
+            Check(plan.Count==2&&plan.Last().Dest.EndsWith("/keep"),"recursive exclusion skips directory and file before upload");
+        }finally{excludes=backup;}
+        var before=QueueGroup.Paths().ToArray();
+        var jobs=Enumerable.Range(0,205).Select(i=>new FileTask{Source="local20-"+i,To=t,Dest="./queue20/"+i,Pause=true}).ToList();
+        jobs[0].NewFolder=true;jobs[101].Parent=jobs[0];
+        AddBatch(jobs);
+        Check(jobs.Select(q=>q.Group).Distinct().Count()==3&&jobs.All(q=>q.Waiting==null&&q.Group!=null),"205 jobs in three protected groups without per-file handles");
+        jobs[101].Digest=new string('b',64);jobs[101].Group.Checkpoint(jobs[101],213);
+        foreach(var job in jobs){job.Release(job==jobs[1]);queue.Remove(job);}
+        var saved=new List<Receipt>();
+        foreach(var path in QueueGroup.Paths().Except(before).ToArray()){
+            using(var g=new QueueGroup(path)){saved.AddRange(g.Entries);g.Delete();}
+        }
+        var checkpointed=saved.Single(x=>x.Part==jobs[101].Part);
+        Check(saved.Count==204&&checkpointed.Digest==jobs[101].Digest&&checkpointed.Size==213&&
+            checkpointed.Parent==jobs[0].Part,"large queue restart retains child and SHA-256 checkpoint, excludes completed job");
+    }
     static void SyncChecks(Session t){
+        Workbench20Checks(t);
         var root=Directory.CreateDirectory("sync19").FullName;
         var sub=Directory.CreateDirectory(Path.Combine(root,"nested")).FullName;
         Directory.CreateDirectory(Path.Combine(root,"empty"));

@@ -74,7 +74,7 @@ namespace Workstation {
         var page=Page("複製 "+clip.Items.Length+" 個項目",from.Target.Endpoint+"   →   "+t.Target.Endpoint);
         var dest=Input(page,target.Label,target.Directory,4096);dest.IsReadOnly=true;
         var policy=Choice(page,"同名項目",new[]{"自動重新命名","略過","智慧複製，合併目錄並保留不同內容"},0);
-        page.Children.Add(Info("排入可續傳佇列，保留來源，不覆寫。含子目錄，略過連結。每批最多 100 項。"));
+        page.Children.Add(Info("排入可續傳佇列，保留來源，不覆寫。含子目錄，略過連結。最多 50,000 項，分批處理。"));
         page.Children.Add(Info(String.Join("\n",clip.Items.Select(x=>x.Remote))));
         root.Children.Add(Scroll(page));
         foot.Children.Add(Link("取消",()=>d.Close()));
@@ -99,7 +99,7 @@ namespace Workstation {
         if(paths.Length!=targets.Length||paths.Length==0)throw new InvalidDataException();
         var all=new List<RemoteEntry>();
         for(int i=0;i<paths.Length;i++)LocalBranch(t,paths[i],targets[i],all,0,drop);
-        if(all.Count>100)throw new IOException("可續傳佇列最多 100 項，請分批或使用一般上傳。");
+        if(all.Count>QueueLimit)throw new IOException("可續傳佇列最多 50,000 項，請分批或使用一般上傳。");
         var parents=new Dictionary<string,FileTask>(StringComparer.Ordinal);
         var jobs=new List<FileTask>();
         foreach(var entry in all){

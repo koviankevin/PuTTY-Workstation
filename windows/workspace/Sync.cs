@@ -57,13 +57,15 @@ namespace Workstation {
                 var folder=new DirectoryInfo(LocalIO(local));
                 CheckLocalPath(Path.Combine(folder.FullName,"check"));
                 foreach(var item in folder.EnumerateFileSystemInfos()){
-                    if(++Seen>10000||disk.ContainsKey(item.Name))throw new IOException("項目超過一萬筆或本機名稱重複。");
+                    if(Excluded(item.Name)){if(Upload)Skipped++;continue;}
+                    if(++Seen>QueueLimit||disk.ContainsKey(item.Name))throw new IOException("項目超過五萬筆或本機名稱重複。");
                     disk.Add(item.Name,item);
                 }
             }
             if(!Upload||!missing){
                 foreach(var item in Sftp.Run(Tab.Engine,Sftp.List,remote,null,null,-1,true)){
-                    if(++Seen>10000||server.ContainsKey(item.Name))throw new IOException("項目超過一萬筆或遠端檔名僅大小寫不同。");
+                    if(Excluded(item.Name)){if(!Upload)Skipped++;continue;}
+                    if(++Seen>QueueLimit||server.ContainsKey(item.Name))throw new IOException("項目超過五萬筆或遠端檔名僅大小寫不同。");
                     server.Add(item.Name,item);
                 }
             }
@@ -97,18 +99,19 @@ namespace Workstation {
                                new FileTask{From=Tab,Source=remotePath,Dest=localPath};
                 job.NewFolder=directory;job.Parent=parent;
                 Jobs.Add(job);
-                if(Jobs.Count>100)throw new IOException("本次差異超過 100 項，請分目錄同步。尚未寫入。");
+                if(Jobs.Count>QueueLimit)throw new IOException("本次差異超過 50,000 項，請分目錄同步。尚未寫入。");
                 Notes.Add((directory?"建立目錄    ":"傳送    ")+job.Route(true));
                 if(directory)Scan(localPath,remotePath,depth+1,job);
             }
         }
     }
     static void AddBatch(IList<FileTask> items){
-        if(items.Count+queue.Count>100)throw new IOException("傳輸佇列最多 100 筆，請先清除已完成項目。");
+        if(items.Count+queue.Count>QueueLimit)throw new IOException("傳輸佇列最多 50,000 筆，請先清除已完成項目。");
+        if(items.Count>PageJobs)StartGroups(items);
         int start=queue.Count;
         try{foreach(var job in items)EnqueueFile(job);}
         catch{
-            foreach(var job in queue.Skip(start))job.Release(true);
+            foreach(var job in items)job.Release(true);
             queue.RemoveRange(start,queue.Count-start);throw;
         }
     }
@@ -124,7 +127,7 @@ namespace Workstation {
             DockPanel.SetDock(page,Dock.Top);root.Children.Add(page);
             var direction=Choice(page,"方向",new[]{"本機 → 遠端","遠端 → 本機"},0);
             var conflict=Choice(page,"同名且內容不同",new[]{"略過","兩份都保留（新增編號）"},0);
-            var note=Info("請先預覽。每批最多 100 個新增項目，遠端需 Python 3。");page.Children.Add(note);
+            var note=Info("請先預覽。最多 50,000 項，每批顯示 100 項，遠端需 Python 3。");page.Children.Add(note);
             var box=ReadOnlyText();root.Children.Add(box);
             SyncPlan plan=null;bool busy=false;
             var submit=Link("加入背景佇列",delegate{

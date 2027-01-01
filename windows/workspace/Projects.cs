@@ -22,6 +22,7 @@ namespace Workstation {
  }
  public sealed class SessionPlan {
     public string Directory;
+    public PreviewPlan[] Views;
     public string Binding="",Point="";
     public bool Browser,RemoteKeys,LocalMouse;
     public List<ForwardSpec> Rules=new List<ForwardSpec>();
@@ -40,6 +41,10 @@ namespace Workstation {
             plan.Point==null||plan.Point!=""&&!ValidPoint(plan.Point)))throw new InvalidDataException("工作區的還原位置無效。");
         if(plan==null||plan.Rules==null||plan.Rules.Count>32||String.IsNullOrWhiteSpace(plan.Directory)||
             plan.Directory.Length>4096||Regex.IsMatch(plan.Directory,@"[\p{Cc}\p{Cf}\\]"))throw new InvalidDataException();
+        if(plan.Views!=null){
+            if(plan.Views.Length>12)throw new InvalidDataException();
+            foreach(var view in plan.Views)view.Validate();
+        }
         var used=new HashSet<string>();
         foreach(var spec in plan.Rules){
             var value=spec.Rule();
@@ -68,7 +73,7 @@ namespace Workstation {
         Atomic(ProjectPath,bytes);
     }
     static SessionPlan CapturePlan(Session t){
-        return new SessionPlan{Directory=t.Files.Directory,Binding=BindSite(t.Target),Point=t.Target.RememberLocation?t.LastPoint:"",
+        return new SessionPlan{Views=CaptureViews(t),Directory=t.Files.Directory,Binding=BindSite(t.Target),Point=t.Target.RememberLocation?t.LastPoint:"",
             Browser=t.Files.Open,RemoteKeys=t.RemotePriority,LocalMouse=t.LocalMouse,Rules=t.Tunnels.Where(r=>!r.Pending).Select(r=>
             new ForwardSpec{Reverse=r.Reverse,Source=r.Source,Host=r.Host,Dest=r.Dest}).ToList()};
     }
@@ -88,7 +93,7 @@ namespace Workstation {
         for(int i=0;i<item.Plans.Count;i++){
             var plan=item.Plans[i];
             if(only!=null)lines.Add(only.Target.Endpoint);
-            else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"\r\n    SFTP   "+plan.Directory+PointLabel(sites[i],plan));
+            else lines.Add((sites[i].Production?"正式機    ":"")+Tag(sites[i])+"    "+sites[i].Endpoint+"\r\n    SFTP   "+plan.Directory+PointLabel(sites[i],plan)+PreviewSummary(plan));
             foreach(var rule in plan.Rules)lines.Add("    "+rule.Rule().Description);
         }
         return String.Join("\r\n",lines);
@@ -137,12 +142,14 @@ namespace Workstation {
     }
     static async void ResumePlan(Session t){
         var plan=t.PendingPlan;t.PendingPlan=null;
-        if(plan==null||plan.Rules.Count==0)return;
+        if(plan==null)return;
+        if(plan.Rules.Count==0){await ReopenViews(t,t.Epoch,plan);return;}
         int epoch=t.Epoch;
         try{
             await RestoreRules(t,epoch,plan);
             if(Live(t,epoch))RecordNotice("專案轉送已套用",t.Target.Name,t);
         }catch(Exception ex){if(!locked)Notify("請核對專案轉送",t.Target.Name+"   "+ex.Message,t);}
+        await ReopenViews(t,epoch,plan);
     }
     void Projects(Window owner,Session only=null){
         bool rules=only!=null;int epoch=rules?only.Epoch:0;

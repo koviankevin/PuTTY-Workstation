@@ -76,6 +76,7 @@ namespace Workstation {
                 var site=item.Tabs[i];var p=group[i];string line=Destination(site);
                 if(p!=null){
                     line+=PointLabel(site,p);
+                    if(MatchesSite(site,p))line+=PreviewSummary(p);
                     if(MatchesSite(site,p)&&p.Browser)line+="   ·   SFTP "+p.Directory;
                 }else if(site.TmuxSession!="")line+="   ·   tmux "+site.TmuxSession;
                 lines.Add(line);
@@ -89,7 +90,8 @@ namespace Workstation {
         t.Files.Open=t.Files.PendingOpen=plan.Browser;
         t.RemotePriority=plan.RemoteKeys;t.LocalMouse=plan.LocalMouse;
         t.ApplyModes=t.RemotePriority||t.LocalMouse;
-        if(forward&&plan.Rules.Count>0)t.PendingPlan=plan;
+        if(!forward)plan.Rules.Clear();
+        if(plan.Rules.Count>0||plan.Views!=null)t.PendingPlan=plan;
     }
 
     // Run through the existing, serialized bridge. No terminal output is parsed.

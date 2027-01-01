@@ -107,13 +107,15 @@ namespace Workstation {
             string dir=hit.Scrolled?null:hit.PaneDirectory??await PreviewRoot(t,epoch,clean,hit.Hint,automatic);
             if(!Live(t,epoch)||active!=t||!w.IsEnabled||t.DirectoryRevision!=revision)return;
             if(automatic&&t.RemotePriority)return;
+            string tried=null;
             if(!hit.Scrolled&&(clean==hit.Name||line>0)&&(clean.StartsWith("/")||(automatic&&clean.StartsWith("~/"))||
                (FilePick.Absolute(dir)&&!clean.StartsWith("~/")))){
-                var path=RemotePath(dir,clean);
+                var path=tried=RemotePath(dir,clean);
                 try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
             }
-            if(!automatic)FilePrompt(w,t,hit.Name,dir);
+            if((line>0||clean==hit.Name)&&await MappedPreview(t,epoch,clean,line,tried))return;
+            if(!automatic||line>0)FilePrompt(w,t,hit.Name,dir);
         }catch(Exception ex){if(!automatic&&Live(t,epoch)&&active==t)Warn(ex.Message);}
     }
     void FilePrompt(Window owner,Session t,string name,string dir,bool unresolvedPane=false){
@@ -149,7 +151,7 @@ namespace Workstation {
         try{await OpenRemote(w,t,epoch,Sftp.Join(t.Files.Directory,entry.Name));}
         catch(Exception ex){if(Live(t,epoch)&&t==active)Warn(ex.Message);}
     }
-    async Task OpenRemote(Window owner,Session t,int epoch,string path,int line=0){
+    async Task OpenRemote(Window owner,Session t,int epoch,string path,int line=0,PreviewPlan restore=null){
         if(!Live(t,epoch)||t.Files.Busy)throw new IOException("請確認連線，待傳輸完成後重試。");
         if(String.IsNullOrWhiteSpace(path)||path.Contains("\\"))throw new IOException("請輸入有效的遠端路徑。");
         path=path.TrimEnd('/');if(path.Length==0)path="/";
@@ -164,6 +166,7 @@ namespace Workstation {
         try{
             await Task.Run(()=>{
                 file=root?new RemoteEntry{Name=path,Folder=true}:FindRemote(t,dir,name);
+                if(restore!=null&&(file.Folder||file.Special))throw new IOException("原檔已變更類型。");
                 if(file.Folder)folder=Sftp.Run(t.Engine,Sftp.List,path,null);
                 else if(Viewable(file))image=FetchPreview(t,file,path);
                 else if(name.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase))pdf=ReadPdf(t,file,path);
@@ -175,20 +178,22 @@ namespace Workstation {
                     if(TfliteHeader(header,file.Size))model=header;else special=HexDump(header);
                 }else if(Regex.IsMatch(name,@"(?i)\.(bin|dat|o|so|exe|dll|elf|raw)$"))
                     special=HexDump(PeekBytes(t,path,file.Size,65536));
-                else try{text=line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);}
+                else try{text=restore!=null?ReadSaved(t,path,file.Size,restore):line>0?TextSlice.Locate(t,path,file.Size,line):TextSlice.Read(t,path,file.Size,StartsAtTail(name,file.Size)?Slice.Tail:Slice.First,0);}
                 catch(IOException ex){
                     if(!ex.Message.Contains("UTF-8")&&!ex.Message.Contains("二進位"))throw;
                     special=HexDump(PeekBytes(t,path,file.Size,65536));
                 }
             });
         }finally{t.Files.Busy=false;}
-        if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active))return;
-        if(folder!=null)ShowFolder(owner,t,epoch,path,folder);
-        else if(model!=null)await ShowModel(owner,t,epoch,path,file,model);
-        else if(special!=null)await ShowHex(owner,t,path,name,special);
-        else if(image!=null)await ShowBitmap(owner,t,file,image,dir);
-        else if(pdf!=null)await ShowPdf(owner,t,epoch,path,name,pdf);
-        else await ShowText(owner,t,epoch,path,dir,name,text);
+        if(!Live(t,epoch)||!owner.IsVisible||(owner==w&&t!=active&&restore==null))return;
+        if(folder!=null){ShowFolder(owner,t,epoch,path,folder);return;}
+        Task displayed;
+        if(model!=null)displayed=ShowModel(owner,t,epoch,path,file,model);
+        else if(special!=null)displayed=ShowHex(owner,t,path,name,special);
+        else if(image!=null)displayed=ShowBitmap(owner,t,file,image,dir);
+        else if(pdf!=null)displayed=ShowPdf(owner,t,epoch,path,name,pdf,restore);
+        else displayed=ShowText(owner,t,epoch,path,dir,name,text,restore);
+        if(restore==null)await displayed;
     }
     void ShowFolder(Window owner,Session t,int epoch,string path,List<RemoteEntry> files){
         var d=Sheet("資料夾預覽   ·   "+path,740,540);d.Owner=owner;

@@ -48,7 +48,7 @@ namespace Workstation {
             }
         }
     }
-    Task ShowPdf(Window owner,Session t,int epoch,string path,string name,byte[] bytes){
+    Task ShowPdf(Window owner,Session t,int epoch,string path,string name,byte[] bytes,PreviewPlan restore=null){
         var d=Sheet("PDF 預覽   ·   "+name,860,740);d.Owner=owner;
         WrapPanel bar;var root=PreviewBody(d,t,path,"PDF",out bar);
         var image=new Image{Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center};
@@ -83,6 +83,7 @@ namespace Workstation {
             try{
                 if(doc==null)doc=await PdfDocument.LoadFromStreamAsync(source);
                 if(closed||!Live(t,epoch))return;
+                if(index>=doc.PageCount&&image.Source==null)index=0;
                 if(index>=doc.PageCount){page.Text=(current+1).ToString();return;}
                 var rendered=await RenderPage(doc,index);
                 if(closed||!Live(t,epoch))return;
@@ -107,7 +108,7 @@ namespace Workstation {
             if(e.Key==Key.Right&&next.IsEnabled){go(current+1);e.Handled=true;}
         };
         d.Closed+=delegate{closed=true;image.Source=null;if(!running)source.Dispose();};
-        d.ContentRendered+=delegate{go(0);};update();return ShowDocument(d,t,path);
+        d.ContentRendered+=delegate{go(restore==null?0u:(uint)restore.Row);};update();return ShowDocument(d,t,path,()=>new PreviewPlan{Row=(int)current});
     }
  }
 }

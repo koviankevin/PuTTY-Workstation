@@ -73,6 +73,18 @@ SetEnv TMUX_TMPDIR={root}
             return tuple(answer[1:4])
         first=check('a',dirs[1])
         other=check('b',dirs[2])
+        tm('respawn-pane','-k','-t','a:0.1','-c',str(dirs[1]),
+           'echo history-only-120; seq 1 400; echo ready-120; exec sleep 180')
+        wait(lambda:b'ready-120' in tm('capture-pane','-p','-t','a:0.1'))
+        assert b'history-only-120' not in tm('capture-pane','-p','-t','a:0.1')
+        head, data=channel('a',command+' history').split(b'\n',1)
+        assert head==b'PW-HISTORY-1 '+first[2].encode()+b' '+base64.b64encode(os.fsencode(dirs[1]))
+        assert b'history-only-120' in data and b'ready-120' in data and len(data)<=240*1024
+        assert b'history-only-120' not in channel('b',command+' history')
+        tm('select-pane','-t','a:0.0')
+        assert b'history-only-120' not in channel('a',command+' history')
+        tm('select-pane','-t','a:0.1')
+        print('PASS one-shot history beyond visible screen, isolated across clients and panes')
         def point(name,directory,session):
             result=channel(name,command+' workspace').strip()
             assert result==b'PW-RETURN-1 '+base64.b64encode(os.fsencode(directory))+b':'+session,result

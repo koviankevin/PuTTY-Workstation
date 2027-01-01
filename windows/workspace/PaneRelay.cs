@@ -25,7 +25,8 @@ namespace Workstation {
             var names=exists?Existing(directory):new Dictionary<string,RemoteEntry>();
             foreach(var entry in entries){
                 CheckRelay(valid);
-                if(++scanned>10000||depth>50)throw new IOException("每批上限為 10,000 項、50 層子目錄。");
+                if(depth>0&&Excluded(entry.Name)){skipped++;continue;}
+                if(++scanned>QueueLimit||depth>50)throw new IOException("每批上限為 50,000 項、50 層子目錄。");
                 Status="跨主機掃描   ·   "+scanned+" 項";
                 if(entry.Special||entry.Name.StartsWith(".pw-")&&entry.Name.EndsWith(".part")){skipped++;continue;}
                 string name=entry.Name,source=entry.Remote,dest=Sftp.Join(directory,name);
@@ -62,7 +63,7 @@ namespace Workstation {
                 var task=new FileTask{From=t,To=Peer,FromEpoch=t.Epoch,ToEpoch=Peer.Epoch,
                     Source=source,Dest=dest,NewFolder=entry.Folder,Parent=parent};
                 if(!merge)plan.Add(task);
-                if(QueueInstead&&plan.Count>100)throw new IOException("可續傳佇列最多 100 項，請分批傳送。");
+                if(QueueInstead&&plan.Count>QueueLimit)throw new IOException("可續傳佇列最多 50,000 項，請分批傳送。");
                 if(entry.Folder){
                     FileTask.Inspect(t,"folder",source);
                     var children=Sftp.Run(t.Engine,Sftp.List,source,null,null,-1,true);

@@ -209,7 +209,7 @@ namespace Workstation {
         try{
             int count=await Task.Run(()=>SendTree(t,paths,targets,drop));
             drop.Check();
-            f.Note="已上傳 "+count+" 個項目"+(drop.Skipped==0?"":"，略過 "+drop.Skipped+" 個連結或重新分析點");
+            f.Note="已上傳 "+count+" 個項目"+(drop.Skipped==0?"":"，略過 "+drop.Skipped+" 個連結、重新分析點或排除項目");
             // Paste only the original roots and only after the whole batch succeeds.
             if(insert)await PasteUpload(t,epoch,text,pane);
         }catch(OperationCanceledException){
@@ -236,7 +236,7 @@ namespace Workstation {
         bool restorePaste=false;
         resume.Checked+=delegate{restorePaste=paste.IsChecked==true;paste.IsChecked=false;paste.IsEnabled=false;};
         resume.Unchecked+=delegate{paste.IsEnabled=location.CanPaste;paste.IsChecked=restorePaste;};
-        page.Children.Add(Info("資料夾包含子目錄與隱藏檔，略過連結。遇到同名項目會停止，不覆寫。"));
+        page.Children.Add(Info("資料夾包含子目錄與隱藏檔，略過連結及排除項目。遇到同名項目會停止，不覆寫。"));
         page.Children.Add(Info(String.Join("\n",paths)));
         var status=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(4,0,8,0)};
         var note=Info("");note.TextWrapping=TextWrapping.NoWrap;note.TextTrimming=TextTrimming.CharacterEllipsis;

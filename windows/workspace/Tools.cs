@@ -189,6 +189,7 @@ namespace Workstation {
             ClearPicks(t);
             if(kind==2){
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
+                if(t.RecoveryPlan!=null)t.RecoveryPlan.Views=null;
             }
             t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;
             // A newly docked tab may have listed its home before the queued
@@ -247,7 +248,8 @@ namespace Workstation {
         try{await ReadTool(t,Sftp.Paste,line);if(t==active)Slot(t).Refocus();}
         catch(Exception ex){Warn(ex.Message);}
     }
-    async void SearchOutput(Session t,string initial=""){
+    async void SearchOutput(Session t,string initial="",bool fetchPane=false,bool showIssues=false){
+        int epoch=t.Epoch;
         try{
             var bytes=await ReadTool(t,Sftp.History);
             if(locked||active!=t)return;
@@ -260,8 +262,28 @@ namespace Workstation {
                 VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
                 Background=ColorOf("#0F141D"),Foreground=ColorOf("#D8E7F4"),Style=null,Padding=new Thickness(10),
                 IsInactiveSelectionHighlightEnabled=true,AcceptsReturn=true,BorderBrush=ColorOf("#304258")};
+            string local=history,paneDir=null;
             int pos=-1;
+            var issues=StudioList();issues.Visibility=Visibility.Collapsed;
+            var view=new Grid();view.Children.Add(output);view.Children.Add(issues);
+            string source="本機";
+            Action compile=delegate{
+                issues.Items.Clear();
+                var rows=BuildIssue.Parse(history);
+                foreach(var item in rows)issues.Items.Add(StudioItem(item,(item.Warning?"警告    ":"錯誤    ")+item.Path+"  ·  "+item.Line,item.Message,false));
+                note.Text=source+"    ·    "+rows.Count(x=>!x.Warning)+" 個錯誤或追蹤位置，"+rows.Count(x=>x.Warning)+" 個警告    ·    雙擊預覽（最多 500 筆）";
+                output.Visibility=Visibility.Collapsed;issues.Visibility=Visibility.Visible;
+                if(rows.Count>0)issues.SelectedIndex=0;
+            };
+            Action openIssue=delegate{
+                var row=issues.SelectedItem as ListBoxItem;if(row==null||!Live(t,epoch)||t!=active)return;
+                var item=(BuildIssue)row.Tag;d.Close();
+                PickedFile(t,new FilePick{Name=item.Path+":"+item.Line,PaneDirectory=paneDir});
+            };
+            issues.MouseDoubleClick+=delegate{openIssue();};
+            issues.KeyDown+=(o,e)=>{if(e.Key==Key.Enter){e.Handled=true;openIssue();}};
             Action<bool> search=forward=>{
+                issues.Visibility=Visibility.Collapsed;output.Visibility=Visibility.Visible;
                 var q=find.Text;if(q==""){pos=-1;output.Select(0,0);note.Text="輸入搜尋文字";return;}
                 int hit=forward?history.IndexOf(q,Math.Min(pos+1,history.Length),StringComparison.OrdinalIgnoreCase):
                     (pos>0?history.LastIndexOf(q,pos-1,StringComparison.OrdinalIgnoreCase):-1);
@@ -269,13 +291,36 @@ namespace Workstation {
                 pos=hit;
                 if(hit<0){note.Text="找不到符合的內容";output.Select(0,0);return;}
                 int line=output.GetLineIndexFromCharacterIndex(hit);
-                output.Select(hit,q.Length);output.ScrollToLine(Math.Max(0,line-3));note.Text="第 "+(line+1)+" 行    ·    Enter 下一個，Shift + Enter 上一個";
+                output.Select(hit,q.Length);output.ScrollToLine(Math.Max(0,line-3));note.Text=source+"    ·    第 "+(line+1)+" 行    ·    Enter 下一個，Shift + Enter 上一個";
             };
             var next=Link("下一個",()=>search(true));var prev=Link("上一個",()=>search(false));
             DockPanel.SetDock(prev,Dock.Right);DockPanel.SetDock(next,Dock.Right);bar.Children.Add(next);bar.Children.Add(prev);bar.Children.Add(find);
             find.TextChanged+=delegate{pos=-1;search(true);};
             find.KeyDown+=delegate(object o,KeyEventArgs e){if(e.Key==Key.Enter){e.Handled=true;search(Keyboard.Modifiers!=ModifierKeys.Shift);}};
-            root.Children.Add(output);d.ContentRendered+=delegate{find.Text=initial;find.Focus();};d.ShowDialog();output.Clear();
+            var tm=Link("tmux 歷史",delegate{});
+            var build=Link("編譯結果",delegate{if(issues.IsVisible)search(true);else compile();});
+            foreach(var b in new[]{tm,build}){DockPanel.SetDock(b,Dock.Right);bar.Children.Insert(0,b);}
+            Func<Task> change=async delegate{
+                if(!tm.IsEnabled)return;
+                tm.IsEnabled=false;note.Text="讀取中…";
+                try{
+                    if(paneDir!=null){history=local;paneDir=null;source="本機";tm.Content="tmux 歷史";}
+                    else{
+                        var data=await Query(t,epoch,Sftp.PaneHistory);
+                        if(!d.IsVisible||active!=t)return;
+                        string pane;
+                        history=DecodeHistory(data,out paneDir,out pane);source="tmux "+pane;tm.Content="本機";
+                    }
+                    output.Text=history;pos=-1;
+                    if(issues.IsVisible)compile();else if(find.Text!="")search(true);
+                    else note.Text=source+(paneDir==null?"    ·    終端與捲動記錄":"    ·    近 5,000 行歷史及目前畫面，最多 240 KiB");
+                }catch(Exception ex){note.Text="未取得 tmux 歷史，保留原內容。"+ex.Message;}
+                finally{tm.IsEnabled=true;}
+            };
+            tm.Click+=async delegate{await change();};
+            root.Children.Add(view);d.ContentRendered+=async delegate{
+                find.Text=initial;find.Focus();if(showIssues)compile();if(fetchPane)await change();
+            };d.ShowDialog();output.Clear();
         }catch(Exception ex){Warn(ex.Message);}
     }
     static string[] SafeLines(byte[] bytes){

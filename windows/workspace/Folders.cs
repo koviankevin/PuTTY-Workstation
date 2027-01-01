@@ -42,9 +42,45 @@ namespace Workstation {
             Sftp.Operation(t.Engine,Sftp.Mkdir,remote);return "已建立   "+remote;
         });
     }
+    static volatile string[] excludes=new string[0];
+    static string[] ParseExclusions(string input){
+        var rules=(input??"").Split(',', '，','\n',';').Select(x=>x.Trim()).Where(x=>x!="").Distinct().ToArray();
+        if(rules.Length>40||rules.Any(r=>r.Length>128||r=="."||r==".."||r=="*"||r.Contains("/")||r.Contains("\\")||
+            r.Any(Char.IsControl)||r.Trim('*').Length==0||r.Trim('*').Contains("*")))
+            throw new IOException("最多 40 個名稱。萬用字元 * 只能放在開頭或結尾。");
+        return rules;
+    }
+    static bool Excluded(string name){
+        foreach(var rule in excludes){
+            if(rule==name)return true;
+            if(rule.StartsWith("*")&&rule.EndsWith("*")){
+                if(name.IndexOf(rule.Trim('*'),StringComparison.Ordinal)>=0)return true;
+            }else if(rule.StartsWith("*")&&name.EndsWith(rule.TrimStart('*'),StringComparison.Ordinal)||
+                     rule.EndsWith("*")&&name.StartsWith(rule.TrimEnd('*'),StringComparison.Ordinal))return true;
+        }
+        return false;
+    }
+    void ExclusionSettings(Window owner){
+        var d=Sheet("傳輸排除規則",615,400);d.Owner=owner;
+        var root=Body(d);var foot=Footer(root);
+        var page=Page("傳輸排除規則","適用所有站台的資料夾上傳、下載與同步。直接選取的最外層項目仍會傳送。");
+        var input=Input(page,"名稱區分大小寫，用逗號分隔。留空取消排除。",options.Excludes??"",2048);
+        var note=Info("例如 .git, __pycache__, build, *.tmp。已排入佇列的項目維持原清單。");
+        page.Children.Add(note);root.Children.Add(Scroll(page));
+        foot.Children.Add(PeekAction("常用範例",()=>input.Text=".git, __pycache__, build, *.pyc"));
+        foot.Children.Add(Link("取消",()=>d.Close()));
+        foot.Children.Add(Link("儲存",delegate{
+            try{
+                if(ConnectedTabs().Any(t=>t.Files.Busy))throw new IOException("請等待目前的檔案操作完成。");
+                var rules=ParseExclusions(input.Text);
+                var next=Deserialize<DesktopOptions>(Serialize(options));next.Excludes=input.Text;
+                Atomic(SettingsPath,Serialize(next));options=next;excludes=rules;d.Close();
+            }catch(Exception ex){note.Text=ex.Message;}
+        },true));d.ShowDialog();
+    }
     static void BoundTree(Session t,int count,int depth){
         if(t.Files.Cancel)throw new OperationCanceledException();
-        if(count>=10000||depth>50)throw new IOException("本次資料夾傳輸上限為 10,000 項、50 層。");
+        if(count>=QueueLimit||depth>50)throw new IOException("本次資料夾傳輸上限為 50,000 項、50 層。");
     }
     internal static RemoteEntry[] RemoteTree(Session t,RemoteEntry[] selected,FolderDragProgress progress=null){
         var all=new List<RemoteEntry>();var unique=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -71,6 +107,7 @@ namespace Workstation {
         }
     }
     static void RemoteBranch(Session t,List<RemoteEntry> all,HashSet<string> seen,string dir,string relative,RemoteEntry item,int depth,FolderDragProgress progress){
+        if(depth>0&&Excluded(item.Name)){if(progress!=null)progress.Skipped++;return;}
         if(progress!=null){
             progress.Check();
             if(depth>0&&item.Special){progress.Skipped++;return;}
@@ -118,6 +155,7 @@ namespace Workstation {
     }
     static void LocalBranch(Session t,string path,string remote,List<RemoteEntry> all,int depth,DropProgress drop=null){
         if(drop!=null)drop.Check();
+        if(depth>0&&Excluded(Path.GetFileName(path))){if(drop!=null)drop.Skipped++;return;}
         BoundTree(t,all.Count,depth);
         path=LocalIO(path);
         var attr=File.GetAttributes(path);

@@ -26,6 +26,7 @@ namespace Workstation {
         }
         var old=CheckTree(dst,dst.path,true).ToDictionary(x=>x.name,StringComparer.Ordinal);
         foreach(var entry in CheckTree(src,src.path,true).OrderBy(x=>x.name,StringComparer.Ordinal)){
+            if(entry.name.Split('/').Any(Excluded))continue;
             TreeHit other;old.TryGetValue(entry.name,out other);
             if(entry.name.Split('/').Any(p=>p.StartsWith(".pw-")&&p.EndsWith(".part")))continue;
             if(other!=null&&(other.kind!=entry.kind||entry.kind=="dir"||other.value==entry.value))continue;
