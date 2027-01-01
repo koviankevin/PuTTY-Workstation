@@ -33,6 +33,22 @@ namespace Workstation {
         }
         return result;
     }
+    // Use the bundled schema's enum labels without loading a JS engine.
+    static readonly Lazy<Dictionary<string,string>> labels=new Lazy<Dictionary<string,string>>(delegate{
+        var map=new Dictionary<string,string>();
+        string schema=Encoding.UTF8.GetString(assets.Value["tflite-schema.js"]);
+        foreach(var kind in new[]{"BuiltinOperator","TensorType"}){
+            int start=schema.IndexOf("tflite."+kind+" = {",StringComparison.Ordinal);
+            if(start<0)continue;
+            int end=schema.IndexOf('}',start);if(end<0)continue;
+            foreach(System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(schema.Substring(start,end-start),@"'(\d+)':\s*'(\w+)'"))
+                map[kind+m.Groups[1].Value]=m.Groups[2].Value;
+        }
+        return map;
+    });
+    internal static string SchemaName(string kind,int id){
+        string value;return labels.Value.TryGetValue(kind+id,out value)?value:kind+" #"+id;
+    }
     internal string Url {get{return "http://"+host+prefix;}}
     internal NetronViewer(byte[] bytes){
         if(!assets.Value.ContainsKey("index.html"))throw new InvalidDataException();

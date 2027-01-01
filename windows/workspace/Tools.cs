@@ -173,7 +173,7 @@ namespace Workstation {
     void TabEvent(Session t,int kind){
         if(kind==31||kind==32||kind==33){
             if(kind==31){
-                t.Retrying=false;t.RetryPaused=false;t.RecoveryPlan=null;
+                t.Retrying=false;t.RetryPaused=false;t.RecoveryPlan=null;StopArtifacts(t);
                 RecordNotice("自動重連已停止",t.Target.Endpoint+"   ·   請核對登入資訊與主機狀態。",t);
             }else if(t.Retrying)t.RetryPaused=kind==32;
             if(!locked&&active==t)UpdateBar();
@@ -191,7 +191,7 @@ namespace Workstation {
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
                 if(t.RecoveryPlan!=null)t.RecoveryPlan.Views=null;
             }
-            t.BuildAlert=null;StopArtifacts(t);
+            t.BuildAlert=null;RebindArtifacts(t,kind==2,recovered);
             t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;
             // A newly docked tab may have listed its home before the queued
             // initial ready event. Only reuse a result from this first login.

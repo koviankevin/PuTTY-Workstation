@@ -18,7 +18,7 @@ namespace Workstation {
     internal sealed partial class FileTask {
         internal Session From,To;
         internal string Source,Dest,Part=".pw-"+Guid.NewGuid().ToString("N")+".part",Digest;
-        internal string ReplaceDigest;
+        internal string ReplaceDigest,CollectionKey;
         internal volatile bool Pause;
         internal volatile string Progress="等待中";
         internal bool Running,Done,Failed,NewFolder;
@@ -149,7 +149,12 @@ namespace Workstation {
                         if(published.text!="saved")throw new IOException("未確認檔案已完成。");
                     }
                 }
-                if(To==null){Check();File.Move(tmp,LocalIO(Dest));}
+                if(To==null){
+                    Check();File.Move(tmp,LocalIO(Dest));
+                    // A failed cache write must never undo a verified download.
+                    if(CollectionKey!=null)try{using(var index=ArtifactRules.Index(CollectionKey))index.Write(Dest);}
+                    catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.Cryptography.CryptographicException){}
+                }
             }
         }
     }

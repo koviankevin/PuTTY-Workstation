@@ -20,7 +20,7 @@ namespace Workstation {
             var header=lines[0].Split(' ');
             var result=new List<PaneHit>();
             foreach(var row in lines.Skip(1)){
-                var m=Regex.Match(row,@"^(\d+ \d+ \$\d+ @\d+ %\d+ \d+) (\d+) (\d+) ([a-zA-Z0-9+/=]{1,1100})$");
+                var m=Regex.Match(row,@"^(\d+ \d+ \$\d+ @\d+ %\d+ \d+) (\d+) (\d+) ([a-zA-Z0-9+/=]{1,2100})$");
                 if(!m.Success)throw new InvalidDataException();
                 result.Add(new PaneHit{Token=m.Groups[1].Value,Location="視窗 "+m.Groups[2].Value+"    ·    窗格 "+m.Groups[3].Value,
                     Text=CleanText(new UTF8Encoding(false,true).GetString(Convert.FromBase64String(m.Groups[4].Value)))});
@@ -29,9 +29,9 @@ namespace Workstation {
             return result;
         }
     }
-    void SearchPanes(Session t,string initial){
+    void SearchPanes(Session t,string initial,bool overview=false){
         int epoch=t.Epoch;
-        var d=Sheet("tmux 跨窗格搜尋",790,490);var root=Body(d);var foot=Footer(root);
+        var d=Sheet(overview?"tmux 窗格快速切換":"tmux 跨窗格搜尋",860,510);var root=Body(d);var foot=Footer(root);
         var head=new StackPanel();DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
         var query=Input(head,"目前工作階段   ·   最多 64 個窗格，各取最近 5,000 行",initial,256);
         var note=Info("按 Enter 搜尋。複製模式中的窗格會略過。");head.Children.Add(note);
@@ -41,13 +41,13 @@ namespace Workstation {
         Func<bool,Task> run=async focus=>{
             var row=list.SelectedItem as ListBoxItem;
             if(busy||!Live(t,epoch)||t!=active||locked||focus&&row==null)return;
-            if(!focus&&String.IsNullOrWhiteSpace(query.Text)){query.Focus();return;}
+            bool browse=!focus&&String.IsNullOrWhiteSpace(query.Text);
             busy=true;go.IsEnabled=find.IsEnabled=query.IsEnabled=false;
             try{
                 if(!focus)list.Items.Clear();
                 note.Text=focus?"正在確認窗格…":"正在搜尋…";
                 var data=await Query(t,epoch,Sftp.PaneSearch,focus?"focus "+((PaneHit)row.Tag).Token:
-                    "find "+Convert.ToBase64String(Encoding.UTF8.GetBytes(query.Text)));
+                    browse?"overview":"find "+Convert.ToBase64String(Encoding.UTF8.GetBytes(query.Text)));
                 if(!d.IsVisible||!Live(t,epoch)||locked||active!=t)return;
                 if(focus){
                     if(Encoding.ASCII.GetString(data)!="PW-FOCUS-1\n")throw new IOException("窗格已變更或正在複製模式，請重新搜尋。");
@@ -55,7 +55,8 @@ namespace Workstation {
                 }
                 string summary;
                 foreach(var hit in PaneHit.Decode(data,out summary))list.Items.Add(StudioItem(hit,hit.Location,hit.Text));
-                note.Text=summary;if(list.Items.Count>0){list.SelectedIndex=0;list.Focus();}
+                note.Text=summary;
+                if(list.Items.Count>0){list.SelectedIndex=0;list.Focus();var item=list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;if(item!=null)item.Focus();}
             }catch(Exception ex){note.Text=ex.Message;}
             finally{busy=false;go.IsEnabled=find.IsEnabled=query.IsEnabled=true;}
         };
@@ -63,8 +64,9 @@ namespace Workstation {
         list.MouseDoubleClick+=async (o,e)=>{if(ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem)await run(true);};
         list.KeyDown+=async (o,e)=>{if(e.Key==Key.Enter){e.Handled=true;await run(true);}};
         query.KeyDown+=async (o,e)=>{if(e.Key==Key.Enter){e.Handled=true;await run(false);}};
+        foot.Children.Add(PeekAction("列出窗格",async ()=>{if(!busy){query.Clear();await run(false);}}));
         foot.Children.Add(PeekAction("關閉",()=>d.Close()));foot.Children.Add(go);foot.Children.Add(find);
-        d.ContentRendered+=async delegate{query.Focus();if(initial!="")await run(false);};d.ShowDialog();
+        d.ContentRendered+=async delegate{query.Focus();if(overview||initial!="")await run(false);};d.ShowDialog();
     }
 
     internal sealed class BuildRule {
@@ -97,7 +99,9 @@ namespace Workstation {
     sealed class BuildDelta {
         internal List<BuildIssue> Added,Resolved,Kept;
         internal static BuildDelta Compare(string before,string after){
-            var a=BuildIssue.Parse(before);var b=BuildIssue.Parse(after);
+            return FromIssues(BuildIssue.Parse(before),BuildIssue.Parse(after));
+        }
+        internal static BuildDelta FromIssues(List<BuildIssue> a,List<BuildIssue> b){
             var old=new HashSet<string>(a.Select(x=>x.Message));var now=new HashSet<string>(b.Select(x=>x.Message));
             return new BuildDelta{Added=b.Where(x=>!old.Contains(x.Message)).ToList(),Resolved=a.Where(x=>!now.Contains(x.Message)).ToList(),
                 Kept=b.Where(x=>old.Contains(x.Message)).ToList()};

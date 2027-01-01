@@ -52,6 +52,7 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        yield return new JumpResult{Type="工具",Title="tmux 窗格快速切換",Keywords="pane list cwd",Detail="工作目錄、前景程式與末行摘要",Run=()=>SearchPanes(current,"",true)};
         yield return new JumpResult{Type="工具",Title="tmux 跨窗格搜尋",Keywords="pane find history",Detail="搜尋這個工作階段，雙擊切換窗格",Run=()=>SearchPanes(current,"")};
         yield return new JumpResult{Type="工具",Title="工作完成通知",Keywords="build 編譯 成功 失敗",Detail="Shell 整合 · 指令、秒數與結束碼",Run=()=>BuildAlerts(current)};
         yield return new JumpResult{Type="工具",Title="編譯結果比較",Keywords="build diff error",Detail="比較兩次指令的輸出或貼上編譯紀錄",Run=()=>CompareBuilds(current,null)};

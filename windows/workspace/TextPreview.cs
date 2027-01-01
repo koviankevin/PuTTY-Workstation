@@ -71,6 +71,8 @@ namespace Workstation {
         string summary="",eventNote="";
         bool log=Regex.IsMatch(name,@"(?i)(\.log(?:\.\d+)?|\.out|\.err|\.trace)$");
         string login=Receipt.SiteKey(t);
+        var colors=LogColors.Load(t);
+        long catchupEnd=0;
         var watch=new LogWatch();TextSlice cursor=null;
         string feedName=Tag(t.Target)+"    "+name;
         if(saved!=null){
@@ -141,10 +143,10 @@ namespace Workstation {
                     bool filtering=filterBar.Visibility==Visibility.Visible;
                     int count=0;
                     for(int i=0;i<n;i++){
-                        bool error=(log||tracking||filtering)&&LogError.IsMatch(rows[i]);
+                        bool error=(log||tracking||filtering)&&colors.IsError(rows[i]);
                         if(filtering&&((errors.IsChecked==true&&!error)||rows[i].IndexOf(filter.Text,StringComparison.OrdinalIgnoreCase)<0))continue;
                         if(error)count++;
-                        lines.Add(new CodeRow{Number=page.FirstNumber+i,Value=rows[i],Hash=hash,Error=error});
+                        lines.Add(new CodeRow{Number=page.FirstNumber+i,Value=rows[i],Hash=hash,Error=error,Colors=(log||tracking||filtering)?colors:null});
                     }
                     code=CodeList();code.ItemsSource=lines;ScrollViewer.SetCanContentScroll(code,true);view.Content=code;
                     message+="    ·    "+n+" 行"+(page.Start>0&&!page.Numbered?"，行號從本段起算":"");
@@ -201,6 +203,16 @@ namespace Workstation {
                     query.Clear();find.Visibility=Visibility.Collapsed;track(true,false);read(Slice.Tail,false);
                 }
             };
+            filterBar.Children.Add(PeekAction("標色",delegate{
+                colors=ColorSettings(d,t,colors);draw(0);
+            }));
+            filterBar.Children.Add(PeekAction("下一筆錯誤",delegate{
+                if(code==null||!lines.Any(row=>row.Error)){info.Text="目前載入的內容沒有相符錯誤。";return;}
+                int nextError=lines.FindIndex(code.SelectedIndex+1,row=>row.Error);
+                if(nextError<0)nextError=lines.FindIndex(row=>row.Error);
+                if(tracking&&!paused)track(true,true);
+                code.SelectedIndex=nextError;code.ScrollIntoView(lines[nextError]);code.Focus();
+            }));
             filterBar.Children.Add(alert);
             filterBar.Children.Add(PeekAction("合併日誌",CombinedLogs));
         }
@@ -211,7 +223,7 @@ namespace Workstation {
                 if(tracking&&t.Retrying){info.Text="已暫停讀取，等待原分頁重新登入…";return;}
                 if(tracking&&Live(t,t.Epoch)&&Phase(t)==7&&Receipt.SiteKey(t)==login&&!String.IsNullOrEmpty(t.Target.User)){
                     epoch=t.Epoch;revision++;misses=0;mode=Slice.Tail;
-                    eventNote="    ·    已重新連線";poll=false;
+                    eventNote="    ·    已重新連線";poll=false;catchupEnd=-1;
                 }else{track(false,false);info.Text="連線已變更，請核對帳號後重新開啟預覽。";return;}
             }
             if(t.Files.Busy){if(!poll)info.Text="此分頁忙碌中，請稍後重試。";return;}
@@ -242,10 +254,11 @@ namespace Workstation {
                 });
                 if(closed||!Live(t,epoch)||inFlight!=revision)return;
                 if(tracking&&mode==Slice.Tail){
+                    if(catchupEnd<0)catchupEnd=result.Size;
                     cursor=result;
                     timer.Interval=TimeSpan.FromMilliseconds(result.Size-result.End>4?130:2000);
                 }
-                if(poll&&misses==0&&result==snapshot){status();return;}
+                if(poll&&misses==0&&result==snapshot){catchupEnd=0;status();return;}
                 bool rotated=tracking&&mode==Slice.Tail&&(before!=null?reset:NewLog(snapshot,result));
                 if(rotated)
                     eventNote="    ·    檔案已輪替或重寫 "+DateTime.Now.ToString("HH:mm:ss");
@@ -254,8 +267,9 @@ namespace Workstation {
                     var anchor=before==null?watch.Match(result,rotated,path,dir,name):alertHit;
                     if(before!=null&&pendingWatch.Words==watch.Words)watch=pendingWatch;
                     else if(before!=null)anchor=null;
-                    if(anchor!=null)Broadcast("日誌關鍵字通知",Tag(t.Target)+"   ·   "+name+"   ·   "+anchor.Count+" 行命中",t,anchor);
+                    if(anchor!=null)Broadcast((catchupEnd>0?"重連補查 · ":"")+"日誌關鍵字通知",Tag(t.Target)+"   ·   "+name+"   ·   "+anchor.Count+" 行命中",t,anchor);
                 }
+                if(result.End>=catchupEnd)catchupEnd=0;
                 misses=0;
                 if(join){
                     int shift;

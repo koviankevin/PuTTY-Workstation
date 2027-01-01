@@ -44,7 +44,7 @@ namespace Workstation {
             });
         }
         if(chosen.Length==2&&chosen.All(i=>!i.Entry.Folder))
-            Menu(menu,"比較檔案",()=>{if(ready())CompareFiles(t,epoch,chosen);});
+            Menu(menu,PairAction(chosen.Select(x=>x.Entry).ToArray()),()=>{if(ready())CompareFiles(t,epoch,chosen);});
         Menu(menu,"複製遠端項目",()=>{if(ready())CopyRemoteItems(t,chosen.Select(i=>i.Entry).ToArray(),null);});
         if(RemoteAvailable())Menu(menu,"貼上遠端項目…",()=>{if(ready())PasteRemote(t,
             entry.Folder?entry.Remote:item.Hit==null?null:item.Hit.PaneDirectory);});
@@ -158,6 +158,8 @@ namespace Workstation {
     }
     async void CompareFiles(Session t,int epoch,PaneItem[] selected){
         var pair=selected.Select(i=>i.Entry).ToArray();
+        if(pair.Length!=2||pair.Any(e=>e.Folder||e.Special||e.Size>Int64.MaxValue))return;
+        if(ModelPair(pair)||pair.All(IsBuildLog)){CompareBuildFiles(t,epoch,pair);return;}
         t.Files.Busy=true;
         FilePair data;
         try{data=await Task.Run(()=>ReadPair(t,pair));}

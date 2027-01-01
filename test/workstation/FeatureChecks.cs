@@ -231,6 +231,59 @@ namespace Workstation {
         var compare=CompareFolder(local.FullName,new List<RemoteEntry>{new RemoteEntry{Name="sample",Size=1},new RemoteEntry{Name="other"}});
         Check(compare.Contains("大小不同")&&compare.Contains("遠端限定"),"folder size and missing files");
     }
+    static void Workbench22Checks(Session t){
+        // Synthetic single-operator FlatBuffers. The second input is reshaped
+        // and includes a scale, a signed zero point and a quantized dimension.
+        var first=Convert.FromBase64String("GAAAAFRGTDMAAA4AFAAQAAgADAAAAAQADgAAABAAAAAcAAAAOAAAAAMAAAABAAAACAAAAAQABAAEAAAAAQAAABAAAAAMAAwABwAAAAAACAAMAAAAAAAAExMAAAABAAAAFAAAAAAADgAYABQACAAEABAADAAOAAAASAAAAEwAAAAMAAAAHAAAAEgAAAANAAAAUUFfZmxvYXRfcmVsdQAAAAEAAAAQAAAAAAAKAAwAAAAIAAQACgAAAAgAAAAMAAAAAQAAAAEAAAABAAAAAAAAAAIAAAA8AAAABAAAANj///8IAAAAEAAAAAIAAAABAAAABAAAAAoAAABzYW1wbGVfb3V0AAAMAAwABAAAAAAACAAMAAAACAAAABAAAAACAAAAAQAAAAQAAAAJAAAAc2FtcGxlX2luAAAA");
+        var second=Convert.FromBase64String("GAAAAFRGTDMAAA4AFAAQAAgADAAAAAQADgAAABAAAAAcAAAAOAAAAAMAAAABAAAACAAAAAQABAAEAAAAAQAAABAAAAAMAAwABwAAAAAACAAMAAAAAAAAExMAAAABAAAAFAAAAAAADgAYABQACAAEABAADAAOAAAASAAAAEwAAAAMAAAAHAAAAEgAAAANAAAAUUFfZmxvYXRfcmVsdQAAAAEAAAAQAAAAAAAKAAwAAAAIAAQACgAAAAgAAAAMAAAAAQAAAAEAAAABAAAAAAAAAAIAAAB0AAAABAAAANj///8IAAAAEAAAAAIAAAABAAAABAAAAAoAAABzYW1wbGVfb3V0AAAMAAwABAAAAAAACAAMAAAACAAAABAAAAACAAAAAQAAAAQAAAAJAAAAc2FtcGxlX2luAAAAAAAOABQABAAIAAAADAAQAA4AAAAQAAAACQAAABQAAAA0AAAAAgAAAAEAAAAGAAAACQAAAHNhbXBsZV9pbgAAABIAEAAAAAAABAAIAAAAAAAMAAAAFAAAAAwAAAAQAAAAAQAAAAEAAAAAAAA+AQAAAP3/////////");
+        var token=System.Threading.CancellationToken.None;
+        var a=ModelReader.Parse(first,token);var b=ModelReader.Parse(second,token);
+        Check(a.Operators==1&&a.Tensors==2&&a.Ports.Count==2&&a.Rows.Values.Any(v=>v.Contains("RELU")),"TFLite reads bundled schema and shared vtables");
+        string comparison=ModelSummary.Compare(a,b);
+        Check(comparison.Contains("FLOAT32 [1×4]")&&comparison.Contains("INT8 [1×6]")&&comparison.Contains("scale=[0.125]")&&
+            comparison.Contains("zero_point=[-3]")&&comparison.Contains("axis=1")&&b.Quantized==1,"TFLite ports, shape and quantization comparison");
+        var bad=(byte[])first.Clone();bad[212]=255;bool refused=false;
+        try{ModelReader.Parse(bad,token);}catch(InvalidDataException){refused=true;}
+        Check(refused,"invalid TFLite tensor offset rejected");
+        var stream=new DiagnosticStream();
+        var log=Encoding.UTF8.GetBytes(String.Concat(Enumerable.Range(1,720).Select(n=>"檔案.c:"+n+": error: "+n+"\r\n"))+
+            "檔案.c:1: error: 1\nother.c:8: warning: tail");
+        for(int n=0;n<log.Length;n+=17){
+            var piece=log.Skip(n).Take(17).ToArray();stream.Feed(piece,piece.Length);
+        }
+        stream.Feed(new byte[0],0);
+        var delta=BuildDelta.FromIssues(stream.Issues,BuildIssue.Parse("other.c:8: warning: tail\nnew.c:9: error: change"));
+        Check(stream.Issues.Count==721&&stream.Issues.Last().Warning&&stream.Issues[719].Line==720,"full log stream beyond 500, CRLF, split Unicode and final unterminated line");
+        Check(delta.Resolved.Count==720&&delta.Added.Count==1&&delta.Kept.Count==1,"complete diagnostic sets retain late warnings");
+        var colors=new LogColors(new[]{"fatal, No space","WARN","完成"});
+        Check(colors.IsError("no SPACE")&&!colors.IsError("nonfatal")&&!colors.IsError("error"),"custom error filter with word boundaries and phrases");
+        var block=new TextBlock();
+        Check(colors.Paint(block,"fatal WARN 完成")&&block.Inlines.Count==5,"multiple log colors on one row");
+        using(var record=LogColors.Store(t))record.Write(colors.Rules);
+        try{Check(LogColors.Load(t).Rules.SequenceEqual(colors.Rules),"per-site color rules restored");}
+        finally{using(var record=LogColors.Store(t))record.Delete();}
+        var monitor=new ArtifactMonitor();
+        var file=new RemoteEntry{Name="m.bin",Remote="./build/sub/m.bin",Size=3,ContentHash=new string('a',64)};
+        var rows=new List<RemoteEntry>{file};
+        monitor.Observe(rows);
+        rows[0]=new RemoteEntry{Name=file.Name,Remote=file.Remote,Size=3,ContentHash=new string('b',64)};
+        Check(monitor.Observe(rows).Length==0&&monitor.Observe(rows).Single().Replaced&&monitor.Observe(rows).Length==0,
+            "same-size overwrite detected once after stabilization");
+        var rule=new ArtifactRules{Folder="./build",Patterns="*.bin",Local=Directory.CreateDirectory("collection22").FullName,
+            Recursive=true,Versioned=true,Incremental=true,Tree=true,DetectChanges=true}.Validate();
+        var job=rule.Jobs(t,rows).Single();
+        Check(job.Dest.EndsWith(@"sub\m.bin")&&Path.GetDirectoryName(Path.GetDirectoryName(job.Dest))!=rule.Local,"versioned collection preserves relative structure");
+        File.WriteAllText(job.Dest,"abc",new UTF8Encoding(false));
+        using(var input=File.OpenRead(job.Dest))rows[0].ContentHash=FileTask.Hash(input);
+        using(var record=ArtifactRules.Index(job.CollectionKey))record.Write(job.Dest);
+        try{
+            Check(rule.Jobs(t,rows).Count==0,"verified incremental collection skips existing copy");
+            File.WriteAllText(job.Dest,"xyz",new UTF8Encoding(false));
+            Check(rule.Jobs(t,rows).Count==1,"modified local copy is collected again");
+            File.Delete(job.Dest);
+            Check(rule.Jobs(t,rows).Count==1,"missing local copy is collected again");
+        }finally{using(var record=ArtifactRules.Index(job.CollectionKey))record.Delete();}
+    }
     static void Workbench21Checks(Session t){
         string details;
         var pane=PaneHit.Decode(Encoding.ASCII.GetBytes("PW-PANES-1 2 0 0\n12 13 $0 @1 %2 15 1 0 YWJj"),out details).Single();
@@ -331,7 +384,7 @@ namespace Workstation {
             checkpointed.Parent==jobs[0].Part,"large queue restart retains child and SHA-256 checkpoint, excludes completed job");
     }
     static void SyncChecks(Session t){
-        Workbench20Checks(t);Workbench21Checks(t);
+        Workbench20Checks(t);Workbench21Checks(t);Workbench22Checks(t);
         var root=Directory.CreateDirectory("sync19").FullName;
         var sub=Directory.CreateDirectory(Path.Combine(root,"nested")).FullName;
         Directory.CreateDirectory(Path.Combine(root,"empty"));

@@ -1,4 +1,10 @@
-PuTTY Workstation 1.21.0 · Windows x64
+PuTTY Workstation 1.22.0 · Windows x64
+Ctrl + Shift + Space → tmux 窗格快速切換。選取窗格後按 Enter。
+SFTP 選兩份 TFLite 或編譯日誌後按右鍵比較。tmux 內用 Ctrl + 左鍵多選，再按 Ctrl + 右鍵。
+「編譯產物與檔案通知」可監看同名更新、增量收集，保留子目錄或依收集時間分資料夾。
+日誌「篩選 → 標色」可設定關鍵字。「下一筆錯誤」在已載入內容中跳轉。
+指定帳號的站台在原分頁自動重連會補查追蹤中的日誌與產物。Ctrl + Shift + J 查看通知。
+
 Ctrl + Shift + Space → tmux 跨窗格搜尋、工作完成通知、編譯結果比較、編譯產物與檔案通知。
 工作完成通知需 Shell 整合。監看只在本次連線生效，先儲存下載位置即可使用「收集編譯產物」。
 日誌追蹤會增量補讀。從「篩選」設定通知關鍵字。按 Ctrl + Shift + J，雙擊命中通知查看前後文。

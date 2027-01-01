@@ -356,6 +356,33 @@ def search_panes():
         if search_binding() != (server, client, session, hit[1]):
             raise ValueError()
         return b'PW-FOCUS-1\n'
+    if request == b'overview':
+        result, skipped = [], 0
+        for token, pane, wi, pi, mode in panes[:64]:
+            if mode != b'0':
+                skipped += 1
+                continue
+            try:
+                ident = pane.decode('ascii')
+                raw = tm('display-message', '-p', '-t', ident,
+                         '#{pane_pid}\n#{pane_current_command}\n#{pane_current_path}')
+                proc, cmd, cwd = raw.rstrip(b'\n').split(b'\n')
+                if proc != token.split()[-1]:
+                    raise ValueError()
+                screen = tm('capture-pane', '-p', '-J', '-t', ident, '-S', '-0', '-E', '-')
+                summary = next((line.strip() for line in reversed(screen.splitlines()) if line.strip()), b'')
+                def clean(value, limit):
+                    text = value.decode('utf8', 'replace')
+                    return ''.join(c for c in text if c.isprintable())[:limit]
+                label = ('\u25cf ' if pane == active else '') + clean(cmd, 40) + '    ' + clean(cwd, 190)
+                label += '    \u00b7    ' + clean(summary, 120)
+                result.append(b' '.join([token, wi, pi, base64.b64encode(label.encode())]))
+            except (ValueError, subprocess.SubprocessError):
+                skipped += 1
+        if before != search_binding():
+            raise ValueError()
+        header = ('PW-PANES-1 %d %d %d\n' % (min(64, len(panes)), skipped, len(panes) > 64)).encode()
+        return header + b'\n'.join(result)
     if not request.startswith(b'find '):
         raise ValueError()
     query = base64.b64decode(request[5:], validate=True).decode('utf8').casefold()

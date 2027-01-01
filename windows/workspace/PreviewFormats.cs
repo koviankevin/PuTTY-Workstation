@@ -23,6 +23,7 @@ namespace Workstation {
         internal int ActiveMatch=-1;
         internal string Value,Search;
         internal bool Hash,RevealMatch,Error;
+        internal LogColors Colors;
     }
     public sealed class CodeLine:TextBlock {
         public CodeLine(){
@@ -52,6 +53,10 @@ namespace Workstation {
                     p=at+row.Search.Length;
                 }
                 Inlines.Add(new Run(s.Substring(p)));return;
+            }
+            if(row.Colors!=null){
+                if(!row.Colors.Paint(this,s))Inlines.Add(new Run(s));
+                return;
             }
             if(s.Length>4096){Inlines.Add(new Run(s));return;}
             int start=0,tokens=0;

@@ -110,19 +110,21 @@ namespace Workstation {
         static readonly Regex pattern=new Regex(
             @"^\s*(?:(?:File ""(?<file>[^""]+)"", line (?<n>\d{1,9})\b)|(?:(?:%?(?<kind>Error|Warning)(?:-[\w-]+)?\s*:\s*)?(?<file>.+?)(?::(?<n>\d{1,9})(?::\d+)?|\((?<n>\d{1,9})(?:,\d+)?\))\s*:\s*(?(kind)|(?<kind>fatal error|error|warning|syntax error)\b)))",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(60));
+        internal static BuildIssue FromLine(string row){
+            if(row.Length<4||(!row.Contains(":")&&!row.Contains("File ")))return null;
+            var m=pattern.Match(row);if(!m.Success)return null;
+            string path=m.Groups["file"].Value.Trim();int n=Int32.Parse(m.Groups["n"].Value);
+            if(n==0||path==""||path.StartsWith("<")||path.Contains("://")||Regex.IsMatch(path,@"[\\\p{Cc}\p{Cf}]"))return null;
+            return new BuildIssue{Path=path,Line=n,Message=row.Trim(),Warning=String.Equals(m.Groups["kind"].Value,"warning",StringComparison.OrdinalIgnoreCase)};
+        }
         internal static List<BuildIssue> Parse(string text){
             var result=new List<BuildIssue>();
             var seen=new HashSet<string>();
             using(var reader=new StringReader(text)){
                 string row;
                 while(result.Count<500&&(row=reader.ReadLine())!=null){
-                    if(row.Length>4096||row.Length<4||(!row.Contains(":")&&!row.Contains("File ")))continue;
-                    var m=pattern.Match(row);
-                    if(!m.Success||!seen.Add(row))continue;
-                    var path=m.Groups["file"].Value.Trim();
-                    int n=Int32.Parse(m.Groups["n"].Value);
-                    if(n==0||path==""||path.StartsWith("<")||path.Contains("://")||Regex.IsMatch(path,@"[\\\p{Cc}\p{Cf}]"))continue;
-                    result.Add(new BuildIssue{Path=path,Line=n,Message=row.Trim(),Warning=String.Equals(m.Groups["kind"].Value,"warning",StringComparison.OrdinalIgnoreCase)});
+                    if(row.Length>4096)continue;
+                    var issue=FromLine(row);if(issue!=null&&seen.Add(issue.Message))result.Add(issue);
                 }
             }
             return result;

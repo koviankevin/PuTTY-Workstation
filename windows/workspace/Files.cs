@@ -20,6 +20,8 @@ namespace Workstation {
     public string Glyph {get{return Folder?"\uE8B7":"\uE8A5";}}
     public string GlyphColor {get{return Folder?"#F0C887":"#91B5D4";}}
     public string Relative,Remote;
+    internal string Identity,ContentHash;
+    internal bool Replaced;
     public string DisplaySize {get{
         if(Folder||Size==UInt64.MaxValue)return "";
         if(Size<1024)return Size+" B";
@@ -294,6 +296,18 @@ namespace Workstation {
             QueueDownloads(active,files.Select(f=>Sftp.Join(active.Files.Directory,f.Name)).ToArray());
         });
         Menu(context,"傳輸佇列與資料夾同步…",()=>{if(active!=null)QueuePanel(active);});
+        Menu(context,"比較檔案",delegate{
+            var t=active;if(t==null||t.Files.Busy||Entries.SelectedItems.Count!=2)return;
+            var pair=Entries.SelectedItems.Cast<RemoteEntry>().Select(e=>new PaneItem{Entry=new RemoteEntry{
+                Remote=Sftp.Join(t.Files.Directory,e.Name),Name=e.Name,Size=e.Size,Special=e.Special,Folder=e.Folder}}).ToArray();
+            CompareFiles(t,t.Epoch,pair);
+        });
+        var compare=(MenuItem)context.Items[context.Items.Count-1];
+        context.Opened+=delegate{
+            var pair=Entries.SelectedItems.Cast<RemoteEntry>().ToArray();
+            compare.Visibility=Vis(pair.Length==2&&pair.All(e=>!e.Special&&!e.Folder));
+            compare.Header=PairAction(pair);
+        };
         Entries.ContextMenu=context;
         ActionOn("MakeFolder",CreateRemoteFolder);
         ActionOn("Transfers",delegate{if(active!=null)QueuePanel(active);});

@@ -400,6 +400,25 @@ def tree_report(op, path, pattern="", term=""):
 
 def studio(request):
     op, *args = request
+    if op == "fingerprints":
+        # Batch identity checks. Only rehash files whose inode, ctime or size
+        # changed. A fresh session supplies no cached identity.
+        check(0 < len(args) <= 64 and not len(args) % 2)
+        hits = []
+        for path, previous in zip(args[::2], args[1::2]):
+            path = absolute(path)
+            parent = os.path.dirname(path)
+            check(os.path.realpath(parent) == parent)
+            st = os.stat(path, follow_symlinks=False)
+            check(stat.S_ISREG(st.st_mode))
+            state = repr((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns))
+            identity = hashlib.sha256(state.encode()).hexdigest()
+            if previous and identity == previous:
+                hits.append(dict(kind=identity, size=st.st_size))
+            else:
+                row = transfer("stage", path)
+                hits.append(dict(kind=row["detail"], size=row["stamp"], value=row["key"]))
+        return dict(hits=hits)
     if op == "copychunk":
         return copy_chunk(*args)
     if op == "resolve":

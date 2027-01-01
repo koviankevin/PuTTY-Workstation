@@ -12,7 +12,7 @@ namespace Workstation {
  internal partial class Workspace {
     internal sealed class ArtifactRules {
         internal string Folder,Patterns,Local;
-        internal bool Recursive;
+        internal bool Recursive,DetectChanges,Incremental,Tree,Versioned;
         internal string[] Masks;
         internal static LocalRecord Record(Session t){
             using(var sha=SHA256.Create()){
@@ -24,8 +24,9 @@ namespace Workstation {
             using(var record=Record(t)){
                 if(!File.Exists(record.FileName))return null;
                 var a=record.Read<string[]>();
-                if(a.Length!=4||a.Any(x=>x==null))throw new InvalidDataException();
-                return new ArtifactRules{Folder=a[0],Patterns=a[1],Local=a[2],Recursive=a[3]=="1"}.Validate();
+                if((a.Length!=4&&a.Length!=8)||a.Any(x=>x==null))throw new InvalidDataException();
+                return new ArtifactRules{Folder=a[0],Patterns=a[1],Local=a[2],Recursive=a[3]=="1",
+                    DetectChanges=a.Length>4&&a[4]=="1",Incremental=a.Length>4&&a[5]=="1",Tree=a.Length>4&&a[6]=="1",Versioned=a.Length>4&&a[7]=="1"}.Validate();
             }
         }
         internal ArtifactRules Validate(){
@@ -69,13 +70,93 @@ namespace Workstation {
             if(rows.Count>5000)throw new IOException("相符項目超過 5,000 筆，請縮小範圍。");
             return rows.OrderBy(e=>e.Remote,StringComparer.Ordinal).ToList();
         }
+        internal ArtifactRules At(string path){
+            var copy=(ArtifactRules)MemberwiseClone();copy.Local=path;return copy;
+        }
+        internal static void Fingerprints(Session t,List<RemoteEntry> rows,Dictionary<string,RemoteEntry> previous,Func<bool> cancel){
+            for(int start=0;start<rows.Count;){
+                var args=new List<string>{"fingerprints"};
+                int end=start,bytes=0;
+                while(end<rows.Count&&end-start<32&&bytes<64000){
+                    var row=rows[end++];RemoteEntry old=null;
+                    if(previous!=null)previous.TryGetValue(row.Remote,out old);
+                    args.Add(row.Remote);bytes+=Encoding.UTF8.GetByteCount(row.Remote);
+                    args.Add(old==null?"":old.Identity??"");
+                }
+                if(cancel())throw new OperationCanceledException();
+                var response=FileTask.Inspect(t,args.ToArray()).hits;
+                if(response==null||response.Length!=end-start)throw new InvalidDataException();
+                for(int n=start;n<end;n++){
+                    var f=rows[n];var hit=response[n-start];RemoteEntry old;
+                    if(hit==null||hit.size!=(long)f.Size||!ValidDigest(hit.kind))throw new IOException("檔案正在變更，請稍後重試。");
+                    f.Identity=hit.kind;f.ContentHash=hit.value;
+                    if(hit.value==null&&previous!=null&&previous.TryGetValue(f.Remote,out old)&&old.Identity==hit.kind)
+                        f.ContentHash=old.ContentHash;
+                    if(!ValidDigest(f.ContentHash))throw new InvalidDataException();
+                }
+                start=end;
+            }
+        }
+        internal static LocalRecord Index(string key){
+            return new LocalRecord("Collected",Path.Combine(HomePath,"Collected",key+".dat"));
+        }
+        string IndexKey(Session t,RemoteEntry row){
+            using(var data=new MemoryStream(Encoding.UTF8.GetBytes(Receipt.SiteKey(t)+"\n"+Local+"\n"+Tree+"\n"+row.Remote)))
+                return FileTask.Hash(data);
+        }
+        bool SameCopy(RemoteEntry row,string key,string relative){
+            string path=Path.Combine(Local,relative);
+            try{
+                using(var store=Index(key)){
+                    if(File.Exists(store.FileName))path=store.Read<string>();
+                }
+                if(String.IsNullOrEmpty(path)||!Path.GetFullPath(path).StartsWith(Path.GetFullPath(Local).TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase))return false;
+                CheckLocalPath(path);
+                using(var file=new FileStream(LocalIO(path),FileMode.Open,FileAccess.Read,FileShare.Read))
+                    return file.Length==(long)row.Size&&FileTask.Hash(file)==row.ContentHash;
+            }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }
+        static string FolderUnder(string parent,string relative){
+            foreach(var name in relative.Split(new[]{'/'},StringSplitOptions.RemoveEmptyEntries)){
+                if(!RemoteDrag.ValidName(name))throw new IOException("子目錄名稱無法使用。");
+                string next=Path.Combine(parent,name);
+                CheckLocalPath(next);
+                Directory.CreateDirectory(LocalIO(next));parent=next;
+                CheckLocalPath(Path.Combine(parent,"example.bin"));
+            }
+            return parent;
+        }
         internal List<FileTask> Jobs(Session t,IEnumerable<RemoteEntry> files){
+            return Plan(t,files,queue.Where(j=>j.To==null).Select(j=>j.Dest).ToArray(),()=>false);
+        }
+        internal List<FileTask> Plan(Session t,IEnumerable<RemoteEntry> files,string[] queued,Func<bool> cancel){
             CheckLocalPath(Path.Combine(Local,"example.bin"));
-            var taken=new HashSet<string>(Directory.EnumerateFileSystemEntries(Local).Select(x=>Path.GetFileName(x)),StringComparer.OrdinalIgnoreCase);
-            foreach(var j in queue.Where(j=>j.To==null&&Path.GetDirectoryName(j.Dest).Equals(Local,StringComparison.OrdinalIgnoreCase)))
-                taken.Add(Path.GetFileName(j.Dest));
-            return files.Select(e=>new FileTask{From=t,Source=e.Remote,Dest=Path.Combine(Local,AvailableName(e.Name,taken)),
-                ExpectedSize=checked((long)e.Size)}).ToList();
+            var taken=new Dictionary<string,HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var jobs=new List<FileTask>();string batch=null;
+            foreach(var row in files){
+                if(cancel())throw new OperationCanceledException();
+                string rel=row.Name;
+                if(Tree){
+                    string prefix=Folder.TrimEnd('/')+"/";
+                    if(!row.Remote.StartsWith(prefix,StringComparison.Ordinal))throw new IOException("檔案不在指定目錄。");
+                    rel=row.Remote.Substring(prefix.Length);
+                }
+                if(rel.Split('/').Any(x=>!RemoteDrag.ValidName(x))||Path.GetFileName(rel)!=row.Name)throw new InvalidDataException();
+                string key=IndexKey(t,row);
+                if(Incremental&&ValidDigest(row.ContentHash)&&SameCopy(row,key,rel.Replace('/','\\')))continue;
+                if(batch==null)batch=Versioned?FolderUnder(Local,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")):Local;
+                int slash=rel.LastIndexOf('/');
+                string dir=slash<0?batch:FolderUnder(batch,rel.Substring(0,slash));
+                HashSet<string> names;
+                if(!taken.TryGetValue(dir,out names)){
+                    names=new HashSet<string>(Directory.EnumerateFileSystemEntries(LocalIO(dir)).Select(x=>Path.GetFileName(x)),StringComparer.OrdinalIgnoreCase);
+                    foreach(var path in queued)if(String.Equals(Path.GetDirectoryName(path),dir,StringComparison.OrdinalIgnoreCase))names.Add(Path.GetFileName(path));
+                    taken[dir]=names;
+                }
+                jobs.Add(new FileTask{From=t,Source=row.Remote,Dest=Path.Combine(dir,AvailableName(row.Name,names)),
+                    CollectionKey=key,Digest=row.ContentHash,ExpectedSize=checked((long)row.Size)});
+            }
+            return jobs;
         }
     }
     internal sealed class ArtifactMonitor {
@@ -83,23 +164,39 @@ namespace Workstation {
         internal DateTime Next;
         internal int Misses;
         internal volatile bool Stop;
-        HashSet<string> known;
-        Dictionary<string,ulong> last;
+        internal string Login;
+        internal bool CatchingUp;
+        internal Dictionary<string,RemoteEntry> last;
+        Dictionary<string,string> known;
         internal RemoteEntry[] Observe(List<RemoteEntry> files){
-            var now=files.ToDictionary(e=>e.Remote,e=>e.Size);
+            // Retain the sampled values, independent of later listing or UI updates.
+            var now=files.ToDictionary(e=>e.Remote,e=>new RemoteEntry{
+                Remote=e.Remote,Size=e.Size,Identity=e.Identity,ContentHash=e.ContentHash});
             var hits=new List<RemoteEntry>();
-            if(known==null)known=new HashSet<string>(now.Keys);
+            Func<RemoteEntry,string> stamp=e=>e.ContentHash??e.Size.ToString();
+            if(known==null)known=files.ToDictionary(e=>e.Remote,stamp);
             else{
-                known.IntersectWith(now.Keys);
+                foreach(string gone in known.Keys.Where(x=>!now.ContainsKey(x)).ToArray())known.Remove(gone);
                 foreach(var e in files){
-                    ulong size;
-                    if(!known.Contains(e.Remote)&&last.TryGetValue(e.Remote,out size)&&size==e.Size){
-                        known.Add(e.Remote);hits.Add(e);
+                    string prior;RemoteEntry old;
+                    bool existing=known.TryGetValue(e.Remote,out prior);
+                    if(existing&&prior==stamp(e))continue;
+                    if(last.TryGetValue(e.Remote,out old)&&stamp(old)==stamp(e)){
+                        e.Replaced=existing;known[e.Remote]=stamp(e);hits.Add(e);
                     }
                 }
             }
             last=now;return hits.ToArray();
         }
+    }
+    static void RebindArtifacts(Session t,bool disconnected,bool recovered){
+        var watch=t.Artifacts;
+        if(watch==null)return;
+        if((!disconnected&&!recovered)||String.IsNullOrEmpty(t.Target.User)||watch.Login!=Receipt.SiteKey(t)){
+            StopArtifacts(t);
+            RecordNotice("已停止產物監看","請確認原站台與登入帳號後重新啟用。",t);return;
+        }
+        watch.CatchingUp=true;watch.Next=DateTime.MinValue;watch.Misses=0;
     }
     static void StopArtifacts(Session t){
         if(t.Artifacts!=null)t.Artifacts.Stop=true;t.Artifacts=null;
@@ -109,18 +206,29 @@ namespace Workstation {
         if(watch==null||t.Files.Busy||DateTime.UtcNow<watch.Next||!Live(t,t.Epoch)||Phase(t)!=7)return;
         int epoch=t.Epoch;t.Files.Busy=true;
         try{
-            var files=await Task.Run(()=>watch.Rules.Scan(t,()=>watch.Stop||locked||t.Files.Cancel));
+            bool catchup=watch.CatchingUp;
+            Func<bool> cancel=()=>watch.Stop||locked||t.Files.Cancel||epoch!=t.Epoch;
+            var files=await Task.Run(()=>{
+                var rows=watch.Rules.Scan(t,cancel);
+                if(watch.Rules.DetectChanges)ArtifactRules.Fingerprints(t,rows,catchup?null:watch.last,cancel);
+                return rows;
+            });
             if(!Live(t,epoch)||t.Artifacts!=watch)return;
             watch.Misses=0;
             var arrivals=watch.Observe(files);
-            if(arrivals.Length>0)Announce("新的編譯產物",Tag(t.Target)+"    ·    "+arrivals.Length+" 個新檔案",t,null,
-                (host,tab)=>host.ShowArtifacts(tab,watch.Rules,arrivals,files.Where(IsBuildLog).Take(100).ToArray()));
+            if(arrivals.Length>0){
+                string title=arrivals.Any(e=>e.Replaced)?"編譯產物已更新":"新的編譯產物";
+                var logs=files.Where(IsBuildLog).Take(100).ToArray();var rule=watch.Rules;
+                Announce((catchup?"重連補查 · ":"")+title,Tag(t.Target)+"    ·    "+arrivals.Length+" 個檔案",t,null,
+                    (host,tab)=>host.ShowArtifacts(tab,rule,arrivals,logs));
+            }
+            if(catchup&&watch.Next!=DateTime.MinValue)watch.CatchingUp=false;
         }catch(OperationCanceledException){}
         catch(Exception ex){
-            if(watch==t.Artifacts&&++watch.Misses>=3){
+            if(Live(t,epoch)&&watch==t.Artifacts&&++watch.Misses>=3){
                 StopArtifacts(t);RecordNotice("已停止產物監看",Tag(t.Target)+"   "+ex.Message,t);
             }
-        }finally{watch.Next=DateTime.UtcNow.AddSeconds(10);FinishRequest(t);}
+        }finally{if(t.Epoch==epoch)watch.Next=DateTime.UtcNow.AddSeconds(watch.CatchingUp?2:10);FinishRequest(t);}
     }
     static bool IsBuildLog(RemoteEntry f){
         return new[]{".log",".out",".err"}.Contains(Path.GetExtension(f.Name),StringComparer.OrdinalIgnoreCase);
@@ -129,8 +237,8 @@ namespace Workstation {
         int epoch=t.Epoch;
         ArtifactRules rule;
         try{rule=ArtifactRules.Load(t);}catch(Exception ex){Warn(ex.Message);rule=null;}
-        var d=Sheet("編譯產物與檔案通知",670,545);var root=Body(d);var foot=Footer(root);
-        var page=Page("編譯產物","依站台與帳號儲存。監看只在本次連線生效，每 10 秒檢查一次，新檔連續兩次大小相同才通知。");
+        var d=Sheet("編譯產物與檔案通知",690,655);var root=Body(d);var foot=Footer(root);
+        var page=Page("編譯產物","依站台與帳號儲存。每 10 秒檢查，連續兩次穩定才通知。指定帳號後，同分頁自動重連會補查。");
         var folder=Input(page,"遠端目錄",rule==null?t.Files.Directory??".":rule.Folder,1024);
         var pattern=Input(page,"檔名，用逗號分隔",rule==null?"*.tflite, *.bin, *.zip, *.log":rule.Patterns,512);
         var local=Input(page,"下載位置（可留空，只接收通知）",rule==null?"":rule.Local,1024);
@@ -138,17 +246,22 @@ namespace Workstation {
         var dirbar=new WrapPanel();page.Children.Add(dirbar);
         dirbar.Children.Add(PeekAction("選擇目錄",()=>{var dir=ArtifactDirectory();if(dir!=null)local.Text=dir;}));
         dirbar.Children.Add(PeekAction("清除",()=>local.Text=""));
-        var recurse=Flag(page,"包含子目錄，下載時集中在同一層，同名自動編號",rule!=null&&rule.Recursive);
-        var enabled=Flag(page,"監看新檔案（不自動下載）",t.Artifacts!=null);
+        var recurse=Flag(page,"包含子目錄",rule!=null&&rule.Recursive);
+        var tree=Flag(page,"保留子目錄結構",rule!=null&&rule.Tree);
+        var incremental=Flag(page,"只收集新增或內容有變更的檔案",rule!=null&&rule.Incremental);
+        var versions=Flag(page,"依收集時間分資料夾",rule!=null&&rule.Versioned);
+        var updates=Flag(page,"監看同名更新（遠端 SHA-256，需 Python 3）",rule==null||rule.DetectChanges);
+        var enabled=Flag(page,"啟用監看（不自動下載）",t.Artifacts!=null);
         var note=Info("略過連結、排除項目、.part 和 Windows 不支援的檔名。");page.Children.Add(note);
         root.Children.Add(Scroll(page));
         Action<bool> save=collect=>{
             if(!Live(t,epoch))return;
             try{
-                var r=new ArtifactRules{Folder=folder.Text.Trim(),Local=local.Text,Patterns=pattern.Text,Recursive=recurse.IsChecked==true}.Validate();
+                var r=new ArtifactRules{Folder=folder.Text.Trim(),Local=local.Text,Patterns=pattern.Text,Recursive=recurse.IsChecked==true,
+                    Tree=tree.IsChecked==true,Incremental=incremental.IsChecked==true,Versioned=versions.IsChecked==true,DetectChanges=updates.IsChecked==true}.Validate();
                 if(collect&&r.Local==""){note.Text="請先選擇下載位置。";return;}
-                using(var store=ArtifactRules.Record(t))store.Write(new[]{r.Folder,r.Patterns,r.Local,r.Recursive?"1":"0"});
-                StopArtifacts(t);if(enabled.IsChecked==true)t.Artifacts=new ArtifactMonitor{Rules=r};
+                using(var store=ArtifactRules.Record(t))store.Write(new[]{r.Folder,r.Patterns,r.Local,r.Recursive?"1":"0",r.DetectChanges?"1":"0",r.Incremental?"1":"0",r.Tree?"1":"0",r.Versioned?"1":"0"});
+                StopArtifacts(t);if(enabled.IsChecked==true)t.Artifacts=new ArtifactMonitor{Rules=r,Login=Receipt.SiteKey(t)};
                 d.Close();if(collect)CollectArtifacts(t);
             }catch(Exception ex){note.Text=ex.Message;}
         };
@@ -178,17 +291,29 @@ namespace Workstation {
         int epoch=t.Epoch;
         if(r.Local==""){
             var dest=ArtifactDirectory();if(dest==null||!Live(t,epoch))return;
-            r=new ArtifactRules{Local=dest};
+            r=r.At(dest);
         }
-        var jobs=r.Jobs(t,files);
+        if(!Live(t,epoch)||t.Files.Busy)throw new IOException("請等待目前的傳輸完成。");
+        var rows=files.ToList();
+        var reserved=queue.Where(j=>j.To==null).Select(j=>j.Dest).ToArray();
+        Func<bool> cancel=()=>t.Files.Cancel||locked||t.Epoch!=epoch;
+        t.Files.Busy=true;List<FileTask> jobs;
+        try{
+            jobs=await Task.Run(()=>{
+                if(r.Incremental)ArtifactRules.Fingerprints(t,rows.Where(f=>f.ContentHash==null).ToList(),null,cancel);
+                return r.Plan(t,rows,reserved,cancel);
+            });
+        }finally{FinishRequest(t);}
+        if(!Live(t,epoch))return;
+        if(jobs.Count==0){RecordNotice("收集編譯產物","本機內容均已核對，無需下載。",t);return;}
         await AddBatchAsync(jobs);
         RecordNotice("收集編譯產物",jobs.Count+" 項已排入傳輸佇列",t);
     }
     void ShowArtifacts(Session t,ArtifactRules rule,RemoteEntry[] arrivals,RemoteEntry[] logs){
-        int epoch=t.Epoch;var d=Sheet("新的編譯產物",740,470);var root=Body(d);var foot=Footer(root);
+        int epoch=t.Epoch;var d=Sheet(arrivals.Any(e=>e.Replaced)?"編譯產物已更新":"新的編譯產物",740,470);var root=Body(d);var foot=Footer(root);
         var list=StudioList();root.Children.Add(list);
         Action<RemoteEntry[]> show=files=>{
-            list.Items.Clear();foreach(var file in files)list.Items.Add(StudioItem(file,file.Name+"    "+file.DisplaySize,file.Remote));
+            list.Items.Clear();foreach(var file in files)list.Items.Add(StudioItem(file,(file.Replaced?"已更新    ":"")+file.Name+"    "+file.DisplaySize,file.Remote));
             list.SelectedIndex=0;
         };
         show(arrivals);
@@ -203,7 +328,7 @@ namespace Workstation {
         };
         list.MouseDoubleClick+=async delegate{await preview();};
         if(logs.Length!=0)foot.Children.Add(PeekAction("相關日誌",()=>show(logs)));
-        foot.Children.Add(PeekAction("下載全部新檔",()=>download(arrivals)));
+        foot.Children.Add(PeekAction("下載全部產物",()=>download(arrivals)));
         foot.Children.Add(PeekAction("下載選取",()=>{if(selected()!=null)download(new[]{selected()});}));
         foot.Children.Add(Link("預覽",async ()=>await preview(),true));d.ShowDialog();
     }

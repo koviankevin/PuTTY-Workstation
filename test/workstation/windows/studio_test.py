@@ -21,6 +21,13 @@ with tempfile.TemporaryDirectory() as tmp:
     root.mkdir()
     f=root/"main.py"
     f.write_text("print(2)\n")
+    row=run("fingerprints",str(f),"")["hits"][0]
+    assert "value" not in run("fingerprints",str(f),row["kind"])["hits"][0]
+    f.write_text("print(3)\n")
+    row2=run("fingerprints",str(f),row["kind"])["hits"][0]
+    assert row2["size"]==row["size"] and row2["value"]!=row["value"]
+    f.write_text("print(2)\n")
+    print("PASS same-size artifact replacement, digest and identity cache")
     folder=root/"子目錄"
     folder.mkdir()
     test_file=folder/"-a ;$中文.log"
