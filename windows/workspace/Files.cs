@@ -270,11 +270,14 @@ namespace Workstation {
             var menu=new ContextMenu();PaneMenu(menu,active);ShowPopup(menu,active);
         };
         var context=new ContextMenu();
+        Menu(context,"複製遠端項目",()=>{if(active!=null)CopyRemoteItems(active,Entries.SelectedItems.Cast<RemoteEntry>().ToArray(),active.Files.Directory);});
+        Menu(context,"貼上遠端項目…",()=>{if(active!=null)PasteRemote(active,active.Files.Directory);});
         Menu(context,"搜尋此目錄…",()=>{if(active!=null)SearchRemote(active,"",active.Files.Directory);});
         Menu(context,"跨主機比較…",delegate{
             if(active!=null)CompareHosts(active,Chosen==null?active.Files.Directory:Sftp.Join(active.Files.Directory,Chosen.Name));
         });
         Menu(context,"找回編輯草稿…",()=>{if(active!=null)RecoverDrafts(active);});
+        Menu(context,"遠端編輯歷史…",()=>{if(active!=null)EditVersions(active);});
         Menu(context,"本機編輯器同步…",delegate{
             if(active!=null&&!active.Files.Busy&&Entries.SelectedItems.Count==1&&Chosen!=null&&!Chosen.Folder&&!Chosen.Special)
                 EditRemote(w,active,Sftp.Join(active.Files.Directory,Chosen.Name),true);
@@ -283,7 +286,7 @@ namespace Workstation {
         Menu(context,"可續傳下載…",delegate{
             if(active==null||active.Files.Busy)return;
             var files=Entries.SelectedItems.Cast<RemoteEntry>().ToArray();
-            if(files.Length==0||files.Any(f=>f.Folder||f.Special)){Warn("請選取一般檔案。");return;}
+            if(files.Length==0||files.Any(f=>f.Special)){Warn("請選取一般檔案或資料夾。");return;}
             QueueDownloads(active,files.Select(f=>Sftp.Join(active.Files.Directory,f.Name)).ToArray());
         });
         Menu(context,"傳輸佇列與資料夾同步…",()=>{if(active!=null)QueuePanel(active);});

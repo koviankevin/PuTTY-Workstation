@@ -18,6 +18,7 @@ namespace Workstation {
     internal sealed partial class FileTask {
         internal Session From,To;
         internal string Source,Dest,Part=".pw-"+Guid.NewGuid().ToString("N")+".part",Digest;
+        internal string ReplaceDigest;
         internal volatile bool Pause;
         internal volatile string Progress="等待中";
         internal bool Running,Done,Failed,NewFolder;
@@ -65,7 +66,7 @@ namespace Workstation {
                 string tmp=To==null?LocalIO(Path.Combine(Path.GetDirectoryName(Dest),Part)):null;
                 if(To==null&&(File.Exists(LocalIO(Dest))||Directory.Exists(LocalIO(Dest))||Dest.IndexOf(':',2)>=0||
                     (File.Exists(tmp)&&(File.GetAttributes(tmp)&FileAttributes.ReparsePoint)!=0)))throw new IOException("目的檔已存在或無效。");
-                var stage=To==null?null:Inspect(To,"stage",Dest,Part);
+                var stage=To==null?null:ReplaceDigest==null?Inspect(To,"stage",Dest,Part):Inspect(To,"stage",Dest,Part,"","",ReplaceDigest);
                 Check();
                 if(Queued&&Lease==null){
                     Lease=Receipt.Save(this,total);
@@ -117,6 +118,15 @@ namespace Workstation {
                         int n;output.Position=offset;
                         while((n=next(buffer,0))>0)output.Write(buffer,0,n);
                         output.Flush(true);
+                    }else if(From==To){
+                        do{
+                            if(sent==total&&stage.key!=null)break;
+                            Check();
+                            var chunk=Inspect(From,"copychunk",Source,Dest,Part,info.detail,sent.ToString());
+                            if(chunk.detail!=info.detail||chunk.stamp!=sent+Math.Min(8388608L,total-sent))
+                                throw new InvalidDataException("遠端複製進度不符。");
+                            sent=chunk.stamp;Progress="遠端複製   ·   "+(sent*100.0/Math.Max(1,total)).ToString("0")+"%";
+                        }while(sent<total);
                     }else if(offset<total||stage.key==null){
                         var remote=Sftp.Join(Sftp.Parent(Dest),Part);
                         Sftp.ResumeWrite(To.Engine,remote,offset,next);
@@ -130,10 +140,12 @@ namespace Workstation {
                     if(output!=null){
                         if(output.Length!=total||Hash(output)!=Digest)throw new InvalidDataException("下載校驗失敗。");
                     }else{
-                        var final=Inspect(To,"stage",Dest,Part);
+                        var final=ReplaceDigest==null?Inspect(To,"stage",Dest,Part):Inspect(To,"stage",Dest,Part,"","",ReplaceDigest);
                         if(final.key!=Digest||final.stamp!=total||!ValidDigest(final.detail))throw new InvalidDataException("上傳校驗失敗。");
                         Check();
-                        if(Inspect(To,"publish",Dest,Part,final.detail,total.ToString()).text!="saved")throw new IOException("未確認檔案已完成。");
+                        var published=ReplaceDigest==null?Inspect(To,"publish",Dest,Part,final.detail,total.ToString()):
+                            Inspect(To,"publish",Dest,Part,final.detail,total.ToString(),ReplaceDigest);
+                        if(published.text!="saved")throw new IOException("未確認檔案已完成。");
                     }
                 }
                 if(To==null){Check();File.Move(tmp,LocalIO(Dest));}
@@ -143,7 +155,10 @@ namespace Workstation {
     static readonly List<FileTask> queue=new List<FileTask>();
     static bool pumping;
     static void EnqueueFile(FileTask job){
-        if(job.From==job.To||job.Hosts.Length==0||queue.Count>=100)throw new IOException("請使用不同連線，佇列最多 100 筆。");
+        if(job.Hosts.Length==0||queue.Count>=100||job.From==job.To&&job.Source==job.Dest)
+            throw new IOException("請核對來源與目的地，佇列最多 100 筆。");
+        if(job.ReplaceDigest!=null&&(!ValidDigest(job.ReplaceDigest)||job.To==null||job.From==null||
+            job.From==job.To||job.NewFolder||!ValidDigest(job.Digest)))throw new InvalidDataException();
         job.FromKey=Receipt.SiteKey(job.From);job.ToKey=Receipt.SiteKey(job.To);
         if(job.Waiting==null&&job.Lease==null)job.Waiting=Receipt.Save(job,-1);
         job.Queued=true;job.Refresh();
@@ -297,8 +312,8 @@ namespace Workstation {
     const string RelayFormat="PuTTY.Workstation.LocalRelay";
     void RelayDrag(Session t,RemoteEntry[] files){
         try{
-            if(files.Length>100||files.Any(f=>f.Folder||f.Special))throw new IOException("跨主機拖曳請選取最多 100 個一般檔案。");
-            dragFiles=files.Select(f=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,f.Name),FromEpoch=t.Epoch}).ToArray();
+            if(files.Length>100||files.Any(f=>f.Special))throw new IOException("跨主機拖曳請選取最多 100 個一般檔案或資料夾。");
+            dragFiles=files.Select(f=>new FileTask{From=t,Source=Sftp.Join(t.Files.Directory,f.Name),FromEpoch=t.Epoch,NewFolder=f.Folder,ExpectedSize=f.Folder?-1:checked((long)f.Size)}).ToArray();
             dragToken=Guid.NewGuid().ToString("N");
             DragDrop.DoDragDrop(Entries,new DataObject(RelayFormat,dragToken),DragDropEffects.Copy);
         }catch(Exception e){Warn(e.Message);}
@@ -312,11 +327,18 @@ namespace Workstation {
         if(ok&&drop)RelayHere(target,batch);
         return true;
     }
-    void RelayHere(Session target,FileTask[] batch){
+    async void RelayHere(Session target,FileTask[] batch){
         try{
             if(active!=target||!Live(target,target.Epoch)||target.Files.Busy)return;
             var epoch=target.Epoch;var job=batch[0];
             string directory=target.Files.Directory;
+            if(batch.Any(j=>j.NewFolder)){
+                var items=batch.Select(j=>new RemoteEntry{Name=j.Source.Substring(j.Source.LastIndexOf('/')+1),
+                    Remote=j.Source,Folder=j.NewFolder,Size=j.NewFolder?0:(ulong)j.ExpectedSize}).ToArray();
+                await OfferRelay(new RemoteClip{From=job.From,Epoch=job.FromEpoch,Items=items},target,epoch,
+                    new DropLocation(directory,"SFTP 目錄"),null);
+                return;
+            }
             foreach(var file in batch){
                 file.To=target;file.Dest=Sftp.Join(target.Files.Directory,file.Source.Substring(file.Source.LastIndexOf('/')+1));
             }

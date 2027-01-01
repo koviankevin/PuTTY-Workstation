@@ -133,7 +133,68 @@ def inspect_token(op, path, value):
         return dict(text=text.decode() if isinstance(text, bytes) else text)
 
 
-def transfer(op, dest, part="", token="", length=""):
+def replace_checked(d, parent, dest, part, fd, digest):
+    """Replace only the user-approved regular file after checking its digest again."""
+    name = os.path.basename(dest)
+    check(name != part and re.fullmatch(r"[0-9a-f]{64}", digest))
+    old = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+    with os.fdopen(old, "rb") as stream:
+        fcntl.flock(old, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        st = os.fstat(old)
+        check(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == os.geteuid()
+              and st.st_mode & 0o200 and not st.st_mode & 0o7000 and not os.listxattr(old), "unsupported")
+        h = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024*1024), b""):
+            h.update(block)
+        check(h.hexdigest() == digest, "conflict")
+        if os.fstat(fd).st_gid != st.st_gid:
+            os.fchown(fd, -1, st.st_gid)
+        os.fchmod(fd, stat.S_IMODE(st.st_mode))
+        try:
+            os.fsync(fd)
+            now = os.stat(name, dir_fd=d, follow_symlinks=False)
+            check(os.path.samestat(st, now) and now.st_ctime_ns == st.st_ctime_ns
+                  and os.path.samestat(os.stat(parent), os.fstat(d))
+                  and os.path.samestat(os.stat(part, dir_fd=d, follow_symlinks=False), os.fstat(fd)), "conflict")
+            os.replace(part, name, src_dir_fd=d, dst_dir_fd=d)
+        except BaseException:
+            os.fchmod(fd, 0o600)
+            raise
+
+
+def copy_chunk(source, dest, part, token, offset):
+    """Same-login copies keep payload bytes on the server. The client verifies
+    the existing prefix, final digest and source identity before publishing."""
+    source, dest, pos = absolute(source), absolute(dest), int(offset)
+    directory = os.path.dirname(dest)
+    check(source != dest and pos >= 0 and os.path.realpath(source) == source
+          and os.path.realpath(directory) == directory and not os.path.lexists(dest)
+          and re.fullmatch(r"\.pw-[a-f0-9]{32}\.part", part))
+    with directory_fd(directory) as d:
+        src = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(src, "rb") as stream:
+            st = os.fstat(src)
+            state = repr((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns))
+            check(stat.S_ISREG(st.st_mode) and hashlib.sha256(state.encode()).hexdigest() == token
+                  and pos <= st.st_size, "conflict")
+            flags = os.O_APPEND if pos else os.O_CREAT | os.O_EXCL
+            out = os.open(part, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | flags, 0o600, dir_fd=d)
+            with os.fdopen(out, "ab") as target:
+                fcntl.flock(out, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                temp = os.fstat(out)
+                check(stat.S_ISREG(temp.st_mode) and temp.st_nlink == 1 and temp.st_size == pos and
+                      temp.st_uid == os.geteuid() and not temp.st_mode & 0o077 and
+                      not os.path.samestat(st, temp), "conflict")
+                stream.seek(pos)
+                count = min(8*1024*1024, st.st_size-pos)
+                data = stream.read(count)
+                check(len(data) == count and target.write(data) == count, "conflict")
+                target.flush()
+                check(os.fstat(out).st_size == pos+count, "conflict")
+                return dict(stamp=pos+count, detail=token)
+
+
+def transfer(op, dest, part="", token="", length="", expected=""):
     """Hash regular files, publish verified random parts via exclusive link."""
     dest = absolute(dest)
     parent = os.path.dirname(dest)
@@ -143,7 +204,10 @@ def transfer(op, dest, part="", token="", length=""):
     name = part or os.path.basename(dest)
     path = os.path.join(parent, name)
     if op == "stage" and part:
-        check(not os.path.lexists(dest), "exists")
+        if expected:
+            check(transfer("stage", dest)["key"] == expected, "conflict")
+        else:
+            check(not os.path.lexists(dest), "exists")
         if not os.path.lexists(path):
             return dict(path=dest, stamp=0)
     with directory_fd(parent) as d:
@@ -159,6 +223,9 @@ def transfer(op, dest, part="", token="", length=""):
                 os.fsync(fd)
                 check(os.stat(name,dir_fd=d,follow_symlinks=False).st_ctime_ns == st.st_ctime_ns
                       and os.path.samestat(st,os.stat(name,dir_fd=d,follow_symlinks=False)), "conflict")
+                if expected:
+                    replace_checked(d, parent, dest, name, fd, expected)
+                    return dict(text="saved")
                 os.link(name, os.path.basename(dest), src_dir_fd=d, dst_dir_fd=d, follow_symlinks=False)
                 os.unlink(name, dir_fd=d)
                 return dict(text="saved")
@@ -333,6 +400,12 @@ def tree_report(op, path, pattern="", term=""):
 
 def studio(request):
     op, *args = request
+    if op == "copychunk":
+        return copy_chunk(*args)
+    if op == "resolve":
+        path = absolute(args[0])
+        check(os.path.realpath(path) == path and os.path.isdir(path))
+        return dict(path=path)
     if op in ("search", "manifest"):
         return tree_report(op, *args)
     if op in ("folder", "make", "discard"):

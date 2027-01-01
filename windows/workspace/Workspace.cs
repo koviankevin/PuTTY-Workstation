@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 [assembly:AssemblyTitle("PuTTY Workstation")]
-[assembly:AssemblyVersion("1.18.0.0")]
+[assembly:AssemblyVersion("1.19.0.0")]
 namespace Workstation {
  internal partial class Workspace {
     static List<Workspace> windows=new List<Workspace>();
@@ -265,6 +265,8 @@ namespace Workstation {
             b.Click+=delegate{Select(t);};cell.Children.Add(b);
             if(t!=null){
                 Track(b,t);
+                row.Tag=t;
+                WatchDropTab(row,t);
                 b.PreviewMouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){
                     var menu=Options(t);menu.PlacementTarget=b;menu.IsOpen=true;e.Handled=true;
                 };

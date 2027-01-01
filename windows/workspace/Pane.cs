@@ -22,6 +22,10 @@ namespace Workstation {
             throw new IOException("無法確認遠端目錄。");
         return path;
     }
+    internal static string LookupDirectoryForDrop(byte[] reply){
+        return Encoding.ASCII.GetString(reply).StartsWith("PW-DROP-1 ",StringComparison.Ordinal)?
+            Decode(reply,true).Path:LookupDirectory(reply);
+    }
     internal static string LookupDirectory(byte[] reply){
         if(reply.Length<=5550){
             var match=Regex.Match(Encoding.ASCII.GetString(reply),@"\APW-CWD-1 ([A-Za-z0-9+/]{1,5464}={0,2})\r?\n?\z");

@@ -81,6 +81,67 @@ namespace Workstation {
         readonly Dictionary<Session,int> epochs=new Dictionary<Session,int>();
         internal Task<PaneItem> Probe;
         internal bool External;
+        internal TabHover Tabs;
+        Popup tabPopup;
+        Workspace tabHost;
+        void CloseTabPopup(){
+            if(tabPopup!=null)tabPopup.IsOpen=false;
+            tabPopup=null;tabHost=null;
+        }
+        // A transient popup over the client area avoids resizing the
+        // source terminal (which would invalidate the tmux grid snapshot).
+#if TEST_BUILD
+        internal WrapPanel TemporaryTabs {get{return tabPopup==null?null:(WrapPanel)tabPopup.Child;}}
+#endif
+        internal bool CompactTabs(Workspace host,Point screen,IntPtr hit){
+            if(host.RailOpen||host.tabs.Count<2||host.active==null||!host.w.IsEnabled||locked)return false;
+            var content=(FrameworkElement)host.w.Content;
+            var local=content.PointFromScreen(screen);
+            if(local.X<0||local.X>=content.ActualWidth)return false;
+            bool caption=local.Y>=-SystemParameters.CaptionHeight-6&&local.Y<0;
+            if(tabHost==host&&tabPopup!=null){
+                var strip=(WrapPanel)tabPopup.Child;
+                if(Workspace.Inside(strip,screen)){
+                    var popupSource=PresentationSource.FromVisual(strip) as HwndSource;
+                    if(hit!=IntPtr.Zero&&hit!=new WindowInteropHelper(host.w).Handle&&
+                        (popupSource==null||popupSource.Handle!=hit)&&!host.tabs.Any(t=>t.Handle==hit))return false;
+                    var cell=strip.Children.OfType<Border>().FirstOrDefault(x=>Workspace.Inside(x,screen));
+                    Tabs.Over(host,cell==null?null:cell.Tag as Session,DateTime.UtcNow);
+                    return true;
+                }
+            }
+            if(!caption||hit!=IntPtr.Zero&&hit!=new WindowInteropHelper(host.w).Handle)return false;
+            if(tabHost!=host){
+                CloseTabPopup();
+                var strip=new WrapPanel{Width=content.ActualWidth,Background=ColorOf("#101B29")};
+                foreach(var session in host.tabs){
+                    var title=Label(Tag(session.Target),session==host.active?"#7AE2C4":"#E5ECF7",13);
+                    title.MaxWidth=170;
+                    strip.Children.Add(new Border{Tag=session,Child=title,Margin=new Thickness(2),
+                        Padding=new Thickness(12,7,12,7),Background=ColorOf("#233447"),CornerRadius=new CornerRadius(5)});
+                }
+                tabHost=host;
+                tabPopup=new Popup{PlacementTarget=content,Placement=PlacementMode.Relative,AllowsTransparency=true,
+                    IsHitTestVisible=false,StaysOpen=true,Child=strip,IsOpen=true};
+            }
+            Tabs.Over(null,null,DateTime.UtcNow);return true;
+        }
+        bool OnTab(Pixel point){
+            if(Tabs==null||Insert)return false;
+            var screen=new Point(point.X,point.Y);
+            var hit=WindowFromPoint(point);
+            foreach(var host in windows.OrderByDescending(v=>v.w.IsActive).ToArray())
+                if(!host.closing&&host.w.IsVisible&&CompactTabs(host,screen,hit))return true;
+            CloseTabPopup();
+            foreach(var host in windows.ToArray()){
+                if(host.closing||!host.w.IsVisible||hit!=IntPtr.Zero&&hit!=new WindowInteropHelper(host.w).Handle||
+                    !Workspace.Inside(host.Get<ScrollViewer>("TabView"),screen))continue;
+                foreach(var row in host.Get<StackPanel>("Tabs").Children.OfType<Border>())
+                    if(row.Tag is Session&&Workspace.Inside(row,screen))
+                        return Tabs.Over(host,(Session)row.Tag,DateTime.UtcNow);
+            }
+            return Tabs.Over(null,null,DateTime.UtcNow);
+        }
         Session dwellTab;
         int dx,dy;
         DateTime since;
@@ -93,8 +154,8 @@ namespace Workstation {
         Popup outline;
         readonly DispatcherTimer timer;
         internal PaneRoute(Session t,Window w,byte[] start){
-            tab=Receiver=t;owner=w;source=new PaneFile(start);
-            Lookup=Map(t);
+            tab=Receiver=t;owner=w;source=start==null?null:new PaneFile(start);
+            Lookup=source==null?Task.FromResult<PaneGrid>(null):Map(t);
             timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
             timer.Tick+=delegate{Hover();};timer.Start();
         }
@@ -150,7 +211,7 @@ namespace Workstation {
             cw=size&65535;ch=size>>16;
             origin.Offset((short)offset,(short)(offset>>16));
             X=Y=-1;
-            if(cw>0&&ch>0&&Cols>0&&Rows>0&&(Receiver!=tab||Cols==source.Cols&&Rows==source.Height)&&
+            if(cw>0&&ch>0&&Cols>0&&Rows>0&&(Receiver!=tab||source!=null&&Cols==source.Cols&&Rows==source.Height)&&
                 point.X>=origin.X&&point.Y>=origin.Y){
                 X=(point.X-origin.X)/cw;Y=(point.Y-origin.Y)/ch;
             }
@@ -158,8 +219,9 @@ namespace Workstation {
         }
         internal bool Release(){
             Pixel point,origin;int cw,ch;
+            if(GetCursorPos(out point)&&OnTab(point)){Inside=false;Hide();return true;}
             Inside=GetCursorPos(out point)&&Hit(point,out origin,out cw,out ch);
-            if(Inside&&(!Insert||Receiver==tab))Map(Receiver);
+            if(Inside&&(!Insert||Receiver==tab)&&(source!=null||Receiver!=tab))Map(Receiver);
             Hide();return Inside;
         }
         internal void Dwell(){
@@ -180,10 +242,11 @@ namespace Workstation {
             });
         }
         internal bool Hover(){
-            if(!Lookup.IsCompleted||Lookup.Result==null||!owner.IsVisible)return false;
+            if(!owner.IsVisible)return false;
             try{
                 Pixel point,origin;int cw,ch;
-                if(!GetCursorPos(out point)||!Hit(point,out origin,out cw,out ch)||Insert&&Receiver!=tab){
+                if(!GetCursorPos(out point)||OnTab(point)||!Lookup.IsCompleted||Lookup.Result==null||
+                   !Hit(point,out origin,out cw,out ch)||Insert&&Receiver!=tab){
                     dwellTab=null;CloseOutline();return false;
                 }
                 var task=Map(Receiver);
@@ -216,7 +279,7 @@ namespace Workstation {
             }catch(Exception){CloseOutline();return false;}
         }
         void CloseOutline(){if(outline!=null)outline.IsOpen=false;outline=null;shown=null;}
-        internal void Hide(){timer.Stop();CloseOutline();}
+        internal void Hide(){timer.Stop();CloseOutline();CloseTabPopup();}
         public void Dispose(){
             Hide();
             foreach(var t in Maps.Keys)if(t!=tab)FinishRequest(t);
@@ -250,6 +313,8 @@ namespace Workstation {
             Status=Percent+"%   ·   "+done+" / "+count+" 項   ·   "+(bytes/1048576).ToString("0.##")+
                 " / "+(total/1048576).ToString("0.##")+" MiB";
         }
+        internal bool QueueInstead;
+        internal List<FileTask> Prepared;
         internal string Run(Session t,int policy,Func<bool> current){
             var tokens=new List<string>{Grid.Digest,Target.Id,Insert?"insert":new[]{"rename","skip","replace","smart"}[policy]};
             if(Folder!=null){
@@ -271,6 +336,14 @@ namespace Workstation {
                     Convert.ToBase64String(Encoding.UTF8.GetBytes(entry.Remote)));
             }
             if(!current())throw new OperationCanceledException();
+            if(QueueInstead){
+                if(Insert||policy==2)throw new IOException("可續傳複製不支援直接覆寫。");
+                Peer=Peer??t;
+                CheckMaps(t);
+                Prepared=PrepareRelay(t,Items.Select(i=>i.Entry).ToArray(),Destination,policy,current);
+                CheckMaps(t);
+                return PlanSummary;
+            }
             if(Peer!=null)return Relay(t,policy,current);
             string result=Sftp.CopyStream(t.Engine,String.Join(" ",tokens),()=>!current(),Report);
             var parts=result.Split(' ');
@@ -353,6 +426,7 @@ namespace Workstation {
         if(peer==null)choices.Add("覆寫一般檔案，略過同名資料夾");
         choices.Add("智慧複製，合併目錄、略過相同內容、不同則改名");
         var conflict=Choice(page,"同名項目",choices.ToArray(),0);
+        var queued=Flag(page,"可續傳佇列（含資料夾，不覆寫，最多 100 項）",false);
         page.Children.Add(Info(peer==null?"保留來源。略過連結、特殊檔案和已在目的地的項目。":
             "跨連線使用本機記憶體中繼。保留來源，不覆寫目標。"));
         page.Children.Add(Info(String.Join("\n",job.Items.Select(i=>i.Entry.Remote))));
@@ -380,6 +454,8 @@ namespace Workstation {
             if(busy||!current())return;
             if(!valid()){Warn("連線已變更，請重新拖曳。");return;}
             int policy=conflict.SelectedIndex==choices.Count-1?3:conflict.SelectedIndex;
+            if(queued.IsChecked==true&&policy==2){Warn("可續傳複製不覆寫，請改選智慧複製或自動重新命名。");return;}
+            job.QueueInstead=queued.IsChecked==true;queued.IsEnabled=false;
             if(policy==2&&MessageBox.Show(d,"確定覆寫目的地的同名一般檔案？已覆寫的內容無法復原。",
                 "確認覆寫",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             busy=true;start.IsEnabled=conflict.IsEnabled=false;
@@ -390,6 +466,11 @@ namespace Workstation {
             note.Visibility=bar.Visibility=Visibility.Visible;timer.Start();
             try{
                 files.Note=await Task.Run(()=>job.Run(t,policy,valid));
+                if(job.QueueInstead){
+                    if(!valid())throw new OperationCanceledException();
+                    AddBatch(job.Prepared);
+                    RecordNotice("窗格複製",job.PlanSummary,t);
+                }
                 files.Loaded=false;
                 if(!job.Background&&!files.Note.Contains("略過")&&!files.Note.Contains("改名")){
                     busy=false;d.Close();

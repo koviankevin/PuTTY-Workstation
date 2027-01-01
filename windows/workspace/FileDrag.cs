@@ -502,7 +502,7 @@ namespace Workstation {
             throw new IOException("選取的檔案有同名項目，請分開上傳。");
         return result;
     }
-    void UploadHere(Session t,string[] paths,bool resume=false){
+    async void UploadHere(Session t,string[] paths,bool resume=false){
         try{
             if(active!=t||!Live(t,t.Epoch)||t.Files.Busy)return;
             int epoch=t.Epoch,revision=t.DirectoryRevision;
@@ -511,10 +511,10 @@ namespace Workstation {
             string items=String.Join("\n",paths.Take(6).Select(p=>"• "+p));
             if(paths.Length>6)items+="\n… 另有 "+(paths.Length-6)+" 個檔案";
             if(!Ask("上傳 "+paths.Length+" 個項目（含子目錄）至 "+t.Target.Endpoint+" ？\n遠端目錄  "+t.Files.Directory+
-                "\n\n"+items+(resume?"\n\n使用可續傳佇列，限一般檔案，遠端需 Python 3。不覆寫同名檔案。":"\n\n不覆寫同名檔案，遇到錯誤會停止。")))return;
+                "\n\n"+items+(resume?"\n\n使用可續傳佇列，含資料夾，遠端需 Python 3。不覆寫同名檔案。":"\n\n不覆寫同名檔案，遇到錯誤會停止。")))return;
             if(t!=active||t.Files.Busy||closing||!tabs.Contains(t)||!Live(t,epoch)||
                t.DirectoryRevision!=revision||directory!=t.Files.Directory)return;
-            if(resume){QueueUploads(t,paths,targets);QueuePanel(t);}
+            if(resume){await QueueLocalTree(t,paths,targets,new DropProgress(t,epoch));if(Live(t,epoch))QueuePanel(t);}
             else if(paths.Any(Directory.Exists))UploadTree(t,paths);
             else{
                 if(paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))

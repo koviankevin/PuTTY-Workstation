@@ -940,6 +940,7 @@ namespace Workstation {
             b.Drop(second,a,0);Pump(250);
             Check(b.tabs.Count==0&&a.active==second&&a.tabs.Count==2&&Terminal.Owns(first)&&Terminal.Owns(second),"move back without reconnecting");
             b.w.Close();a.w.Width=911;a.w.Height=670;Pump(300);
+            TransferFeatureChecks(a,first,second);
             Check(Terminal.Owns(second),"resize terminal");
             CheckDockedFrame(second,"window move and resize");
             Stroke(second,'D',32);

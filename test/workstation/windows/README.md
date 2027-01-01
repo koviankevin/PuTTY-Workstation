@@ -14,6 +14,12 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 
 ## 本機回歸測試
 
+1.19.0 除原有回歸外，在隔離視窗站用合成 CF_HDROP，分別在 tmux 左右窗格按 Ctrl + V。核對目的地、檔案摘要、模式、填入的引號和剪貼簿還原。測試拖曳短暫經過分頁、移出後重新計時、停留切換與收合狀態。不要使用個人資料或剪貼簿。
+
+使用兩個獨立回環 SSH 站台，測試從終端取得遠端剪貼簿、跨分頁貼上、同名改名、同站台複製、檔案和空資料夾混合往返。跨主機同步測試只勾選差異，檢查反向、子目錄依賴和兩端摘要。Linux 的 studio_test.py 另外測試分段複製、錯誤位置、同名更新中斷、同時修改與模式保留。
+
+寫回前的舊內容應只出現在正確站台的編輯歷史中。檢查日誌的 CRLF、中文、跨兩輪的關鍵字、重複輪詢、重連與輪替。通知不要包含原文，從通知開啟時應核對原始片段再定位。
+
 1.18.0 的回歸包含工作區快照、待傳目錄依賴、草稿歸屬、搜尋與預覽分頁。另以兩台獨立的測試 SSH 服務驗證下列情境。每次都用臨時資料目錄並核對主機指紋。
 
 1. 保持一個工作台開啟，強制結束另一個測試工作台，確認對應子程序退出。重新啟動，核對只有已退出的工作區供選取，還原、正常關閉再啟動應無異常提示。
@@ -106,7 +112,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.18.0'
+$tag = 'v1.19.0'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -149,7 +155,7 @@ PickChecks 在一般終端測試 OSC 7，並用 Ctrl + 左鍵及 Ctrl + Shift + 
 
 PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送兩個資料夾及單一檔案。測試站獨立核對子目錄、空目錄、隱藏檔、中文檔名、空檔和同名衝突。另測掃描後取消及連線更換。手動複測時，請用合成檔案拖到不同工作目錄的左右、上下窗格，核對確認框與遠端結果。試著在確認前切換焦點，確認上傳位置保留且不回填。大檔傳輸途中按取消，確認後續項目未建立且同一連線仍能繼續傳輸。
 
-## 1.18.0 升級與輸入測試
+## 1.19.0 升級與輸入測試
 
 在 Linux 執行 `python3 -B test/workstation/windows/studio_test.py`。檢查連續 12 次寫回後的新版本、雜湊、衝突、前綴長度邊界、來源改變和暫存檔清理。Windows 測試使用獨立的測試帳號或隔離桌面與暫存資料目錄。
 
@@ -159,7 +165,7 @@ PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + 左鍵的 SGR 按下與放開報告各出現一次、Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.17.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.17.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.18.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.18.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -178,7 +184,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.18.0.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.19.0.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

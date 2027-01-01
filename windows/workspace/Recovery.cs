@@ -19,6 +19,8 @@ namespace Workstation {
         [DataMember] internal string From,To,Source,Dest,Part,Digest;
         [DataMember] internal long Size;
         [DataMember] internal string Parent;
+        [DataMember] internal string ReplaceDigest,Planned;
+        [DataMember] internal bool SameSession;
         [DataMember] internal bool DirectoryJob;
         [DataMember] internal long Order;
         static long sequence;
@@ -31,7 +33,8 @@ namespace Workstation {
             if(q.Order==0)q.Order=sequence=Math.Max(DateTime.UtcNow.Ticks,sequence+1);
             var record=new Receipt{From=q.FromKey,To=q.ToKey,Source=q.Source,Dest=q.Dest,
                 Digest=length<0?null:q.Digest,Size=length,Part=q.Part,Order=q.Order,
-                DirectoryJob=q.NewFolder,Parent=q.Parent==null?null:q.Parent.Part};
+                DirectoryJob=q.NewFolder,Parent=q.Parent==null?null:q.Parent.Part,Planned=q.Digest,
+                ReplaceDigest=q.ReplaceDigest,SameSession=q.From==q.To};
             byte[] bytes;
             using(var ms=new MemoryStream()){
                 new DataContractJsonSerializer(typeof(Receipt)).WriteObject(ms,record);
@@ -60,6 +63,9 @@ namespace Workstation {
                    Path.GetFileName(file.Name)!=r.Part+(r.Size<0?".wait":".dat")||
                    (r.Size<0?r.Digest!=null:r.DirectoryJob||!ValidDigest(r.Digest))||
                    (r.Parent!=null&&!Regex.IsMatch(r.Parent,@"\A\.pw-[a-f0-9]{32}\.part\z"))||
+                   r.Planned!=null&&!ValidDigest(r.Planned)||
+                   r.ReplaceDigest!=null&&(!ValidDigest(r.ReplaceDigest)||!ValidDigest(r.Planned)||r.DirectoryJob||r.SameSession)||
+                   r.SameSession&&(r.From!=r.To||r.Source==r.Dest)||
                    String.IsNullOrEmpty(r.Source)||String.IsNullOrEmpty(r.Dest))throw new InvalidDataException();
                 return r;
             }
@@ -73,32 +79,51 @@ namespace Workstation {
         }
         internal FileTask Bind(Session active){
             var job=new FileTask{From=Match(From,active),To=Match(To,active),Source=Source,
-                Dest=Dest,Part=Part,Digest=Digest,ExpectedSize=Size,Order=Order,NewFolder=DirectoryJob};
-            if(job.From==job.To)throw new IOException("無法區分來源與目的分頁。");
+                Dest=Dest,Part=Part,Digest=Digest??Planned,ReplaceDigest=ReplaceDigest,ExpectedSize=Size,Order=Order,NewFolder=DirectoryJob};
+            if((job.From==job.To)!=SameSession)throw new IOException("無法區分來源與目的分頁。");
             return job;
         }
-        internal string Label {get{return (From==""?"本機":From.Split('\n')[0])+"   "+Source+
+        internal string Label {get{return (ReplaceDigest==null?"":"[更新既有檔案] ")+(From==""?"本機":From.Split('\n')[0])+"   "+Source+
             "\n→   "+(To==""?"本機":To.Split('\n')[0])+"   "+Dest;}}
     }
 
     static bool ValidDigest(string value){return Regex.IsMatch(value??"",@"\A[a-f0-9]{64}\z");}
 
-    static void QueueUploads(Session t,string[] paths,string[] targets){
-        if(paths.Length!=targets.Length||paths.Any(p=>!File.Exists(p)||(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0))
-            throw new IOException("可續傳上傳僅接受一般檔案。資料夾請改用同步資料夾。");
-        AddBatch(paths.Select((p,i)=>new FileTask{To=t,Source=p,Dest=targets[i]}).ToArray());
+    static List<FileTask> DownloadPlan(Session t,string[] paths,string directory){
+        var all=new List<RemoteEntry>();var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(string path in paths){
+            var parent=Sftp.Parent(path);
+            var entry=FindRemote(t,parent,path.Substring(path.LastIndexOf('/')+1));
+            RemoteBranch(t,all,seen,parent,"",entry,0,null);
+            if(all.Count>100)throw new IOException("可續傳佇列最多 100 項，請分批下載。");
+        }
+        var jobs=new List<FileTask>();var dirs=new Dictionary<string,FileTask>(StringComparer.OrdinalIgnoreCase);
+        foreach(var entry in all){
+            string dest=Path.Combine(directory,entry.Relative);
+            FileTask parent;
+            dirs.TryGetValue(Path.GetDirectoryName(dest),out parent);
+            var task=new FileTask{From=t,Source=entry.Remote,Dest=dest,Parent=parent,NewFolder=entry.Folder};
+            if(entry.Folder)dirs.Add(dest,task);
+            jobs.Add(task);
+        }
+        return jobs;
     }
-
-    void QueueDownloads(Session t,string[] paths){
+    async void QueueDownloads(Session t,string[] paths){
         int epoch=t.Epoch;
         var names=paths.Select(p=>p.Substring(p.LastIndexOf('/')+1)).ToArray();
         if(names.Any(n=>!RemoteDrag.ValidName(n))||names.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=names.Length){
             Warn("請分開下載同名項目，或確認檔名可用於 Windows。");return;
         }
         using(var dialog=new System.Windows.Forms.FolderBrowserDialog{Description="可續傳下載至新檔案，需遠端 Python 3。"}){
-            if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK||!Live(t,epoch)||active!=t)return;
+            if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK||!Live(t,epoch)||active!=t||t.Files.Busy)return;
             try{
-                AddBatch(paths.Select((p,i)=>new FileTask{From=t,Source=p,Dest=Path.Combine(dialog.SelectedPath,names[i])}).ToArray());
+                var folder=dialog.SelectedPath;
+                t.Files.Busy=true;t.Files.Cancel=false;
+                try{
+                    var plan=await Task.Run(()=>DownloadPlan(t,paths,folder));
+                    if(!Live(t,epoch)||t.Files.Cancel)return;
+                    AddBatch(plan);
+                }finally{FinishRequest(t);}
                 QueuePanel(t);
             }catch(Exception ex){if(!locked)Warn(ex.Message);}
         }
@@ -156,7 +181,8 @@ namespace Workstation {
                 var confirm=Sheet(forget?"移除紀錄":"確認傳輸",780,500);confirm.Owner=d;
                 var content=Body(confirm);var buttons=Footer(content);
                 var text=ReadOnlyText();text.Text=String.Join("\r\n\r\n",records.Select(x=>x.Label));content.Children.Add(text);
-                var msg=Info(forget?"只刪除選取的紀錄，暫存檔保留。":"請核對主機、帳號和兩端路徑。尚未開始的項目會使用目前來源。現有檔案不會覆寫。");
+                var msg=Info(forget?"只刪除選取的紀錄，暫存檔保留。":records.Any(r=>r.ReplaceDigest!=null)?
+                    "包含已核對的覆寫工作，將取代標示的既有檔案。兩端內容若有變動會停止。":"請核對主機、帳號和兩端路徑。現有檔案不會覆寫。");
                 DockPanel.SetDock(msg,Dock.Top);content.Children.Insert(0,msg);
                 buttons.Children.Add(Link("取消",()=>confirm.Close()));
                 buttons.Children.Add(Link((forget?"移除 ":"開始傳輸 ")+records.Count+" 項",()=>confirm.DialogResult=true,true));

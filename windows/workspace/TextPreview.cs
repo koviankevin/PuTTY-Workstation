@@ -71,6 +71,7 @@ namespace Workstation {
         string summary="",eventNote="";
         bool log=Regex.IsMatch(name,@"(?i)(\.log(?:\.\d+)?|\.out|\.err|\.trace)$");
         string login=Receipt.SiteKey(t);
+        var watch=new LogWatch();
         ScrollViewer scroll=null;
         Slice? pending=null;
         bool atTail=initial.FocusLine==0&&StartsAtTail(name,(ulong)initial.Size);
@@ -97,6 +98,7 @@ namespace Workstation {
             info.ToolTip=info.Text;
         };
         Action<bool,bool> track=(enabled,hold)=>{
+            if(!enabled||!tracking)watch.Reset(page.Size);
             pending=null;revision++;tracking=enabled;paused=enabled&&hold;misses=0;
             if(tracking&&!paused)timer.Start();else timer.Stop();
             status();controls();
@@ -180,6 +182,17 @@ namespace Workstation {
         }));
         int inFlight=0;
         Action<Slice,bool> read=null;
+        if(continuous){
+            var alert=PeekAction("通知關鍵字",delegate{});
+            alert.Click+=delegate{
+                if(!ConfigureWatch(d,watch,page.Size))return;
+                alert.Content=watch.Enabled?"通知已開啟":"通知關鍵字";
+                if(watch.Enabled&&(!tracking||paused)){
+                    query.Clear();find.Visibility=Visibility.Collapsed;track(true,false);read(Slice.Tail,false);
+                }
+            };
+            filterBar.Children.Add(alert);
+        }
         read=async (mode,poll)=>{
             if(closed||locked)return;
             if(reading){if(!poll&&inFlight!=revision)pending=mode;return;}
@@ -210,8 +223,13 @@ namespace Workstation {
                 });
                 if(closed||!Live(t,epoch)||inFlight!=revision)return;
                 if(poll&&misses==0&&result.Size==page.Size&&result.Text==page.Text){status();return;}
-                if(tracking&&mode==Slice.Tail&&NewLog(snapshot,result))
+                bool rotated=tracking&&mode==Slice.Tail&&NewLog(snapshot,result);
+                if(rotated)
                     eventNote="    ·    檔案已輪替或重寫 "+DateTime.Now.ToString("HH:mm:ss");
+                if(tracking&&mode==Slice.Tail&&watch.Enabled){
+                    var anchor=watch.Match(result,rotated,path,dir,name);
+                    if(anchor!=null)Broadcast("日誌關鍵字通知",Tag(t.Target)+"   ·   "+name+"   ·   "+anchor.Count+" 行命中",t,anchor);
+                }
                 misses=0;
                 if(join){
                     int shift;
@@ -269,7 +287,7 @@ namespace Workstation {
             if(tracking){query.Clear();find.Visibility=Visibility.Collapsed;eventNote="";read(Slice.Tail,false);}
             else info.Text="已停止追蹤";
         };
-        timer.Tick+=delegate{if(tracking&&!paused&&d.IsVisible)read(Slice.Tail,true);};
+        timer.Tick+=delegate{if(tracking&&!paused&&(d.IsVisible||watch.Enabled))read(Slice.Tail,true);};
         d.IsVisibleChanged+=delegate{if(!closed&&d.IsVisible&&tracking&&!paused)read(Slice.Tail,true);};
         var delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
         var previousHit=PeekAction("上一筆",delegate{});

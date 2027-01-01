@@ -9,6 +9,7 @@ using System.Windows.Threading;
 namespace Workstation {
  internal partial class Workspace {
     sealed class Notice {
+        internal LogAnchor Anchor;
         internal string Title,Text;
         internal DateTime When;
         internal WeakReference Target;
@@ -35,10 +36,14 @@ namespace Workstation {
             (active.LocalMouse?"[本機滑鼠]  ":"")+Tag(s)+(tabs.Count>1?"  ["+(tabs.IndexOf(active)+1)+"/"+tabs.Count+"]":"")+"  —  PuTTY");
     }
     static void RecordNotice(string title,string text,Session t){
-        inbox.Insert(0,new Notice{Title=title,Text=text,When=DateTime.Now,
-            Target=t==null?null:new WeakReference(t),Epoch=t==null?0:t.Epoch});
+        PostNotice(title,text,t,null);
+    }
+    static Notice PostNotice(string title,string text,Session t,LogAnchor anchor){
+        var item=new Notice{Title=title,Text=text,When=DateTime.Now,Anchor=anchor,
+            Target=t==null?null:new WeakReference(t),Epoch=t==null?0:t.Epoch};
+        inbox.Insert(0,item);
         if(inbox.Count>100)inbox.RemoveAt(100);
-        MarkNotices();
+        MarkNotices();return item;
     }
     void Notifications(){
         if(locked||closing)return;
@@ -74,7 +79,7 @@ namespace Workstation {
             var n=selected();if(n==null||locked)return;
             n.Read=true;MarkNotices();
             var t=n.Tab;if(t==null){note.Text="來源已關閉或重新連線。";return;}
-            d.Close();JumpTab(t);
+            d.Close();if(n.Anchor!=null)OpenNotice(n);else JumpTab(t);
         };
         go.Click+=delegate{open();};
         list.MouseDoubleClick+=delegate(object o,MouseButtonEventArgs e){

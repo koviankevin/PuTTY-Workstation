@@ -232,7 +232,7 @@ namespace Workstation {
         var paste=Flag(page,location.CanPaste?"傳輸成功後填入此分頁，不按 Enter":
             "只上傳，不在作用中窗格填入路徑",location.CanPaste);
         paste.IsEnabled=location.CanPaste;
-        var resume=Flag(page,"可續傳上傳（一般檔案，需 Python 3，不填入路徑）",false);
+        var resume=Flag(page,"可續傳上傳（含資料夾，需 Python 3，不填入路徑）",false);
         bool restorePaste=false;
         resume.Checked+=delegate{restorePaste=paste.IsChecked==true;paste.IsChecked=false;paste.IsEnabled=false;};
         resume.Unchecked+=delegate{paste.IsEnabled=location.CanPaste;paste.IsChecked=restorePaste;};
@@ -270,7 +270,7 @@ namespace Workstation {
                 var targets=DropTargets(where.Text,paths);
                 if(resume.IsChecked==true){
                     if(t!=active||t.Files.Busy)throw new IOException("請先核對分頁與目的地。");
-                    QueueUploads(t,paths,targets);
+                    await QueueLocalTree(t,paths,targets,drop);
                     busy=false;d.Close();QueuePanel(t);return;
                 }
                 await DropTransfer(t,epoch,paths,targets,location.CanPaste&&paste.IsChecked==true,location.Pane,drop);
@@ -363,14 +363,15 @@ namespace Workstation {
         var state=t.Files;int revision=t.DirectoryRevision;
         state.Busy=state.Transferring=true;state.Error=state.Cancel=false;
         state.Note="準備從終端下載…";
-        Func<bool> current=()=>!locked&&!closing&&t==active&&!state.Cancel&&!t.Retrying&&
+        var hoverTabs=new TabHover();
+        Func<bool> current=()=>!locked&&!closing&&(t==active||(active!=null&&active==hoverTabs.Activated))&&!state.Cancel&&!t.Retrying&&
             epoch==t.Epoch&&revision==t.DirectoryRevision;
         try{
             var source=!inPane?Task.Run(()=>TerminalFile(t,bytes,false)):null;
-            using(var route=inPane?new PaneRoute(t,w,bytes):null)
+            using(var route=new PaneRoute(t,w,inPane?bytes:null))
             using(var drag=!inPane?new RemoteDrag(t,source,current):
                 RoutedDrag(t,route,batch,bytes,current)){
-                if(route!=null)route.Insert=insert;
+                route.Insert=insert;route.Tabs=hoverTabs;drag.Route=route;
                 bool copied=false;Exception failure=null;
                 // OLE may return immediately on Escape. Keep the tab's
                 // bridge reserved until any outstanding metadata call ends.
@@ -385,7 +386,25 @@ namespace Workstation {
                             try{await drag.Manifest;}catch(Exception){}
                             if(!current())return;
                         }
-                        await CopyBetweenPanes(t,epoch,route,bytes,batch,current);
+                        if(!inPane||route.Valid&&(route.Lookup.Result==null||route.Maps[route.Receiver].Result==null)){
+                            if(route.Receiver==t||!route.Valid||route.X<0||route.Y<0||
+                                route.X>=route.Cols||route.Y>=route.Rows)return;
+                            var receiver=route.Receiver;
+                            var point=String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                "{0} {1} {2} {3}",route.Cols,route.Rows,route.X,route.Y);
+                            var location=await Task.Run(()=>{
+                                var reply=Sftp.Operation(receiver.Engine,Sftp.PaneDrop,point);
+                                return new DropLocation(PaneLocation.LookupDirectoryForDrop(reply),"放開滑鼠的位置");
+                            });
+                            var items=batch==null?new[]{source==null?await Task.Run(()=>TerminalFile(t,bytes,true)):await source}:
+                                await Task.Run(()=>batch.Select(i=>{
+                                    var now=ReadPaneItem(t,i.Snapshot);
+                                    if(!SameSource(i,now))throw new IOException("來源已變更。");
+                                    return now.Entry;
+                                }).ToArray());
+                            if(current()&&route.Valid)await OfferRelay(new RemoteClip{From=t,Epoch=epoch,Items=items},
+                                receiver,receiver.Epoch,location,()=>current()&&route.Valid);
+                        }else await CopyBetweenPanes(t,epoch,route,bytes,batch,current);
                         return;
                     }
                     if(drag.Manifest==null){

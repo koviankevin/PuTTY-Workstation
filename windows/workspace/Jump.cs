@@ -52,6 +52,11 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        if(RemoteAvailable()){
+            yield return new JumpResult{Type="檔案",Title="貼上遠端項目",Detail=remoteClip.Caption,Run=()=>PasteRemote(current,null)};
+            yield return new JumpResult{Type="檔案",Title="清除遠端剪貼簿",Detail=remoteClip.Caption,Run=()=>remoteClip=null};
+        }
+        yield return new JumpResult{Type="工具",Title="遠端編輯歷史",Detail=current.Target.Endpoint,Run=()=>EditVersions(current)};
         yield return new JumpResult{Type="工具",Title="遠端檔案搜尋",Detail="檔名與內容",Keywords="grep find rg",Run=()=>SearchRemote(current,"",null)};
         yield return new JumpResult{Type="工具",Title="找回編輯草稿",Detail=current.Target.Endpoint,Run=()=>RecoverDrafts(current)};
         yield return new JumpResult{Type="工具",Title="跨主機比較",Detail="檔案或目錄",Keywords="diff",Run=()=>CompareHosts(current,current.Files.Directory)};

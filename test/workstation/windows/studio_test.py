@@ -41,6 +41,34 @@ with tempfile.TemporaryDirectory() as tmp:
     hits=run("search",str(root),"*.log","hit")
     assert len(hits["hits"])==200 and hits["detail"]=="partial"
     print("PASS remote search, wildcards, literal text, nested Unicode paths, link skip, manifest and limit")
+    assert run("resolve",".")["path"] == str(home)
+    block = home/"copy-source.bin"
+    block.write_bytes(b"abcde"*1800000)
+    dup = home/"copy-result.bin"
+    part = ".pw-"+uuid.uuid4().hex+".part"
+    token = run("stage",block.name)["detail"]
+    offset = run("copychunk",block.name,dup.name,part,token,"0")["stamp"]
+    assert offset == 8*1024*1024 and not dup.exists()
+    run("copychunk",block.name,dup.name,part,token,str(offset-1),error="conflict")
+    assert run("prefix",block.name,"",token,str(offset))["key"]==run("stage",dup.name,part)["key"]
+    total=run("copychunk",block.name,dup.name,part,token,str(offset))["stamp"]
+    stage=run("stage",dup.name,part)
+    assert stage["key"]==run("stage",block.name)["key"]
+    run("publish",dup.name,part,stage["detail"],str(total))
+    assert dup.read_bytes()==block.read_bytes()
+    print("PASS same-session 8 MiB checkpoint, wrong offset rejected, prefix and final digest, publish")
+    dup.write_bytes(b"old");dup.chmod(0o640)
+    old=run("stage",dup.name)["key"]
+    assert run("stage",dup.name,part,"","",old)["stamp"]==0
+    (home/part).write_bytes(b"new");(home/part).chmod(0o600)
+    candidate=run("stage",dup.name,part,"","",old)
+    dup.write_bytes(b"concurrent change")
+    run("publish",dup.name,part,candidate["detail"],"3",old,error="conflict")
+    assert dup.read_bytes()==b"concurrent change" and (home/part).exists()
+    dup.write_bytes(b"old")
+    run("publish",dup.name,part,candidate["detail"],"3",old)
+    assert dup.read_bytes()==b"new" and dup.stat().st_mode & 0o777 == 0o640
+    print("PASS selected replacement, concurrent edit preserved, permission bits and atomic publication")
     relative=run("open","./"+root.name+"/main.py")
     assert relative["path"]==str(f)
     key=relative["key"]

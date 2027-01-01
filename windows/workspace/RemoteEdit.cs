@@ -153,7 +153,7 @@ namespace Workstation {
                 var newText=Convert.ToBase64String(changed);
                 var diff=await Studio(t,epoch,"preview",path,data.key,newText);
                 if(!d.IsVisible||String.IsNullOrEmpty(diff.text)||!ReviewPatch(d,"確認遠端變更",t.Target.Endpoint+"    ·    "+path,diff.text,true))return;
-                await SaveChecked(t,epoch,path,data.key,changed);
+                await SaveVersioned(t,epoch,path,data.key,raw,changed);
                 t.Files.Loaded=false;saved=true;busy(false);d.Close();
                 if(restored==null&&owner!=w&&owner.IsVisible)owner.Close();
                 if(t==active&&t.Files.Open)Request(t,Sftp.List,t.Files.Directory,null);

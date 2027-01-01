@@ -20,15 +20,18 @@ namespace Workstation {
             FileTask.Inspect(Peer,"folder",directory);
             return Sftp.Run(Peer.Engine,Sftp.List,directory,null,null,-1,true).ToDictionary(e=>e.Name,StringComparer.Ordinal);
         }
-        void PlanLevel(Session t,RemoteEntry[] entries,string directory,bool exists,int depth,int policy,Func<bool> valid){
+        void PlanLevel(Session t,RemoteEntry[] entries,string directory,bool exists,int depth,int policy,Func<bool> valid,FileTask parent=null){
             CheckRelay(valid);
             var names=exists?Existing(directory):new Dictionary<string,RemoteEntry>();
             foreach(var entry in entries){
                 CheckRelay(valid);
                 if(++scanned>10000||depth>50)throw new IOException("每批上限為 10,000 項、50 層子目錄。");
                 Status="跨主機掃描   ·   "+scanned+" 項";
-                if(entry.Special){skipped++;continue;}
+                if(entry.Special||entry.Name.StartsWith(".pw-")&&entry.Name.EndsWith(".part")){skipped++;continue;}
                 string name=entry.Name,source=entry.Remote,dest=Sftp.Join(directory,name);
+                if(t==Peer&&depth==0&&entry.Folder&&(directory==source||directory.StartsWith(source+"/",StringComparison.Ordinal)))
+                    throw new IOException("不能複製到本身或子目錄。");
+                if(t==Peer&&source==dest){skipped++;continue;}
                 RemoteEntry old;
                 names.TryGetValue(name,out old);
                 bool merge=false;
@@ -56,15 +59,38 @@ namespace Workstation {
                     }
                 }
                 reserved.Add(dest);
-                if(!merge)plan.Add(new FileTask{From=t,To=Peer,FromEpoch=t.Epoch,ToEpoch=Peer.Epoch,
-                    Source=source,Dest=dest,NewFolder=entry.Folder});
+                var task=new FileTask{From=t,To=Peer,FromEpoch=t.Epoch,ToEpoch=Peer.Epoch,
+                    Source=source,Dest=dest,NewFolder=entry.Folder,Parent=parent};
+                if(!merge)plan.Add(task);
+                if(QueueInstead&&plan.Count>100)throw new IOException("可續傳佇列最多 100 項，請分批傳送。");
                 if(entry.Folder){
                     FileTask.Inspect(t,"folder",source);
                     var children=Sftp.Run(t.Engine,Sftp.List,source,null,null,-1,true);
                     foreach(var child in children)child.Remote=Sftp.Join(source,child.Name);
-                    PlanLevel(t,children.ToArray(),dest,merge,depth+1,policy,valid);
+                    PlanLevel(t,children.ToArray(),dest,merge,depth+1,policy,valid,merge?parent:task);
                 }
             }
+        }
+        internal string PlanSummary {get{return "加入佇列 "+plan.Count+" 項    ·    略過 "+skipped+"    ·    改名 "+renamed;}}
+        internal List<FileTask> PrepareRelay(Session t,RemoteEntry[] items,string target,int policy,Func<bool> valid){
+            QueueInstead=true;
+            foreach(var item in items){
+                CheckRelay(valid);
+                var fresh=FindRemote(t,Sftp.Parent(item.Remote),item.Name);
+                if(fresh.Special||fresh.Folder!=item.Folder||!item.Folder&&fresh.Size!=item.Size)
+                    throw new IOException("來源已變更，請重新複製。");
+                if(t==Peer&&!FilePick.Absolute(item.Remote)){
+                    var parent=FileTask.Inspect(t,"resolve",Sftp.Parent(item.Remote)).path;
+                    if(!SafeTreePath(parent))throw new InvalidDataException();
+                    item.Remote=Sftp.Join(parent,item.Name);
+                }
+            }
+            if(t==Peer&&!FilePick.Absolute(target)){
+                target=FileTask.Inspect(t,"resolve",target).path;
+                if(!SafeTreePath(target))throw new InvalidDataException();
+            }
+            PlanLevel(t,items,target,true,0,policy,valid);
+            CheckRelay(valid);return plan;
         }
         void CheckMaps(Session t){
             if(new PaneGrid(Sftp.Operation(t.Engine,Sftp.PaneMap)).Digest!=Grid.Digest||
@@ -85,6 +111,7 @@ namespace Workstation {
                 try{
                     if(file.NewFolder)FileTask.Inspect(Peer,"make",file.Dest);
                     else file.Copy();
+                    file.Done=true;
                 }catch{
                     if(!file.NewFolder&&Peer.Epoch==file.ToEpoch&&!Peer.Retrying)
                         try{FileTask.Inspect(Peer,"discard",file.Dest,file.Part);}catch(Exception){}

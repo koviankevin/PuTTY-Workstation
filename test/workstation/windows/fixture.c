@@ -28,6 +28,11 @@ static HANDLE qa_get(UINT f) {
 }
 #define OpenClipboard(h) qa_open(h)
 #define GetClipboardData(f) qa_get(f)
-#define IsClipboardFormatAvailable(f) (GetPropW(wgs->term_hwnd,L"WS_TEST_FORMAT")!=NULL)
+static BOOL qa_available(HWND h, UINT f) {
+    int kind = (int)(INT_PTR)GetPropW(h, L"WS_TEST_FORMAT");
+    return (kind == 1 && f == RegisterClipboardFormatW(L"PNG")) ||
+        (kind == 2 && f == CF_BITMAP);
+}
+#define IsClipboardFormatAvailable(f) qa_available(wgs->term_hwnd, f)
 #define CloseClipboard() ((void)0)
 #include "../../../windows/workstation.c"

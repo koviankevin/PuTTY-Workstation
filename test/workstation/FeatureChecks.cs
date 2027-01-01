@@ -286,6 +286,86 @@ namespace Workstation {
         try{cancelled.Scan(root,target);}catch(OperationCanceledException){stopped=true;}
         Check(stopped&&cancelled.Jobs.Count==0,"cancelled sync has no effects");
     }
+    static void TransferFeatureChecks(Workspace a,Session first,Session second){
+        var prior=a.active;
+        a.Select(first);Pump(150);
+        using(var route=new PaneRoute(first,a.w,null)){
+            route.Hide();route.Tabs=new TabHover();
+            var content=(FrameworkElement)a.w.Content;
+            var point=content.PointToScreen(new Point(80,-10));
+            Check(route.CompactTabs(a,point,IntPtr.Zero)&&!a.RailOpen,"drag near title reveals compact targets without sidebar");
+            Pump(120);
+            var strip=route.TemporaryTabs;
+            var target=strip.Children.OfType<Border>().Single(c=>c.Tag==second);
+            var spot=target.PointToScreen(new Point(8,9));
+            Check(route.CompactTabs(a,spot,IntPtr.Zero),"destination in transient strip");
+            Pump(540);
+            Check(route.CompactTabs(a,spot,IntPtr.Zero)&&a.active==second,"screen coordinates select second tab after dwell");
+            route.Hide();
+            Check(route.TemporaryTabs==null&&!a.RailOpen,"drop targets released and rail still collapsed");
+        }
+        a.Select(first);Pump(120);
+        var hover=new TabHover();var now=DateTime.UtcNow;
+        hover.Over(a,second,now);hover.Over(a,second,now.AddMilliseconds(450));
+        Check(a.active==first,"drag hover never switches on a brief pass");
+        hover.Over(null,null,now.AddMilliseconds(480));hover.Over(a,second,now.AddMilliseconds(700));
+        Check(a.active==first,"leaving the tab resets dwell");
+        hover.Over(a,second,now.AddMilliseconds(1250));Pump(200);
+        Check(a.active==second&&hover.Activated==second,"dwell selects the destination SSH tab");
+        a.CopyRemoteItems(second,new[]{new RemoteEntry{Name="a",Size=1},new RemoteEntry{Name="dir",Folder=true}},"/home/demo");
+        Check(RemoteAvailable()&&remoteClip.Items.Length==2&&remoteClip.Items[1].Remote=="/home/demo/dir","remote clipboard holds detached paths for files and folders");
+        a.Select(first);Pump(150);
+        Check(remoteClip.From==second&&RemoteAvailable(),"switching tabs preserves remote file references");
+        remoteClip.Epoch--;Check(!RemoteAvailable(),"old login cannot paste remote items");
+        string hash=new string('a',64),other=new string('b',64);
+        var report=new HostReport{
+            Left=new StudioRow{text="directory",path="/from",detail="complete",hits=new[]{
+                new TreeHit{name="d",kind="dir",value=""},new TreeHit{name="d/nested",kind="file",value=hash},
+                new TreeHit{name="change",kind="file",value=other},new TreeHit{name="same",kind="file",value=hash}}},
+            Right=new StudioRow{text="directory",path="/to",detail="complete",hits=new[]{
+                new TreeHit{name="change",kind="file",value=hash},new TreeHit{name="same",kind="file",value=hash},
+                new TreeHit{name="extra",kind="file",value=other}}}};
+        var rows=Changes(report,false);
+        var jobs=ChangePlan(first,second,rows,rows.Where(r=>!r.Folder));
+        Check(jobs.Count==3&&jobs.Single(x=>x.Dest=="/to/d/nested").Parent==jobs.Single(x=>x.NewFolder),
+            "selection includes required parents and skips identical and destination-only entries");
+        var update=jobs.Single(x=>x.Dest=="/to/change");
+        Check(update.ReplaceDigest==hash&&update.Digest==other&&Changes(report,true).Any(r=>r.Source=="/to/extra"),
+            "both comparison directions and pinned before/after digests");
+        update.FromKey=Receipt.SiteKey(first);update.ToKey=Receipt.SiteKey(second);
+        using(var ticket=Receipt.Save(update,-1)){
+            var data=Receipt.Read(ticket);
+            Check(data.Planned==other&&data.ReplaceDigest==hash,"sync recovery remembers guarded replacement");
+            Receipt.Release(ticket,true);
+        }
+        var log=new LogWatch{Words=new[]{"ERROR","Build failed"}};
+        Func<string,TextSlice> tail=value=>{
+            var bytes=Encoding.UTF8.GetBytes(value);
+            var page=TextSlice.Decode(bytes,0,bytes.Length,0,bytes.Length);page.TailBytes=bytes;return page;
+        };
+        string start="ERROR before\r\n中文 Build fa";
+        log.Reset(Encoding.UTF8.GetByteCount(start));
+        var change=tail(start+"iled\r\nError new\n");
+        var anchor=log.Match(change,false,"/a","/","a");
+        Check(anchor.Count==2&&anchor.Row==2&&log.Match(change,false,"/a","/","a")==null,
+            "case-insensitive alerts, CRLF, partial keyword and no duplicate polling");
+        Check(log.Match(tail("error rotated\n"),true,"/a","/","a").Row==1,"rotated log starts a new notification range");
+        string version=RememberVersion(first,"/a.txt",hash,Encoding.UTF8.GetBytes("private history payload"));
+        using(var record=new LocalRecord(VersionsDir,version)){
+            Check(!Encoding.UTF8.GetString(File.ReadAllBytes(version)).Contains("private history payload")&&
+                  LocalText(ReadDraft(record,first).Content)=="private history payload","protected remote edit history");
+            bool blocked=false;
+            try{ReadDraft(record,second);}catch(InvalidDataException){blocked=true;}
+            Check(blocked,"history unavailable to another host");record.Delete();
+        }
+        var root=Directory.CreateDirectory("queue19");
+        Directory.CreateDirectory(Path.Combine(root.FullName,"empty"));File.WriteAllText(Path.Combine(root.FullName,"one.txt"),"content");
+        var loose=Path.GetFullPath("loose19.txt");File.WriteAllText(loose,"loose");
+        var mixed=UploadPlan(first,new[]{root.FullName,loose},new[]{"/tmp/queue19","/tmp/loose19.txt"},new DropProgress(first,first.Epoch));
+        Check(mixed.Count==4&&mixed.Count(x=>x.Parent!=null)==2&&mixed.Count(x=>x.NewFolder)==2,
+            "mixed resumable upload plans nested directories and preserves empty folders");
+        a.Select(prior);Pump(150);
+    }
     static void StudioChecks(Workspace a,Session t){
         Check(Sftp.Operation(t.Engine,Sftp.Ready).Single()==1,"native authenticated-session readiness");
         int stage=0;

@@ -211,7 +211,8 @@ namespace Workstation {
         }else if(kind==3&&(t.NotifyOnce||(t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>10))){
             t.LastAlert=DateTime.UtcNow;t.NotifyOnce=false;
             if(!locked)Notify("終端響鈴",t.Target.Name+"  ·  "+t.Target.Endpoint,t);
-        }else if(kind==4&&t==active&&!locked&&w.IsEnabled)Picture(t);
+        }else if(kind==34&&t==active&&!locked&&w.IsEnabled&&!t.RemotePriority)PasteLocalFiles(t);
+        else if(kind==4&&t==active&&!locked&&w.IsEnabled)Picture(t);
         else if((kind>=7&&kind<=19||kind==25||kind==26||kind==28)&&!locked&&w.IsEnabled)SmartAction(t,kind);
         else if(kind==5||kind==6){
             LogTransfer(t,kind==5?"已上傳圖片至 /tmp 並填入路徑":"圖片未傳送完成");
@@ -219,9 +220,13 @@ namespace Workstation {
         }
     }
     static void Notify(string title,string text,Session source=null){
-        RecordNotice(title,text,source);if(muted||locked)return;
+        Broadcast(title,text,source,null);
+    }
+    static void Broadcast(string title,string text,Session source,LogAnchor anchor){
+        var notice=PostNotice(title,text,source,anchor);if(muted||locked)return;
         try{
             var icon=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PuTTY Workstation",Visible=true};
+            if(anchor!=null)icon.BalloonTipClicked+=delegate{OpenNotice(notice);};
             icon.ShowBalloonTip(6500,title,text,System.Windows.Forms.ToolTipIcon.Info);
             var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};
             timer.Tick+=delegate{timer.Stop();icon.Dispose();};timer.Start();

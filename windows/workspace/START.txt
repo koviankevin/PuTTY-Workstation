@@ -1,4 +1,11 @@
-PuTTY Workstation 1.18.0 · Windows x64
+PuTTY Workstation 1.19.0 · Windows x64
+
+拖曳終端檔案到標題列，停在另一個分頁約半秒，再放到目的 tmux 窗格。
+檔案總管 Ctrl + C 複製檔案或資料夾，SSH 終端 Ctrl + V，核對上傳目錄再確認。
+終端檔名 Ctrl + 右鍵 → 複製遠端項目。切換目錄或分頁，Ctrl + Shift + Space → 貼上遠端項目。
+傳輸佇列可續傳整批檔案和資料夾。SFTP → 跨主機比較 → 選擇同步，先看方向再勾選差異。
+快速搜尋「遠端編輯歷史」，選擇舊版本比對並載入編輯器，Ctrl + S 核對後才寫回。
+日誌預覽 → 篩選 → 通知關鍵字。啟用後追蹤，Ctrl + Shift + J 看通知，關閉預覽即停止。
 
 主機欄可直接輸入 user@host:2222，按 Enter 連線。PuTTY 具名 SSH 站台會直接列出，右上角「⋯」可匯入 OpenSSH 站台。
 按住 Ctrl 再按 Tab 顯示分頁文字縮圖。Ctrl + Shift + P → 分頁與視窗，可複製連線或重開剛關閉的分頁。

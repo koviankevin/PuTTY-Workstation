@@ -113,7 +113,7 @@ namespace Workstation {
             writing=true;stop.IsEnabled=false;note.Text="正在核對原檔並同步…";
             try{
                 journal.Store(bytes,draft.FileName,draft.Key);
-                var key=await SaveChecked(t,epoch,path,draft.Key,bytes);
+                var key=await SaveVersioned(t,epoch,path,draft.Key,draft.Saved,bytes);
                 draft.Acknowledge(bytes,key);
                 if(!stopped)journal.Store(bytes,draft.FileName,key);
                 note.Text=synced=DateTime.Now.ToString("HH:mm:ss")+"  已同步並核對 SHA-256。完成編輯後請按「結束同步」。";

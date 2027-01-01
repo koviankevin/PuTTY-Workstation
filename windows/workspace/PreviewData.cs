@@ -11,6 +11,7 @@ namespace Workstation {
     internal long Start,End,Size;
     internal string Text;
     internal byte[] Head,Foot;
+    internal byte[] TailBytes;
     internal long FirstNumber=1;
     internal int FocusLine;
     internal bool Numbered;
@@ -90,7 +91,12 @@ namespace Workstation {
                     for(int i=start;i<end;i++)if(bytes[i]==10&&++lines==1000){end=i+1;break;}
                 }
             }
-            return Decode(bytes,start,end,offset,size,limited);
+            var slice=Decode(bytes,start,end,offset,size,limited);
+            if(tail){
+                slice.TailBytes=new byte[end-start];
+                Buffer.BlockCopy(bytes,start,slice.TailBytes,0,end-start);
+            }
+            return slice;
         }
     }
     internal static TextSlice Decode(byte[] bytes,int start,int end,long offset,long size,bool limited=false){

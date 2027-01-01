@@ -342,7 +342,10 @@ bool workstation_paste(WinGuiSeat *wgs, bool repeat)
         conf_get_int(wgs->conf, CONF_protocol) != PROT_SSH)
         return false;
     UINT png_format = RegisterClipboardFormatW(L"PNG");
-    if (!IsClipboardFormatAvailable(CF_BITMAP) &&
+    bool files = workstation_tab &&
+        (GetWindowLongPtr(wgs->term_hwnd, GWL_STYLE) & WS_CHILD) &&
+        IsClipboardFormatAvailable(CF_HDROP);
+    if (!files && !IsClipboardFormatAvailable(CF_BITMAP) &&
         !(png_format && IsClipboardFormatAvailable(png_format)))
         return false;             /* keep original Ctrl+V for other data */
     if (repeat || wgs->image_busy)
@@ -355,8 +358,15 @@ bool workstation_paste(WinGuiSeat *wgs, bool repeat)
     int logging = conf_get_int(wgs->conf, CONF_logtype);
     if (logging == LGTYP_PACKETS || logging == LGTYP_SSHRAW) {
         MessageBox(wgs->term_hwnd,
-                   "Image upload is disabled while SSH packet logging is active.",
+                   "Clipboard upload is disabled while SSH packet logging is active.",
                    "PuTTY | Image upload", MB_ICONWARNING | MB_OK);
+        return true;
+    }
+    if (files) {
+        /* The host reads the file list once and asks for confirmation.
+         * Never acknowledge a cut or overwrite the user's clipboard. */
+        PostMessage(GetAncestor(wgs->term_hwnd, GA_ROOT), WM_TAB_EVENT, 34,
+                    (LPARAM)wgs->term_hwnd);
         return true;
     }
     wgs->image_busy = true;

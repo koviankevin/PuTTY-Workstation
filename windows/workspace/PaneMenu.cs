@@ -45,6 +45,9 @@ namespace Workstation {
         }
         if(chosen.Length==2&&chosen.All(i=>!i.Entry.Folder))
             Menu(menu,"比較檔案",()=>{if(ready())CompareFiles(t,epoch,chosen);});
+        Menu(menu,"複製遠端項目",()=>{if(ready())CopyRemoteItems(t,chosen.Select(i=>i.Entry).ToArray(),null);});
+        if(RemoteAvailable())Menu(menu,"貼上遠端項目…",()=>{if(ready())PasteRemote(t,
+            entry.Folder?entry.Remote:item.Hit==null?null:item.Hit.PaneDirectory);});
         Menu(menu,"複製完整路徑",delegate{
             if(ready())try{Clipboard.SetText(String.Join("\r\n",paths));}catch(Exception){Warn("剪貼簿忙碌中。");}
         });
@@ -57,7 +60,7 @@ namespace Workstation {
         });
         menu.Items.Add(new Separator());
         Menu(menu,"下載到本機…",()=>{if(ready())MenuDownload(t,epoch,chosen);});
-        if(chosen.All(x=>!x.Entry.Folder&&!x.Entry.Special))
+        if(chosen.All(x=>!x.Entry.Special))
             Menu(menu,"可續傳下載…",()=>{if(ready())QueueDownloads(t,paths);});
         if(source!=null&&grid.Boxes.Count()>1){
             var targets=new MenuItem{Header="複製到其他窗格"};

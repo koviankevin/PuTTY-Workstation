@@ -30,8 +30,16 @@ namespace Workstation {
         return LocalText(bytes);
     }
     static string HostDiff(Session first,Session second,string left,string right){
+        return CompareReport(first,second,left,right).Summary;
+    }
+    static HostReport CompareReport(Session first,Session second,string left,string right){
         var a=FileTask.Inspect(first,"manifest",left);
         var b=FileTask.Inspect(second,"manifest",right);
+        var report=new HostReport{Left=a,Right=b};
+        report.Summary=DescribeDiff(first,second,left,right,a,b);
+        return report;
+    }
+    static string DescribeDiff(Session first,Session second,string left,string right,StudioRow a,StudioRow b){
         if(a.text!=b.text)throw new IOException("請選兩個一般檔案或兩個目錄。");
         if(a.text=="directory")return TreeChanges(a,b,left,right);
         foreach(var row in new[]{a,b}){
@@ -52,7 +60,7 @@ namespace Workstation {
         if(hosts.Count==0){Warn("請先在另一個分頁登入第二個站台。");return;}
         int epoch=first.Epoch;
         var d=Sheet("跨主機比較",920,650);var root=Body(d);
-        var p=Page("跨主機比較","兩端只讀。目錄會遞迴核對 SHA-256，最多 400 項、256 MiB。");
+        var p=Page("跨主機比較","比較僅讀取兩端。核對差異後可選擇同步，最多 400 項、256 MiB。");
         DockPanel.SetDock(p,Dock.Top);root.Children.Add(p);
         var left=Input(p,"−   "+Tag(first.Target)+"   ·   "+first.Target.Endpoint,source,4096);
         var other=Choice(p,"＋   另一條連線",hosts.Select((x,i)=>(i+1)+"    "+Tag(x.Target)+"   ·   "+x.Target.Endpoint).ToArray(),0);
@@ -62,7 +70,14 @@ namespace Workstation {
         row.Children.Add(PeekAction("對方 SFTP 目錄",()=>{if(other.SelectedIndex>=0)right.Text=hosts[other.SelectedIndex].Files.Directory;}));
         var run=Link("比較",delegate{},true);row.Children.Add(run);
         var result=ReadOnlyText();root.Children.Add(result);
-        Action clear=()=>result.Clear();
+        HostReport report=null;Session compared=null;int comparedEpoch=0;
+        var sync=PeekAction("選擇同步…",delegate{
+            if(report!=null&&Live(first,epoch)&&Live(compared,comparedEpoch))
+                SelectChanges(d,first,compared,report);
+            else result.Text="連線已變更，請重新比較。";
+        });
+        sync.Visibility=Visibility.Collapsed;row.Children.Add(sync);
+        Action clear=()=>{report=null;sync.Visibility=Visibility.Collapsed;result.Clear();};
         other.SelectionChanged+=delegate{clear();};left.TextChanged+=delegate{clear();};right.TextChanged+=delegate{clear();};
         run.Click+=async delegate{
             if(other.SelectedIndex<0)return;
@@ -72,10 +87,13 @@ namespace Workstation {
                 result.Text="請核對兩端路徑並等候連線可用。";return;
             }
             string a=left.Text,b=right.Text;
-            p.IsEnabled=false;first.Files.Busy=peer.Files.Busy=true;result.Text="正在兩端計算檔案摘要…";
+            clear();p.IsEnabled=false;first.Files.Busy=peer.Files.Busy=true;result.Text="正在兩端計算檔案摘要…";
             try{
-                var output=await Task.Run(()=>HostDiff(first,peer,a,b));
-                if(d.IsVisible&&!locked)result.Text=Live(first,epoch)&&Live(peer,version)?output:"連線已變更，請重新比較。";
+                var output=await Task.Run(()=>CompareReport(first,peer,a,b));
+                if(!d.IsVisible||locked)return;
+                if(!Live(first,epoch)||!Live(peer,version)){result.Text="連線已變更，請重新比較。";return;}
+                result.Text=output.Summary;report=output;compared=peer;comparedEpoch=version;
+                sync.Visibility=Vis(output.Left.text=="directory"||output.Left.key!=output.Right.key);
             }catch(Exception ex){result.Text=ex.Message;}
             finally{first.Files.Busy=peer.Files.Busy=false;p.IsEnabled=true;}
         };
