@@ -76,8 +76,13 @@ namespace Workstation {
             },true));d.ShowDialog();
         }catch(Exception ex){Warn(ex.Message);}
     }
-    async Task<bool> MappedPreview(Session t,int epoch,string name,int line,string tried){
-        var options=SourcePaths.Load(t).Candidates(name).Where(x=>x!=tried&&FilePick.Absolute(x)).Distinct().ToList();
+    async Task<bool> MappedPreview(Session t,int epoch,string name,int line,string tried,string directory){
+        var profiles=ProfilesFor(t);
+        if(profiles.Length>0&&directory==null)directory=await TerminalDirectory(t,epoch);
+        if(active!=t||!Live(t,epoch))return true;
+        var match=BestProfile(profiles,directory);
+        var paths=match==null?SourcePaths.Load(t):new SourcePaths{Root=match.Root,Mappings=match.Mappings};
+        var options=paths.Candidates(name).Where(x=>x!=tried&&FilePick.Absolute(x)).Distinct().ToList();
         if(options.Count==0||t.Files.Busy)return false;
         t.Files.Busy=true;
         List<string> found;

@@ -1,4 +1,11 @@
-PuTTY Workstation 1.22.0 · Windows x64
+PuTTY Workstation 1.23.0 · Windows x64
+Ctrl + Shift + Space → 快速搜尋，輸入「編歷」可找「編譯歷史」，支援最近使用與釘選。
+指定站台帳號後，從「專案辨識」設定根目錄，再到「編譯產物與檔案通知」儲存規則。
+從「工作完成通知」勾選保存摘要並啟用 Shell 整合。編譯歷史可按 Ctrl 選兩筆比較。
+SFTP 按 Alt + ← / → 瀏覽目錄歷史，面板頂端可找最近開啟的檔案。
+Ctrl + Shift + J → 逐筆顯示通知。歷史摘要最多 100 筆，舊連線的操作不會重放。
+Ctrl + Shift + P → 設定 → 快捷鍵一覽 → 改鍵。支援衝突交換與單項還原。
+
 Ctrl + Shift + Space → tmux 窗格快速切換。選取窗格後按 Enter。
 SFTP 選兩份 TFLite 或編譯日誌後按右鍵比較。tmux 內用 Ctrl + 左鍵多選，再按 Ctrl + 右鍵。
 「編譯產物與檔案通知」可監看同名更新、增量收集，保留子目錄或依收集時間分資料夾。

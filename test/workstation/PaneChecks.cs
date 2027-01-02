@@ -66,8 +66,13 @@ namespace Workstation {
         }
         var menu=new System.Windows.Controls.ContextMenu();
         a.PaneMenu(menu,t);
-        Check(menu.Items.Count==2&&menu.Items.Cast<System.Windows.Controls.MenuItem>().All(
-            item=>item.Header.ToString().Contains("SFTP")),"working directory offers SFTP home and pin only");
+        var choices=menu.Items.Cast<System.Windows.Controls.MenuItem>().Select(item=>item.Header.ToString()).ToArray();
+        var expected=new System.Collections.Generic.List<string>();
+        if(t.Trail.Step(-1)!=null)expected.Add("上一個目錄    Alt+←");
+        if(t.Trail.Step(1)!=null)expected.Add("下一個目錄    Alt+→");
+        if(!String.IsNullOrEmpty(t.Target.User))expected.Add("最近開啟的檔案…");
+        expected.Add("SFTP 登入家目錄");expected.Add("固定在目前 SFTP 目錄");
+        Check(choices.SequenceEqual(expected),"directory menu shows only applicable history, SFTP home and pin");
         a.ToggleFiles(true);
         Until(()=>f.Loaded&&!f.Busy,"ordinary SFTP home");
         Check(f.Directory=="."&&f.Entries.Any(x=>x.Name=="readme.txt")&&!sibling.Files.Open,"home and other tabs independent");
@@ -81,6 +86,12 @@ namespace Workstation {
         a.BrowseTo(t,"/work/with space");
         Until(()=>!f.Busy&&f.Directory=="/work/with space","manual SFTP path");
         Check(f.Entries.Any(x=>x.Name=="readme.txt"),"manual path contains files");
+        a.HistoryMove(t,-1);
+        Until(()=>!f.Busy&&f.Directory=="/large","previous SFTP directory");
+        a.BrowseTo(t,"./missing");Until(()=>!f.Busy,"history failed request");
+        Check(f.Error&&t.Trail.Step(1)=="/work/with space","missing directory retains forward history");
+        a.HistoryMove(t,1);
+        Until(()=>!f.Busy&&f.Directory=="/work/with space","next SFTP directory");
         t.Target.PaneMode=3;
         var paneDrop=DropDirectory(t,epoch,point);
         Until(()=>paneDrop.IsCompleted,"resolve inactive drop target");

@@ -131,19 +131,22 @@ namespace Workstation {
             Menu(menu,"上下分割／合併",()=>Divide(true));
         }
         menu.Items.Add(new Separator());
-        Menu(menu,"連接埠轉送…",()=>Tunnels(t));
-        Menu(menu,"Linux 圖形視窗…",()=>LinuxGui(t));
-        Menu(menu,"主機資源監控…",()=>Inspect(t));
+        bool ready=ReadyForFiles(t);
+        if(ready){
+            Menu(menu,"連接埠轉送…",()=>Tunnels(t));
+            Menu(menu,"Linux 圖形視窗…",()=>LinuxGui(t));
+            Menu(menu,"主機資源監控…",()=>Inspect(t));
+        }
         Menu(menu,"鍵盤與滑鼠診斷…",()=>Diagnostics(t));
         Menu(menu,"傳輸佇列與資料夾同步…",()=>QueuePanel(t));
         Menu(menu,"已貼圖片…",()=>ImageShelf(t));
         Menu(menu,"指令區塊與 Shell 整合…",()=>CommandBlocks(t));
-        Menu(menu,"斷線前畫面…",()=>Previous(t));
+        if(!t.Files.Busy)Menu(menu,"斷線前畫面…",()=>Previous(t));
         Menu(menu,"傳輸紀錄…",()=>TransferLog(t));
         Menu(menu,"通知中心"+(t.RemotePriority?"":Hint(t.Target,'J')),Notifications);
-        Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
+        if(ready)Menu(menu,t.NotifyOnce?"取消下次響鈴通知":"為目前指令加上完成通知…",()=>CompletionNotice(t));
         var lines=t.Target.Snippets.Split('\n');
-        for(int i=0;i<lines.Length;i++)if(lines[i].Length!=0){
+        for(int i=0;ready&&i<lines.Length;i++)if(lines[i].Length!=0){
             int idx=i;
             Menu(menu,"指令 "+(i+1)+"    "+lines[i].Substring(0,Math.Min(lines[i].Length,36)).Replace("_","__"),()=>Snippet(t,idx));
         }
@@ -191,7 +194,7 @@ namespace Workstation {
                 t.RecoveryPlan=t.Target.RestorePorts&&!String.IsNullOrEmpty(t.Target.User)?CapturePlan(t):null;
                 if(t.RecoveryPlan!=null)t.RecoveryPlan.Views=null;
             }
-            t.BuildAlert=null;RebindArtifacts(t,kind==2,recovered);
+            t.BuildAlert=null;t.PendingBuild=null;RebindArtifacts(t,kind==2,recovered);
             t.Blocks.Clear();t.Recording=false;t.Cwd=null;t.DirectoryRevision++;
             // A newly docked tab may have listed its home before the queued
             // initial ready event. Only reuse a result from this first login.
@@ -227,8 +230,8 @@ namespace Workstation {
     static void Broadcast(string title,string text,Session source,LogAnchor anchor){
         Announce(title,text,source,anchor,null);
     }
-    static void Announce(string title,string text,Session source,LogAnchor anchor,Action<Workspace,Session> open){
-        var notice=PostNotice(title,text,source,anchor);notice.Open=open;if(muted||locked)return;
+    static void Announce(string title,string text,Session source,LogAnchor anchor,Action<Workspace,Session> open,Action<Workspace,Session> download=null){
+        var notice=PostNotice(title,text,source,anchor,open,download);if(muted||locked)return;
         try{
             var icon=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PuTTY Workstation",Visible=true};
             if(anchor!=null||open!=null)icon.BalloonTipClicked+=delegate{OpenNotice(notice);};

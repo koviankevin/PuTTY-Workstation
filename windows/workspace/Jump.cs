@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 namespace Workstation {
  internal partial class Workspace {
     sealed class JumpResult {
-        internal string Type,Title,Detail,Keywords;
+        internal string Type,Title,Detail,Keywords,Id;
         internal Action Run;
         internal bool Matches(string value){
             string words=Type+" "+Title+" "+Detail+" "+Keywords;
@@ -52,6 +52,20 @@ namespace Workstation {
         yield return new JumpResult{Type="工具",Title="快捷鍵一覽",Detail="鍵盤 · 滑鼠 · 衝突",Keywords="Vim",Run=()=>KeyGuide(w,active==null?draft:active.Target,true)};
         var current=active;
         if(current==null)yield break;
+        if(!Live(current,current.Epoch)||Phase(current)!=7){
+            yield return new JumpResult{Type="工具",Title="連線診斷",Detail=current.Target.Endpoint,Run=()=>ConnectionInfo(current)};
+            if(current.Retrying){
+                yield return new JumpResult{Type="工具",Title="立即重試",Detail=current.Target.Endpoint,Run=()=>{if(current.Retrying)Terminal.Control(current,14,0);}};
+                yield return new JumpResult{Type="工具",Title="斷線前畫面",Detail=current.Target.Endpoint,Run=()=>Previous(current)};
+            }
+            yield break;
+        }
+        if(!String.IsNullOrEmpty(current.Target.User))
+            yield return new JumpResult{Type="工具",Title="最近開啟的檔案",Keywords="recent files 歷史",Detail=current.Target.Endpoint,Run=()=>RecentDocuments(current)};
+        if(current.Trail.Step(-1)!=null)yield return new JumpResult{Type="工具",Title="上一個目錄",Keywords="back",Detail=current.Trail.Step(-1),Run=()=>HistoryMove(current,-1)};
+        if(current.Trail.Step(1)!=null)yield return new JumpResult{Type="工具",Title="下一個目錄",Keywords="forward",Detail=current.Trail.Step(1),Run=()=>HistoryMove(current,1)};
+        yield return new JumpResult{Type="工具",Title="專案辨識",Keywords="project rules tmux",Detail="依目錄套用路徑、日誌和產物規則",Run=()=>ProjectSettings(current)};
+        yield return new JumpResult{Type="工具",Title="編譯歷史",Keywords="build history",Detail="診斷、耗時與產物版本",Run=()=>BuildHistory(current)};
         yield return new JumpResult{Type="工具",Title="tmux 窗格快速切換",Keywords="pane list cwd",Detail="工作目錄、前景程式與末行摘要",Run=()=>SearchPanes(current,"",true)};
         yield return new JumpResult{Type="工具",Title="tmux 跨窗格搜尋",Keywords="pane find history",Detail="搜尋這個工作階段，雙擊切換窗格",Run=()=>SearchPanes(current,"")};
         yield return new JumpResult{Type="工具",Title="工作完成通知",Keywords="build 編譯 成功 失敗",Detail="Shell 整合 · 指令、秒數與結束碼",Run=()=>BuildAlerts(current)};
@@ -105,18 +119,35 @@ namespace Workstation {
         DockPanel.SetDock(line,Dock.Bottom);root.Children.Add(line);
         var list=new ListBox{ItemContainerStyle=PreviewItemStyle(),Background=ColorOf("#0F1722"),
             BorderThickness=new Thickness(0)};
-        ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);root.Children.Add(list);
+        ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         string info="↑ ↓ 選擇    ·    Enter 開啟";
         var local=LocalResults(tabsNow).ToArray();
         var remote=new List<JumpResult>();
+        var usage=new Usage();
+        foreach(var v in local)v.Id=LocalId(v.Type+"\n"+v.Title+(v.Type=="工具"?"":"\n"+v.Detail));
+        var recent=PeekAction("最近",delegate{});var pin=PeekAction("釘選",delegate{});
+        var bottom=Footer(root);bottom.Children.Add(recent);bottom.Children.Add(pin);root.Children.Add(list);
+        bool history=false;
+        Func<JumpResult> selection=()=>list.SelectedItem==null?null:(JumpResult)((ListBoxItem)list.SelectedItem).Tag;
+        list.SelectionChanged+=delegate{
+            var hit=selection();var u=hit==null?null:usage.Get(hit);
+            pin.IsEnabled=hit!=null&&hit.Id!=null&&!usage.Unavailable;
+            pin.Content=u!=null&&u.Pin?"取消釘選":"釘選";
+        };
         Action render=delegate{
             var current=list.SelectedItem as ListBoxItem;
             list.Items.Clear();
-            var matches=local.Concat(remote).Where(x=>x.Matches(search.Text)).ToArray();
+            var terms=search.Text.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
+            long now=DateTime.UtcNow.Ticks;
+            var ranked=local.Select(x=>new{hit=x,score=JumpScore(x,terms),row=usage.Get(x)}).Where(x=>x.score>=0);
+            var matches=(history?ranked.Where(x=>x.row!=null&&x.row.Last!=0).OrderByDescending(x=>x.row.Last).Select(x=>x.hit):
+                ranked.OrderByDescending(x=>x.score*100000.0+usage.Rank(x.hit,now)).Select(x=>x.hit)
+                    .Concat(remote.Where(x=>x.Matches(search.Text)))).ToArray();
             int index=0;
             foreach(var v in matches.Take(200)){
                 var row=new DockPanel{Margin=new Thickness(10,10,10,10)};
-                var type=Label(v.Type,"#6FE0C3",12);type.Width=56;row.Children.Add(type);
+                var use=usage.Get(v);
+                var type=Label((use!=null&&use.Pin?"★ ":"")+v.Type,"#6FE0C3",12);type.Width=56;row.Children.Add(type);
                 var end=Label(v.Detail,"#A7BAD2",12);end.MaxWidth=252;end.Margin=new Thickness(10,0,0,0);
                 DockPanel.SetDock(end,Dock.Right);row.Children.Add(end);
                 row.Children.Add(Label(v.Title,"#EEF4FF",14));
@@ -124,20 +155,23 @@ namespace Workstation {
                 list.Items.Add(new ListBoxItem{Content=row,Tag=v,ToolTip=v.Title+"\n"+v.Detail});
             }
             if(list.Items.Count>0){list.SelectedIndex=index;list.ScrollIntoView(list.SelectedItem);}
-            line.Text=(matches.Length>200?"前 200 / ":"")+matches.Length+" 筆    ·    "+info;
+            else pin.IsEnabled=false;
+            line.Text=(usage.Unavailable?"無法儲存使用紀錄    ":"")+(matches.Length>200?"前 200 / ":"")+matches.Length+" 筆    ·    "+info;
         };
+        recent.Click+=delegate{history=!history;recent.Content=history?"全部":"最近";list.SelectedIndex=-1;render();search.Focus();};
+        pin.Click+=delegate{var hit=selection();if(hit!=null){usage.Record(hit,true);render();search.Focus();}};
         Action choose=delegate{
             var item=list.SelectedItem as ListBoxItem;
             if(item==null||!scan.IsEnabled&&tabsNow.Length>0)return;
             d.Close();
-            if(!locked&&!closing)try{((JumpResult)item.Tag).Run();}catch(Exception ex){Warn(ex.Message);}
+            if(!locked&&!closing)try{var hit=(JumpResult)item.Tag;usage.Record(hit,false);hit.Run();}catch(Exception ex){Warn(ex.Message);}
         };
-        search.TextChanged+=delegate{render();};
+        search.TextChanged+=delegate{list.SelectedIndex=-1;render();};
         list.MouseDoubleClick+=delegate(object sender,MouseButtonEventArgs e){
             if(ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem)choose();
         };
         d.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
-            if(e.Key==Key.Enter&&!scan.IsKeyboardFocusWithin){e.Handled=true;choose();}
+            if(e.Key==Key.Enter&&(search.IsKeyboardFocusWithin||list.IsKeyboardFocusWithin)){e.Handled=true;choose();}
             if((e.Key==Key.Down||e.Key==Key.Up)&&list.Items.Count>0){
                 e.Handled=true;
                 list.SelectedIndex=(list.SelectedIndex+(e.Key==Key.Down?1:list.Items.Count-1))%list.Items.Count;

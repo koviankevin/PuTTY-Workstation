@@ -23,11 +23,13 @@ namespace Workstation {
         internal static ArtifactRules Load(Session t){
             using(var record=Record(t)){
                 if(!File.Exists(record.FileName))return null;
-                var a=record.Read<string[]>();
+                return Parse(record.Read<string[]>());
+            }
+        }
+        internal static ArtifactRules Parse(string[] a){
                 if((a.Length!=4&&a.Length!=8)||a.Any(x=>x==null))throw new InvalidDataException();
                 return new ArtifactRules{Folder=a[0],Patterns=a[1],Local=a[2],Recursive=a[3]=="1",
                     DetectChanges=a.Length>4&&a[4]=="1",Incremental=a.Length>4&&a[5]=="1",Tree=a.Length>4&&a[6]=="1",Versioned=a.Length>4&&a[7]=="1"}.Validate();
-            }
         }
         internal ArtifactRules Validate(){
             if(Folder!="."&&!FilePick.Absolute(Folder)&&!(Folder.StartsWith("./")&&FilePick.Absolute(Folder.Substring(1))))
@@ -164,7 +166,7 @@ namespace Workstation {
         internal DateTime Next;
         internal int Misses;
         internal volatile bool Stop;
-        internal string Login;
+        internal string Login,Project;
         internal bool CatchingUp;
         internal Dictionary<string,RemoteEntry> last;
         Dictionary<string,string> known;
@@ -220,7 +222,12 @@ namespace Workstation {
                 string title=arrivals.Any(e=>e.Replaced)?"編譯產物已更新":"新的編譯產物";
                 var logs=files.Where(IsBuildLog).Take(100).ToArray();var rule=watch.Rules;
                 Announce((catchup?"重連補查 · ":"")+title,Tag(t.Target)+"    ·    "+arrivals.Length+" 個檔案",t,null,
-                    (host,tab)=>host.ShowArtifacts(tab,rule,arrivals,logs));
+                    (host,tab)=>host.ShowArtifacts(tab,rule,arrivals,logs),async (host,tab)=>{
+                        int revision=tab.Epoch;
+                        if(!host.Ask("下載這次通知的 "+arrivals.Length+" 個產物？\n"+rule.Folder+" → "+(rule.Local==""?"選擇本機目錄":rule.Local))||
+                            !Live(tab,revision)||host.active!=tab)return;
+                        try{await QueueArtifacts(tab,rule,arrivals);}catch(Exception ex){if(Live(tab,revision))host.Warn(ex.Message);}
+                    });
             }
             if(catchup&&watch.Next!=DateTime.MinValue)watch.CatchingUp=false;
         }catch(OperationCanceledException){}
@@ -233,13 +240,17 @@ namespace Workstation {
     static bool IsBuildLog(RemoteEntry f){
         return new[]{".log",".out",".err"}.Contains(Path.GetExtension(f.Name),StringComparer.OrdinalIgnoreCase);
     }
-    void ArtifactSettings(Session t){
+    async void ArtifactSettings(Session t){
         int epoch=t.Epoch;
-        ArtifactRules rule;
-        try{rule=ArtifactRules.Load(t);}catch(Exception ex){Warn(ex.Message);rule=null;}
+        ArtifactRules rule;FolderProfile project;
+        try{
+            project=await ActiveProfile(t,epoch);
+            if(active!=t||!Live(t,epoch)||!w.IsEnabled)return;
+            rule=project==null?ArtifactRules.Load(t):project.Artifacts==null?null:ArtifactRules.Parse(project.Artifacts);
+        }catch(Exception ex){if(Live(t,epoch))Warn(ex.Message);return;}
         var d=Sheet("編譯產物與檔案通知",690,655);var root=Body(d);var foot=Footer(root);
-        var page=Page("編譯產物","依站台與帳號儲存。每 10 秒檢查，連續兩次穩定才通知。指定帳號後，同分頁自動重連會補查。");
-        var folder=Input(page,"遠端目錄",rule==null?t.Files.Directory??".":rule.Folder,1024);
+        var page=Page("編譯產物",(project==null?"依站台與帳號儲存。":"專案    "+project.Root+"    ·    ")+"每 10 秒檢查，連續兩次穩定才通知。指定帳號後，同分頁自動重連會補查。");
+        var folder=Input(page,"遠端目錄",rule==null?(project==null?t.Files.Directory??".":project.Root):rule.Folder,1024);
         var pattern=Input(page,"檔名，用逗號分隔",rule==null?"*.tflite, *.bin, *.zip, *.log":rule.Patterns,512);
         var local=Input(page,"下載位置（可留空，只接收通知）",rule==null?"":rule.Local,1024);
         local.IsReadOnly=true;
@@ -251,8 +262,10 @@ namespace Workstation {
         var incremental=Flag(page,"只收集新增或內容有變更的檔案",rule!=null&&rule.Incremental);
         var versions=Flag(page,"依收集時間分資料夾",rule!=null&&rule.Versioned);
         var updates=Flag(page,"監看同名更新（遠端 SHA-256，需 Python 3）",rule==null||rule.DetectChanges);
-        var enabled=Flag(page,"啟用監看（不自動下載）",t.Artifacts!=null);
-        var note=Info("略過連結、排除項目、.part 和 Windows 不支援的檔名。");page.Children.Add(note);
+        string scope=project==null?null:project.Root;
+        bool other=t.Artifacts!=null&&t.Artifacts.Project!=scope;
+        var enabled=Flag(page,other?"改為監看此專案（每個分頁只能監看一組）":"啟用監看（不自動下載）",t.Artifacts!=null&&!other);
+        var note=Info(other?"目前監看    "+t.Artifacts.Rules.Folder+"    ·    未勾選會維持原監看。":"略過連結、排除項目、.part 和 Windows 不支援的檔名。");page.Children.Add(note);
         root.Children.Add(Scroll(page));
         Action<bool> save=collect=>{
             if(!Live(t,epoch))return;
@@ -260,9 +273,15 @@ namespace Workstation {
                 var r=new ArtifactRules{Folder=folder.Text.Trim(),Local=local.Text,Patterns=pattern.Text,Recursive=recurse.IsChecked==true,
                     Tree=tree.IsChecked==true,Incremental=incremental.IsChecked==true,Versioned=versions.IsChecked==true,DetectChanges=updates.IsChecked==true}.Validate();
                 if(collect&&r.Local==""){note.Text="請先選擇下載位置。";return;}
-                using(var store=ArtifactRules.Record(t))store.Write(new[]{r.Folder,r.Patterns,r.Local,r.Recursive?"1":"0",r.DetectChanges?"1":"0",r.Incremental?"1":"0",r.Tree?"1":"0",r.Versioned?"1":"0"});
-                StopArtifacts(t);if(enabled.IsChecked==true)t.Artifacts=new ArtifactMonitor{Rules=r,Login=Receipt.SiteKey(t)};
-                d.Close();if(collect)CollectArtifacts(t);
+                var fields=new[]{r.Folder,r.Patterns,r.Local,r.Recursive?"1":"0",r.DetectChanges?"1":"0",r.Incremental?"1":"0",r.Tree?"1":"0",r.Versioned?"1":"0"};
+                if(project==null){using(var store=ArtifactRules.Record(t))store.Write(fields);}
+                else{
+                    if(!FilePick.Absolute(r.Folder))throw new IOException("專案產物請用絕對路徑。");
+                    project.Artifacts=fields;StoreProfile(t,project,false);
+                }
+                if(!other||enabled.IsChecked==true)StopArtifacts(t);
+                if(enabled.IsChecked==true)t.Artifacts=new ArtifactMonitor{Rules=r,Login=Receipt.SiteKey(t),Project=scope};
+                d.Close();if(collect)CollectRule(t,r);
             }catch(Exception ex){note.Text=ex.Message;}
         };
         if(t.Artifacts!=null)foot.Children.Add(PeekAction("停止監看",()=>{StopArtifacts(t);d.Close();}));
@@ -277,8 +296,16 @@ namespace Workstation {
     async void CollectArtifacts(Session t){
         int epoch=t.Epoch;
         try{
-            var rule=ArtifactRules.Load(t);
+            var project=await ActiveProfile(t,epoch);
+            if(active!=t||!Live(t,epoch))return;
+            var rule=project==null?ArtifactRules.Load(t):project.Artifacts==null?null:ArtifactRules.Parse(project.Artifacts);
             if(rule==null||rule.Local==""){ArtifactSettings(t);return;}
+            CollectRule(t,rule);
+        }catch(Exception ex){if(Live(t,epoch))Warn(ex.Message);}
+    }
+    async void CollectRule(Session t,ArtifactRules rule){
+        int epoch=t.Epoch;
+        try{
             if(!Live(t,epoch)||t.Files.Busy)throw new IOException("請等待目前的傳輸完成。");
             t.Files.Busy=true;List<RemoteEntry> files;
             try{files=await Task.Run(()=>rule.Scan(t,()=>t.Files.Cancel||locked));}finally{FinishRequest(t);}

@@ -231,6 +231,66 @@ namespace Workstation {
         var compare=CompareFolder(local.FullName,new List<RemoteEntry>{new RemoteEntry{Name="sample",Size=1},new RemoteEntry{Name="other"}});
         Check(compare.Contains("大小不同")&&compare.Contains("遠端限定"),"folder size and missing files");
     }
+    static void Workbench23Checks(Session t){
+        var item=new JumpResult{Type="工具",Title="SFTP 檔案總管",Keywords="files",Id=LocalId("test files")};
+        Check(JumpScore(item,new[]{"sfp","檔管"})>0&&JumpScore(item,new[]{"檔案","xyz"})<0,"palette fuzzy and multi-term matching");
+        Check(WordScore("tmux","tmux")>WordScore("tmux","tx")&&WordScore("X","")>=0,"palette exact over fuzzy");
+        var usage=new Usage();usage.Record(item,false);usage.Record(item,false);
+        var count=usage.Get(item).Count;usage.Record(item,true);
+        Check(new Usage().Get(item).Pin&&count==2&&usage.Rank(item,DateTime.UtcNow.Ticks)>1000,"palette pin, usage and persisted ranking");
+        HistoryWrite("JumpUsage",null,new JumpUse[0]);
+        var keys=Chords("");
+        Check(ChordOwner(keys,'J',keys['P'])=='P',"shortcut conflicts identify owner");
+        ApplyChord(keys,'J',keys['P']);
+        Check(keys['P']==768+'J'&&keys['J']==768+'P',"shortcut exchange retains distinct bindings");
+        ApplyChord(keys,'J',Chords("")['J']);
+        Check(keys['P']==768+'P'&&keys['J']==768+'J',"per-command reset restores swapped bindings");
+        Check(!EditableItem(new RemoteEntry{Name="image.PNG"})&&!EditableItem(new RemoteEntry{Name="folder",Folder=true})&&
+            EditableItem(new RemoteEntry{Name="test.c"})&&!EditableItem(new RemoteEntry{Name="net.tflite"}),"selection menu omits editing non-text entries");
+        var trail=new DirectoryTrail();trail.Accept(".",0);trail.Accept("./dir",0);trail.Accept("./sub",0);
+        Check(trail.Step(-1)=="./dir"&&trail.Step(1)==null&&trail.Step(0)=="./sub","directory lookup alone leaves history intact");
+        trail.Accept("./dir",-1);trail.Accept("./dir",0);
+        Check(trail.Step(1)=="./sub"&&trail.Step(-1)==".","history forward survives reload");
+        trail.Accept("./other",0);Check(trail.Step(1)==null,"new path clears forward branch");
+        for(int i=0;i<123;i++)trail.Accept("./"+i,0);
+        Check(trail.Step(-79)=="./43"&&trail.Step(-80)==null,"directory history bound");
+        var profile=new FolderProfile{Root="/home/app",Words="panic, BUG",Mappings="/src => /home/app"};
+        var child=new FolderProfile{Root="/home/app/sub"};
+        var all=new[]{profile,child};
+        Check(BestProfile(all,"/home/app/sub/dir")==child&&BestProfile(all,"/home/app")==profile&&
+            BestProfile(all,"/home/apple")==null&&BestProfile(all,"/home/app/../other")==null,"profile longest path and component boundary");
+        Check(LogTerms(" A， a,b ").SequenceEqual(new[]{"A","b"}),"project log defaults reject duplicate terms");
+        try{
+            StoreProfile(t,profile,false);StoreProfile(t,child,false);
+            var saved=HistoryRead<FolderProfile>("FolderProfiles",t);
+            Check(saved.Length==2&&BestProfile(saved,"/home/app/out").Words==profile.Words,"protected project settings");
+            StoreProfile(t,child,true);
+            Check(HistoryRead<FolderProfile>("FolderProfiles",t).Length==1,"remove one project");
+            var rule=new BuildRule{Seconds=60,Contains="make",Condition=1,Keep=true};
+            var job=new CommandEntry{Command="make private",Status=2,Elapsed=14,Output="private output\nsrc.c:42: error: missing\n"};
+            var a=Summarize(job,rule);
+            Check(rule.Matches(job)&&!rule.Accept(job)&&a.Errors==1&&!a.Diagnostics.Contains("private"),"build summary independent of alert threshold, no command or raw output");
+            job.Output="src.c:8: warning: fixed";var b=Summarize(job,rule);
+            a.Snapshot=b.Snapshot="SHA-256";a.Versions=new[]{new string('a',64)+" /app/out file"};
+            b.Versions=new[]{new string('b',64)+" /app/out file"};
+            StoreBuild(t,a,false);StoreBuild(t,b,false);
+            var records=HistoryRead<BuildStamp>("BuildHistory",t);
+            string report=BuildReport(records[0],records[1]);
+            Check(report.Contains("已更新    /app/out file")&&report.Contains("新增    1")&&report.Contains("已解決    1"),"historical artifact and diagnostic comparison");
+            HistoryWrite("BuildHistory",t,new BuildStamp[0]);StoreBuild(t,b,true);
+            Check(HistoryRead<BuildStamp>("BuildHistory",t).Length==0,"late fingerprint cannot re-create cleared history");
+        }finally{
+            HistoryWrite("FolderProfiles",t,new FolderProfile[0]);HistoryWrite("BuildHistory",t,new BuildStamp[0]);
+        }
+        var stamp=DateTime.Now;
+        var n=new Notice{Title="work",Origin="site",When=stamp,Text="note",Read=true};
+        var next=new Notice{Title="work",Origin="site",When=stamp.AddSeconds(30)};
+        Check(Groupable(n,next),"notices coalesce within 30 seconds");
+        next.Origin="other";Check(!Groupable(n,next),"notices never merge across sites");
+        next.Origin=n.Origin;next.When=stamp.AddSeconds(31);Check(!Groupable(n,next),"notification groups expire");
+        var roundtrip=Deserialize<SavedNotice[]>(Serialize(new[]{Summary(n)})).Single();
+        Check(roundtrip.Text=="note"&&roundtrip.Read,"notification history retains summaries and status");
+    }
     static void Workbench22Checks(Session t){
         // Synthetic single-operator FlatBuffers. The second input is reshaped
         // and includes a scale, a signed zero point and a quantized dimension.
@@ -384,7 +444,7 @@ namespace Workstation {
             checkpointed.Parent==jobs[0].Part,"large queue restart retains child and SHA-256 checkpoint, excludes completed job");
     }
     static void SyncChecks(Session t){
-        Workbench20Checks(t);Workbench21Checks(t);Workbench22Checks(t);
+        Workbench20Checks(t);Workbench21Checks(t);Workbench22Checks(t);Workbench23Checks(t);
         var root=Directory.CreateDirectory("sync19").FullName;
         var sub=Directory.CreateDirectory(Path.Combine(root,"nested")).FullName;
         Directory.CreateDirectory(Path.Combine(root,"empty"));

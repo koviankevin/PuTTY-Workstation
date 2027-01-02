@@ -46,6 +46,7 @@ namespace Workstation {
                 if(t.Blocks.Count>80)t.Blocks.RemoveAt(t.Blocks.Count-1);
                 if(t.BuildAlert!=null){
                     var item=t.Blocks[0];
+                    KeepBuild(t,item);
                     if(t.BuildAlert.Accept(item))Announce(rc==0?"工作成功":"工作失敗",t.Target.Name+"   ·   "+elapsed+" 秒   ·   結束碼 "+rc,
                         t,null,(host,tab)=>{if(tab.Blocks.Contains(item))host.CompareBuilds(tab,item);else host.Warn("指令紀錄已清除或過期。");});
                 }else if(elapsed>=30&&t.Target.Notify&&(DateTime.UtcNow-t.LastAlert).TotalSeconds>=10){
@@ -66,6 +67,7 @@ namespace Workstation {
         int epoch=t.Epoch;t.NextContext=DateTime.UtcNow.AddSeconds(2.5);
         try{
             string path=CollectContext(t,await Query(t,epoch,35));
+            if(t.PendingBuild!=null&&Live(t,epoch))SnapshotBuild(t);
             if(t!=active||!t.Target.Follow||!w.IsEnabled)return;
             if(!w.IsEnabled||active!=t||!Live(t,epoch)||t.Cwd==path)return;
             if(path==null){t.Cwd=null;return;}

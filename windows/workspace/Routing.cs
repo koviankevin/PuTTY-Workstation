@@ -94,6 +94,18 @@ namespace Workstation {
         if(site.CtrlFind&&!Reserved(site,'F'))list.Add("2:70:70");
         return list.Count==0?"-":String.Join(",",list);
     }
+    static string ActionLabel(int id){
+        return id==1?"下一分頁":id==2?"上一分頁":Keys17.First(x=>x[0]==id).Substring(1);
+    }
+    static int ChordOwner(Dictionary<int,int> map,int action,int chord){
+        return map.FirstOrDefault(x=>x.Key!=action&&x.Value==chord).Key;
+    }
+    static void ApplyChord(Dictionary<int,int> map,int action,int chord){
+        if(!LegalKey(chord)||!map.ContainsKey(action))throw new IOException("按鍵設定無效。");
+        int other=ChordOwner(map,action,chord);
+        if(other!=0)map[other]=map[action];
+        map[action]=chord;
+    }
     void Customize(Window owner,Site site,bool save){
         bool global=site==null;
         var d=Sheet(global?"全域快捷鍵":"自訂站台快捷鍵",615,610);d.Owner=owner;
@@ -107,7 +119,7 @@ namespace Workstation {
         Action refresh=delegate{
             int index=list.SelectedIndex;list.Items.Clear();
             foreach(var pair in map){
-                string title=pair.Key==1?"下一分頁":pair.Key==2?"上一分頁":Keys17.First(x=>x[0]==pair.Key).Substring(1);
+                string title=ActionLabel(pair.Key);
                 list.Items.Add(StudioItem(pair.Key,title,KeyText(pair.Value)));
             }
             list.SelectedIndex=index;
@@ -119,12 +131,29 @@ namespace Workstation {
             for(int i=0;i<keys.Length;i++)map[keys[i]]=116+i;
             refresh();
         };
+        Action<int,int> assign=(action,chord)=>{
+            int other=ChordOwner(map,action,chord);
+            if(other!=0&&MessageBox.Show(d,KeyText(chord)+" 已指派給「"+ActionLabel(other)+"」。要與「"+ActionLabel(action)+"」交換按鍵嗎？","交換快捷鍵",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){
+                note.Text="已保留「"+ActionLabel(other)+"」的 "+KeyText(chord);return;
+            }
+            ApplyChord(map,action,chord);
+            note.Text=ActionLabel(action)+"    "+KeyText(chord)+(other==0?"":"    ·    "+ActionLabel(other)+"    "+KeyText(map[other]));
+            if(chord==800)note.Text+="    ·    可能與輸入法衝突";
+            if(chord==891)note.Text+="    ·    請從標題列右鍵切換遠端優先";
+            refresh();
+            if(list.SelectedItem!=null){list.ScrollIntoView(list.SelectedItem);((ListBoxItem)list.SelectedItem).Focus();}
+        };
+        foot.Children.Add(PeekAction("還原選取",delegate{
+            if(list.SelectedItem==null){note.Text="請先選取一項功能。";return;}
+            int action=(int)((ListBoxItem)list.SelectedItem).Tag;assign(action,Chords("")[action]);
+        }));
         list.PreviewKeyDown+=(o,e)=>{
             if(list.SelectedItem==null||e.Key==Key.Escape||e.Key==Key.Up||e.Key==Key.Down)return;
-            e.Handled=true;int chord=Chord(e);if(!LegalKey(chord))return;
-            int action=(int)((ListBoxItem)list.SelectedItem).Tag;
-            if(map.Any(x=>x.Key!=action&&x.Value==chord)){note.Text=KeyText(chord)+" 已使用。";return;}
-            map[action]=chord;note.Text="已指定 "+KeyText(chord);refresh();list.Focus();
+            if(e.Key==Key.Tab&&Keyboard.Modifiers==ModifierKeys.None)return;
+            if(e.Key==Key.LeftCtrl||e.Key==Key.RightCtrl||e.Key==Key.LeftShift||e.Key==Key.RightShift)return;
+            e.Handled=true;if(e.IsRepeat)return;
+            int chord=Chord(e);if(!LegalKey(chord)){note.Text="此組合鍵已保留或無法指派。";return;}
+            assign((int)((ListBoxItem)list.SelectedItem).Tag,chord);
         };
         Action<string> apply=spec=>{
             try{

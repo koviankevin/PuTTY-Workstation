@@ -70,6 +70,9 @@ namespace Workstation {
         bar.ToolTip=t.Target.Endpoint+"\n選擇登入家目錄或固定目前的 SFTP 目錄。";
     }
     void PaneMenu(ItemsControl menu,Session t){
+        if(t.Trail.Step(-1)!=null)Menu(menu,"上一個目錄    Alt+←",()=>HistoryMove(t,-1));
+        if(t.Trail.Step(1)!=null)Menu(menu,"下一個目錄    Alt+→",()=>HistoryMove(t,1));
+        if(!String.IsNullOrEmpty(t.Target.User))Menu(menu,"最近開啟的檔案…",()=>RecentDocuments(t));
         Menu(menu,"SFTP 登入家目錄",()=>ChooseDirectory(t,true));
         Menu(menu,(t.Target.PaneMode==3?"✓  ":"")+"固定在目前 SFTP 目錄",()=>ChooseDirectory(t,false));
     }

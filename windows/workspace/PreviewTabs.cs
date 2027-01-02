@@ -60,7 +60,7 @@ namespace Workstation {
         doc.View.Show();doc.View.Activate();RenderDocuments();
     }
     Task ShowDocument(Window view,Session tab,string path,Func<PreviewPlan> state=null,Action send=null,Func<bool> following=null){
-        if(view.Owner!=w){view.ShowDialog();return Task.FromResult(true);}
+        if(view.Owner!=w){RememberDocument(tab,path);view.ShowDialog();return Task.FromResult(true);}
         if(documents.Count>=12){Warn("已開啟 12 個預覽，請先關閉一個分頁。");view.Close();return Task.FromResult(false);}
         var doc=new Document{State=state,Feed=send,IsFollowing=following,View=view,Path=path,Tab=tab,Strip=new StackPanel{Orientation=Orientation.Horizontal}};
         var panel=new DockPanel();
@@ -69,7 +69,7 @@ namespace Workstation {
         DockPanel.SetDock(doc.Header,Dock.Top);panel.Children.Add(doc.Header);
         var body=(UIElement)view.Content;view.Content=null;panel.Children.Add(body);view.Content=panel;
         var done=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        documents.Add(doc);
+        documents.Add(doc);RememberDocument(tab,path);
         view.PreviewKeyDown+=(o,e)=>{
             if(locked||!documents.Contains(doc))return;
             if(e.Key==Key.Tab&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){

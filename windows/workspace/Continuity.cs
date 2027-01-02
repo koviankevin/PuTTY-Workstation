@@ -35,9 +35,9 @@ namespace Workstation {
         var note=Info("可隨時從標題列右鍵開啟工作台選單。");page.Children.Add(note);
         var body=new StackPanel();root.Children.Add(Scroll(body));
         var boxes=new Dictionary<char,CheckBox>();
+        var keys=Chords(String.IsNullOrEmpty(site.KeyMap)?options.KeyMap:site.KeyMap);
         foreach(var item in Keys17){
             char k=item[0];
-            var keys=Chords(String.IsNullOrEmpty(site.KeyMap)?options.KeyMap:site.KeyMap);
             string key=k=='#'?KeyText(keys[1])+"  /  "+KeyText(keys[2]):KeyText(keys[k]);
             var b=Flag(body,key+"      ·      "+item.Substring(1),!Reserved(site,k));boxes.Add(k,b);
             b.IsEnabled=!save||saved!=null;
@@ -59,8 +59,8 @@ namespace Workstation {
         };
         Action check=delegate{
             var list=new List<string>();
-            if(boxes[' '].IsChecked==true)list.Add("Ctrl + Shift + Space 可能被輸入法占用");
-            if(boxes['#'].IsChecked==true)list.Add("Ctrl + Tab 由本機處理");
+            if(keys.Any(p=>p.Value==800&&boxes[(char)(p.Key<3?'#':p.Key)].IsChecked==true))list.Add("Ctrl + Shift + Space 可能被輸入法占用");
+            if(boxes['#'].IsChecked==true)list.Add(KeyText(keys[1])+" 及 "+KeyText(keys[2])+" 切換分頁");
             if(boxes['P'].IsChecked!=true)list.Add("從標題列右鍵開啟選單");
             if(boxes['F'].IsChecked==true&&site.CtrlFind)list.Add("Ctrl + F 會攔截 Vim 翻頁");
             if(site.LegacyArrows)list.Add("Shift + ← 與 ← 編碼相同");

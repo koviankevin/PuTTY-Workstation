@@ -114,7 +114,7 @@ namespace Workstation {
                 try{await OpenRemote(w,t,epoch,path,line);return;}
                 catch(IOException){if(!Live(t,epoch)||active!=t)return;}
             }
-            if((line>0||clean==hit.Name)&&await MappedPreview(t,epoch,clean,line,tried))return;
+            if((line>0||clean==hit.Name)&&await MappedPreview(t,epoch,clean,line,tried,dir))return;
             if(!automatic||line>0)FilePrompt(w,t,hit.Name,dir);
         }catch(Exception ex){if(!automatic&&Live(t,epoch)&&active==t)Warn(ex.Message);}
     }

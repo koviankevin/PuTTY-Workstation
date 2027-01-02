@@ -268,17 +268,33 @@ namespace Workstation {
  internal partial class Workspace {
     ListBox Entries {get{return Get<ListBox>("Entries");}}
     RemoteEntry Chosen {get{return Entries.SelectedItem as RemoteEntry;}}
+    static bool EditableItem(RemoteEntry entry){
+        return Previewable(entry)&&!entry.Folder&&entry.Size<=EditLimit&&!Viewable(entry)&&
+            !Regex.IsMatch(entry.Name,@"(?i)\.(pdf|tflite|onnx|bin|zip|7z|gz|xz|tar|so|o|exe|dll|mp4|mp3|wav|pyc)$");
+    }
+    static bool ReadyForFiles(Session t){
+        return t!=null&&Live(t,t.Epoch)&&t.Docked&&Phase(t)==7&&!t.Files.Busy;
+    }
     void SetupFiles(){
         SetupDrop();
+        Get<Border>("Browser").PreviewKeyDown+=(o,e)=>{
+            if(active!=null&&Keyboard.Modifiers==ModifierKeys.Alt&&(e.SystemKey==Key.Left||e.SystemKey==Key.Right)){
+                e.Handled=true;HistoryMove(active,e.SystemKey==Key.Left?-1:1);
+            }
+        };
         Text("Destination").Cursor=Cursors.Hand;
         Text("Destination").MouseLeftButtonUp+=delegate{
             if(active==null||locked)return;
             var menu=new ContextMenu();PaneMenu(menu,active);ShowPopup(menu,active);
         };
         var context=new ContextMenu();
+        Menu(context,"預覽",()=>{if(ReadyForFiles(active))PreviewEntry(active,Chosen);});
         Menu(context,"複製遠端項目",()=>{if(active!=null)CopyRemoteItems(active,Entries.SelectedItems.Cast<RemoteEntry>().ToArray(),active.Files.Directory);});
         Menu(context,"貼上遠端項目…",()=>{if(active!=null)PasteRemote(active,active.Files.Directory);});
-        Menu(context,"搜尋此目錄…",()=>{if(active!=null)SearchRemote(active,"",active.Files.Directory);});
+        Menu(context,"搜尋此目錄…",()=>{
+            if(ReadyForFiles(active))SearchRemote(active,"",Chosen!=null&&Chosen.Folder?
+                Sftp.Join(active.Files.Directory,Chosen.Name):active.Files.Directory);
+        });
         Menu(context,"跨主機比較…",delegate{
             if(active!=null)CompareHosts(active,Chosen==null?active.Files.Directory:Sftp.Join(active.Files.Directory,Chosen.Name));
         });
@@ -302,10 +318,27 @@ namespace Workstation {
                 Remote=Sftp.Join(t.Files.Directory,e.Name),Name=e.Name,Size=e.Size,Special=e.Special,Folder=e.Folder}}).ToArray();
             CompareFiles(t,t.Epoch,pair);
         });
-        var compare=(MenuItem)context.Items[context.Items.Count-1];
+        var actions=context.Items.OfType<MenuItem>().ToDictionary(x=>x.Header.ToString());
+        Entries.PreviewMouseRightButtonDown+=(o,e)=>{
+            var row=ItemsControl.ContainerFromElement(Entries,e.OriginalSource as DependencyObject) as ListBoxItem;
+            if(row==null)Entries.UnselectAll();
+            else if(!row.IsSelected)Entries.SelectedItem=row.Content;
+        };
         context.Opened+=delegate{
             var pair=Entries.SelectedItems.Cast<RemoteEntry>().ToArray();
-            compare.Visibility=Vis(pair.Length==2&&pair.All(e=>!e.Special&&!e.Folder));
+            bool ready=ReadyForFiles(active),valid=ready&&pair.Length>0&&pair.All(x=>!x.Special);
+            bool one=valid&&pair.Length==1;
+            foreach(var action in actions.Values)action.Visibility=Vis(ready&&pair.Length==0);
+            var preview=actions["預覽"];preview.Visibility=Vis(one);
+            preview.Header=one&&Chosen.Folder?"預覽資料夾":one&&Chosen.Name.EndsWith(".tflite",StringComparison.OrdinalIgnoreCase)?"預覽模型 · Netron":"預覽";
+            actions["複製遠端項目"].Visibility=actions["可續傳下載…"].Visibility=Vis(valid);
+            actions["貼上遠端項目…"].Visibility=Vis(ready&&pair.Length==0&&RemoteAvailable());
+            actions["搜尋此目錄…"].Visibility=Vis(ready&&(pair.Length==0||one&&Chosen.Folder));
+            actions["本機編輯器同步…"].Visibility=Vis(one&&EditableItem(Chosen));
+            actions["跨主機比較…"].Visibility=Vis(ready&&(one||pair.Length==0)&&ConnectedTabs().Length>1);
+            actions["傳輸佇列與資料夾同步…"].Visibility=Visibility.Visible;
+            var compare=actions["比較檔案"];
+            compare.Visibility=Vis(valid&&pair.Length==2&&pair.All(e=>!e.Folder));
             compare.Header=PairAction(pair);
         };
         Entries.ContextMenu=context;
@@ -420,7 +453,7 @@ namespace Workstation {
         var state=active.Files;
         Text("FileNote").Text=state.Cancel?"正在取消…":state.Note+state.Progress;
     }
-    async void Request(Session t,int op,string remote,string local,string[] batch=null,long length=-1){
+    async void Request(Session t,int op,string remote,string local,string[] batch=null,long length=-1,int historyStep=0){
         var state=t.Files;
         if(state.Busy||!tabs.Contains(t)||closing)return;
         if(op==Sftp.List)state.PendingOpen=false;
@@ -439,6 +472,7 @@ namespace Workstation {
                 }
                 state.PendingOpen=false;
                 state.Loaded=true;state.Directory=remote;state.Entries=entries;
+                t.Trail.Accept(remote,historyStep);
                 state.Note=entries.Count==0?"目錄是空的":entries.Count+" 個項目";
             }else{
                 string[] paths=batch??new[]{local};

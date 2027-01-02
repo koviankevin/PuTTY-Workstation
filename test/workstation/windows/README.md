@@ -14,6 +14,8 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 
 ## 本機回歸測試
 
+1.23.0 使用 Workbench23Checks 驗證模糊排序、釘選、按鍵交換、可編輯項目、瀏覽歷史、目錄邊界、編譯資料保存及通知分組。PaneChecks 會實際切換遠端目錄，故意查詢不存在的目錄後再前進。另以兩個臨時 SSH 站台在隔離桌面核對專案規則的帳號與站台範圍、產物雜湊、通知重開後不保留工作回呼。多個模擬操作共用一條 SFTP 通道時，先等待前一次操作完成再送出下一次請求。
+
 1.22.0 使用 Workbench22Checks 驗證同名檔案穩定判斷、舊規則、增量記錄、目錄結構、TFLite 解析、分段讀取日誌與標色。用 studio_test.py 測相同長度覆寫，pane_linux.py 測窗格摘要與範圍。在本機 OpenSSH 及 Windows 介面另測兩份模型、超過 500 筆診斷、錯誤跳轉及增量收集。中斷測試連線，在遠端改寫同名同大小產物並附加日誌，核對原分頁自動重連後的兩種補查通知、未變更檔案跳過及舊版本保留。
 
 1.21.0 使用 Workbench21Checks 驗證窗格識別、通知門檻、診斷比較、32,000 行突發日誌、UTF-8 邊界、前後文核對、產物穩定判斷、規則保存及同名編號。pane_linux.py 在相同 tmux 伺服器的不同登入驗證範圍和跳轉。使用隔離的 OpenSSH 站台確認背景佇列寫入時仍可操作介面，並核對新檔通知及下載。
@@ -118,7 +120,7 @@ PaneChecks.cs 驗證手動選擇 SFTP 路徑、舊站台設定、4,500 筆清單
 4. 確定本機檢查通過後使用 `--publish`。腳本會核對指定的公開儲存庫與可見度和遠端提交，建立 Release，從已驗證的 ZIP 取出同一個 EXE，附上 EXE、Windows ZIP、只列 ZIP 的 SHA256SUMS.txt 與分離式簽章，並逐一下載核對。預覽標籤會建立 Pre-release。現有版本可用 `--verify` 單獨驗證，不覆寫附件。
 
 ```powershell
-$tag = 'v1.22.0'
+$tag = 'v1.23.0'
 New-Item -ItemType Directory -Force ./stable | Out-Null
 $zip = "./stable/PuTTY-Workstation-$($tag.Substring(1))-win64.zip"
 python windows/publish_release.py $tag $zip --pack-from ./qa/build/release
@@ -161,7 +163,7 @@ PickChecks 在一般終端測試 OSC 7，並用 Ctrl + 左鍵及 Ctrl + Shift + 
 
 PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送兩個資料夾及單一檔案。測試站獨立核對子目錄、空目錄、隱藏檔、中文檔名、空檔和同名衝突。另測掃描後取消及連線更換。手動複測時，請用合成檔案拖到不同工作目錄的左右、上下窗格，核對確認框與遠端結果。試著在確認前切換焦點，確認上傳位置保留且不回填。大檔傳輸途中按取消，確認後續項目未建立且同一連線仍能繼續傳輸。
 
-## 1.22.0 升級與輸入測試
+## 1.23.0 升級與輸入測試
 
 在 Linux 執行 `python3 -B test/workstation/windows/studio_test.py`。檢查連續 12 次寫回後的新版本、雜湊、衝突、前綴長度邊界、來源改變和暫存檔清理。Windows 測試使用獨立的測試帳號或隔離桌面與暫存資料目錄。
 
@@ -171,7 +173,7 @@ PaneChecks 將 SFTP 面板固定在另一個目錄，向非作用中窗格傳送
 
 工作台測試在本機 SSH 開啟滑鼠報告，檢查遠端按鍵優先時 Ctrl + 左鍵的 SGR 按下與放開報告各出現一次、Ctrl + V 的位元組、本機接管時的按鍵及滾輪隔離，並驗證切回後收到 SGR 滾輪報告。測試另模擬 DPI 與電源訊息、螢幕拔除，跑雙向資料夾同步、同名異動、空資料夾與取消。實體裝置切換須另測。
 
-將 $previousExe 設為已驗證的 1.21.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.21.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
+將 $previousExe 設為已驗證的 1.22.0 工作台路徑。MigrationChecks 僅使用暫存的合成資料。1.8、1.9 的更新器要求雙檔，仍須手動升級。從 1.22.0 單檔版升級時，可在產生簽章後用 DistributionChecks 的 --upgrade 參數檢查新版解壓結果。請選用短的暫存目錄以免超過 .NET Framework 路徑長度限制。簽署後的驗證會再次讀取相同套件，並測試錯誤的預期版本。
 
 ```powershell
 & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /out:qa\migration.exe test\workstation\DesktopImage.cs test\workstation\MigrationChecks.cs
@@ -190,7 +192,7 @@ $exe = './qa/build/release/PuTTY-Workstation.exe'
 & ./qa/distribution-checks.exe $exe
 & ./qa/distribution-checks.exe $exe $zip
 # $extracted 指向這次已驗證的解壓目錄，須包含 EXE 和 LICENCE
-& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.22.0.0 $extracted
+& ./qa/distribution-checks.exe $previousExe --upgrade $zip 1.23.0.0 $extracted
 & ./qa/distribution-checks.exe $exe --online
 ```
 

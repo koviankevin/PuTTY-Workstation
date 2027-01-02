@@ -157,7 +157,9 @@ namespace Workstation {
     public readonly System.Collections.Generic.Dictionary<string,DateTime> Temporary=new System.Collections.Generic.Dictionary<string,DateTime>();
     public DateTime LastAlert=DateTime.MinValue;
     public bool Retrying,NotifyOnce,RemotePriority,LocalMouse;
+    internal readonly Workspace.DirectoryTrail Trail=new Workspace.DirectoryTrail();
     internal Workspace.BuildRule BuildAlert;
+    internal BuildStamp PendingBuild;
     internal Workspace.ArtifactMonitor Artifacts;
     internal bool RetryPaused,ApplyModes;
     internal string LastPoint="";

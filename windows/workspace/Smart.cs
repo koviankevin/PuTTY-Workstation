@@ -293,11 +293,16 @@ namespace Workstation {
         Menu(menu,"複製",delegate{if(valid())try{Clipboard.SetText(value);}catch(Exception){Warn("剪貼簿忙碌中。");}});
         Menu(menu,"另存文字…",()=>{if(valid())SaveText(w,"selection.txt",value);});
         string line=value.Trim();
-        if(line.Length<=256&&!line.Contains("\n"))Menu(menu,"搜尋終端",()=>{if(valid())SearchOutput(t,line);});
+        if(ReadyForFiles(t)&&line.Length<=256&&!line.Contains("\n"))Menu(menu,"搜尋終端",()=>{if(valid())SearchOutput(t,line);});
         var uri=WebAddress(line);
         if(uri!=null)Menu(menu,"開啟網址…",()=>{if(valid())Visit(t,uri);});
-        else if(line.Length<=4096&&!Regex.IsMatch(line,@"[\p{Cc}\p{Cf}]"))
-            Menu(menu,"預覽檔案…",()=>{if(valid())PromptCurrent(t,line);});
+        else if(ReadyForFiles(t)&&line.Length<=4096){
+            BuildIssue issue=null;
+            try{issue=BuildIssue.FromLine(line);}catch(RegexMatchTimeoutException){}
+            if(issue!=null)Menu(menu,"跳至來源第 "+issue.Line+" 行",()=>{if(valid())PickedFile(t,new FilePick{Name=issue.Path+":"+issue.Line});});
+            else if((line.Contains("/")||line.Contains(".")||FilePick.Line(line)>0)&&!Regex.IsMatch(line,@"[\p{Cc}\p{Cf}]"))
+                Menu(menu,"預覽檔案…",()=>{if(valid())PromptCurrent(t,line);});
+        }
         if(popup!=null)popup.IsOpen=false;
         popup=menu;menu.Placement=PlacementMode.MousePoint;
         menu.Closed+=delegate{if(popup==menu)popup=null;};menu.IsOpen=true;

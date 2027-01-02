@@ -72,18 +72,27 @@ namespace Workstation {
     internal sealed class BuildRule {
         internal int Seconds,Condition;
         internal string Contains="";
+        internal bool Keep,Snapshot;
+        internal bool Matches(CommandEntry e){
+            return Contains==""||e.Command.IndexOf(Contains,StringComparison.OrdinalIgnoreCase)>=0;
+        }
         internal bool Accept(CommandEntry e){
-            return e.Elapsed>=Seconds&&(Condition==0||(e.Status==0)==(Condition==1))&&
-                (Contains==""||e.Command.IndexOf(Contains,StringComparison.OrdinalIgnoreCase)>=0);
+            return e.Elapsed>=Seconds&&(Condition==0||(e.Status==0)==(Condition==1))&&Matches(e);
         }
     }
     void BuildAlerts(Session t){
-        var d=Sheet("工作完成通知",560,455);var root=Body(d);var foot=Footer(root);
+        var d=Sheet("工作完成通知",660,590);var root=Body(d);var foot=Footer(root);
         var page=Page("工作完成通知","只套用本次連線的 Shell 整合紀錄。Windows 通知只列站台、耗時與結束碼。");
         var rule=t.BuildAlert??new BuildRule{Seconds=30};int epoch=t.Epoch;
         var seconds=Input(page,"至少執行幾秒（0 到 86400）",rule.Seconds.ToString(),5);
         var result=Choice(page,"通知條件",new[]{"成功或失敗","成功時","失敗時"},rule.Condition);
         var term=Input(page,"指令包含（留空代表任何指令）",rule.Contains,128);
+        var keep=Flag(page,"加密保存符合指令文字的編譯摘要（含診斷，不限耗時與結果）",rule.Keep);
+        var snapshot=Flag(page,"一併核對產物版本（最多 64 個檔案、合計 1 GiB）",rule.Snapshot);
+        keep.IsEnabled=!String.IsNullOrEmpty(t.Target.User);
+        snapshot.IsEnabled=keep.IsEnabled&&rule.Keep;
+        keep.Click+=delegate{snapshot.IsEnabled=keep.IsChecked==true;};
+        page.Children.Add(Info(keep.IsEnabled?"摘要可能含原始碼片段。只保留最近 40 筆，從「編譯歷史」清除。":"指定站台登入帳號後可儲存歷史。"));
         var note=Info(t.Recording?"已啟用 Shell 整合。":"儲存後可選擇 Shell 整合，回到提示符按 Enter 才會開始記錄。");
         page.Children.Add(note);root.Children.Add(Scroll(page));
         if(t.BuildAlert!=null)foot.Children.Add(PeekAction("恢復站台預設",()=>{t.BuildAlert=null;d.Close();}));
@@ -91,7 +100,8 @@ namespace Workstation {
         foot.Children.Add(Link("儲存",()=>{
             int n;if(!Int32.TryParse(seconds.Text,out n)||n<0||n>86400){note.Text="請輸入 0 到 86400 的整數。";return;}
             if(!Live(t,epoch))return;
-            t.BuildAlert=new BuildRule{Seconds=n,Condition=result.SelectedIndex,Contains=term.Text.Trim()};
+            t.BuildAlert=new BuildRule{Seconds=n,Condition=result.SelectedIndex,Contains=term.Text.Trim(),
+                Keep=keep.IsChecked==true,Snapshot=keep.IsChecked==true&&snapshot.IsChecked==true};
             d.Close();if(!t.Recording)Timeline(w,t);
         },true));d.ShowDialog();
     }

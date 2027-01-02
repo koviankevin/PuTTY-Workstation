@@ -95,17 +95,17 @@ namespace Workstation {
                 Digest=FileTask.Hash(mem),Row=first,Count=count,Path=path,Directory=directory,Name=name};
         }
     }
-    bool ConfigureWatch(Window owner,LogWatch watch,long size){
+    bool ConfigureWatch(Window owner,LogWatch watch,long size,string defaults){
         var d=Sheet("日誌通知",570,330);d.Owner=owner;
         var root=Body(d);var foot=Footer(root);
         var page=Page("通知關鍵字","只提醒新命中的行。啟用即開始追蹤，切換預覽分頁後仍會檢查。關閉此預覽即結束。");
-        var input=Input(page,"用逗號分隔，忽略大小寫",watch.Enabled?String.Join(", ",watch.Words):"ERROR, FATAL, Build failed",320);
+        var input=Input(page,"用逗號分隔，忽略大小寫",watch.Enabled?String.Join(", ",watch.Words):String.IsNullOrWhiteSpace(defaults)?"ERROR, FATAL, Build failed":defaults,320);
         var note=Info("每次檢查合併為一則通知。Windows 通知不顯示日誌原文。");
         page.Children.Add(note);root.Children.Add(Scroll(page));
         if(watch.Enabled)foot.Children.Add(PeekAction("停止通知",()=>{watch.Words=new string[0];d.DialogResult=true;}));
         foot.Children.Add(PeekAction("取消",()=>d.Close()));
         foot.Children.Add(Link("啟用通知",()=>{
-            var words=input.Text.Split(',', '，').Select(s=>s.Trim()).Where(s=>s!="").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var words=LogTerms(input.Text);
             if(words.Length==0||words.Length>12){note.Text="請輸入 1 至 12 個關鍵字。";return;}
             watch.Words=words;watch.Reset(size);d.DialogResult=true;
         },true));

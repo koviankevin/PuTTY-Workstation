@@ -35,7 +35,7 @@ namespace Workstation {
         Func<bool> ready=()=>active==t&&Live(t,epoch)&&!t.Files.Busy&&w.IsEnabled;
         menu.Items.Add(new MenuItem{Header=chosen.Length==1?entry.Name:chosen.Length+" 個項目",IsEnabled=false});
         if(chosen.Length==1){
-            if(!entry.Folder&&!entry.Special&&entry.Size<=EditLimit)
+            if(EditableItem(entry))
                 Menu(menu,"本機編輯器同步…",()=>{if(ready())EditRemote(w,t,entry.Remote,true);});
             Menu(menu,entry.Name.EndsWith(".tflite",StringComparison.OrdinalIgnoreCase)?"預覽模型 · Netron":"預覽",async delegate{
                 if(!ready())return;
@@ -73,7 +73,7 @@ namespace Workstation {
             menu.Items.Add(targets);
         }
         if(chosen.Length==1){
-            Menu(menu,"跨主機比較…",()=>{if(ready())CompareHosts(t,entry.Remote);});
+            if(ConnectedTabs().Length>1)Menu(menu,"跨主機比較…",()=>{if(ready())CompareHosts(t,entry.Remote);});
             if(entry.Folder)Menu(menu,"搜尋此目錄…",()=>{if(ready())SearchRemote(t,"",entry.Remote);});
             Menu(menu,"在 SFTP 中顯示",delegate{
                 if(!ready())return;

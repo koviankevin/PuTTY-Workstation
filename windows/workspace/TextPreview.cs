@@ -196,8 +196,20 @@ namespace Workstation {
         Action<Slice,bool> read=null;
         if(continuous){
             var alert=PeekAction(watch.Enabled?"通知已開啟":"通知關鍵字",delegate{});
-            alert.Click+=delegate{
-                if(!ConfigureWatch(d,watch,page.Size))return;
+            alert.Click+=async delegate{
+                string defaults=null;
+                try{
+                    var profiles=ProfilesFor(t);
+                    string current=path;
+                    if(profiles.Length>0&&!FilePick.Absolute(path)){
+                        int sessionEpoch=t.Epoch;
+                        current=await TerminalDirectory(t,sessionEpoch);
+                        if(!d.IsVisible||!Live(t,sessionEpoch))return;
+                    }
+                    var profile=BestProfile(profiles,current);if(profile!=null)defaults=profile.Words;
+                }
+                catch(Exception ex){Warn(ex.Message);return;}
+                if(!ConfigureWatch(d,watch,page.Size,defaults))return;
                 alert.Content=watch.Enabled?"通知已開啟":"通知關鍵字";
                 if(watch.Enabled&&(!tracking||paused)){
                     query.Clear();find.Visibility=Visibility.Collapsed;track(true,false);read(Slice.Tail,false);
